@@ -165,6 +165,7 @@
     let sum = 0;
     for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
     const rms = Math.sqrt(sum / pcm.length) / 32768;
+    if (pttDown) return;   // Halbduplex: während der eigenen Sendung kein Empfang
     rxLevel = Math.max(rxLevel, rms);
     if (audioStarted && rxNode) rxNode.port.postMessage(buf, [buf]);
   }
@@ -376,6 +377,11 @@
     }
   }
 
+  function flushRx() {
+    rxLevel = 0;
+    if (rxNode) rxNode.port.postMessage({ type: 'flush' });
+  }
+
   function startAudio() {
     if (startPromise) return startPromise;
     $('start').classList.add('hidden');
@@ -465,6 +471,7 @@
     pttDown = true;
     pttSource = source;
     pttSent = false;
+    flushRx();   // Halbduplex: gepufferten Empfang sofort verwerfen
     render();
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
     const ok = await ensureMic();
@@ -527,9 +534,15 @@
       if (!e.repeat) pressPtt('key');
     });
     document.addEventListener('keyup', (e) => {
-      if (!isSpace(e) || isTyping(e.target)) return;
-      e.preventDefault();
-      if (pttSource === 'key') releasePtt();
+      if (!isSpace(e)) return;
+      // Eine per Leertaste gestartete Sendung endet bei jedem Loslassen,
+      // egal wo der Fokus inzwischen ist (z. B. offener TG-Dialog).
+      if (pttSource === 'key') {
+        e.preventDefault();
+        releasePtt();
+        return;
+      }
+      if (!isTyping(e.target)) e.preventDefault();
     });
     window.addEventListener('blur', releasePtt);
     window.addEventListener('pagehide', releasePtt);
