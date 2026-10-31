@@ -110,6 +110,9 @@ if ! bash "$ROOT/install/install.sh" --noninteractive "${PORT_OPT[@]}" >"$LOG" 2
 fi
 tail -n 3 "$LOG"
 grep -q "Fertig! Öffnen: https://" "$LOG" || fail "Abschlussmeldung fehlt"
+grep -q "^FMNetWeb-Installer .* – Frank, DF6AX – https://df6ax.de$" "$LOG" || fail "Begrüßungszeile fehlt"
+grep -q "GNU General Public License" "$LOG" || fail "Lizenzhinweis fehlt"
+[ -f /opt/fmnetweb/app/LICENSE ] && [ -f /opt/fmnetweb/app/COPYRIGHT ] || fail "LICENSE/COPYRIGHT nicht installiert"
 
 [ "$(systemctl is-active fmnetweb)" = "active" ] || fail "Dienst nicht aktiv"
 ok "systemctl is-active fmnetweb = active"

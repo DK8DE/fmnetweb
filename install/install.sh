@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 # FMNetWeb – Installation, Update und Deinstallation
 #
 #   Installieren/Aktualisieren:  curl -fsSL https://df6ax.de/fmnetweb/install.sh | sudo bash
@@ -20,6 +22,9 @@
 # nur in das root-eigene tls/ und verweigert die Arbeit bei symbolischen Links.
 # Die Konfiguration schreibt er als Benutzer fmnetweb.
 set -euo pipefail
+
+# Wird von make-release.sh mit der Programmversion abgeglichen.
+INSTALLER_VERSION="1.0.0"
 
 BASE_URL="${FMNW_BASE_URL:-https://df6ax.de/fmnetweb}"
 BASE_URL="${BASE_URL%/}"
@@ -49,9 +54,19 @@ die() { echo "Fehler: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
 warn() { echo "Warnung: $*" >&2; }
 
+banner() {
+    echo "FMNetWeb-Installer $INSTALLER_VERSION – Frank, DF6AX – https://df6ax.de"
+}
+
+license_note() {
+    echo "FMNetWeb ist freie Software (GNU General Public License Version 2 oder später):"
+    echo "Sie darf frei kopiert, weitergegeben und verändert werden – ohne jede Gewährleistung."
+    echo "Lizenztext: $APP_DIR/app/LICENSE · Senden nur mit gültiger Amateurfunk-Zulassung."
+}
+
 usage() {
+    banner
     cat <<'EOF'
-FMNetWeb-Installer
 
   sudo bash install.sh                  installieren oder aktualisieren
   sudo bash install.sh --port N         Web-Port N statt 443 verwenden
@@ -514,6 +529,8 @@ finish() {
     [ -n "$ip" ] || ip="<IP>"
     if [ "$WEB_PORT" != "443" ]; then web_suffix=":$WEB_PORT"; fi
     echo
+    license_note
+    echo
     if [ "$UPDATE" -eq 1 ]; then
         echo "Update auf Version $VERSION abgeschlossen. Die Konfiguration wurde beibehalten."
     else
@@ -560,6 +577,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+banner
 if [ -n "$PORT_ARG" ] && ! valid_port "$PORT_ARG"; then
     die "Ungültiger Port: $PORT_ARG"
 fi
