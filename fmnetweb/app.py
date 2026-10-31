@@ -193,9 +193,9 @@ class Station:
     # --- Verteilung -----------------------------------------------------
     def subscribe(self, q: asyncio.Queue, client_id: Optional[str] = None) -> None:
         self._subs[q] = client_id
-        _put(q, dict(self.snapshot(client_id), type="state"))
-        _put(q, {"type": "active", "items": self._named(self.activity.active())})
-        _put(q, {"type": "lastheard", "items": self._named(self.activity.lastheard())})
+        put_bounded(q, dict(self.snapshot(client_id), type="state"))
+        put_bounded(q, {"type": "active", "items": self._named(self.activity.active())})
+        put_bounded(q, {"type": "lastheard", "items": self._named(self.activity.lastheard())})
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
         cid = self._subs.pop(q, None)
@@ -207,19 +207,19 @@ class Station:
 
     def _send_all(self, msg: Any) -> None:
         for q in list(self._subs):
-            _put(q, msg)
+            put_bounded(q, msg)
 
     def _broadcast_state(self) -> None:
         self._last_key = self._state_key()
         self._last_periodic = self._clock()
         for q, cid in list(self._subs.items()):
-            _put(q, dict(self.snapshot(cid), type="state"))
+            put_bounded(q, dict(self.snapshot(cid), type="state"))
 
     def notice(self, text: str, client_id: Optional[str] = None) -> None:
         msg = {"type": "notice", "text": text}
         for q, cid in list(self._subs.items()):
             if client_id is None or cid == client_id:
-                _put(q, msg)
+                put_bounded(q, msg)
 
     def _named(self, items: List[dict]) -> List[dict]:
         out = []
@@ -391,7 +391,7 @@ class Station:
         return {"state": r.state, "status_text": r.status_text}
 
 
-def _put(q: asyncio.Queue, item: Any) -> None:
+def put_bounded(q: asyncio.Queue, item: Any) -> None:
     """Legt item ab; bei vollem Puffer fällt der älteste Audiorahmen weg."""
     if q.qsize() >= QUEUE_MAX:
         items = []

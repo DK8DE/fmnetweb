@@ -1131,3 +1131,33 @@ async def test_directory_update_resends_lists(env):
     lh = await recv_json(ws, lambda d: d.get("type") == "lastheard")
     assert lh["items"][0]["name"] == "Neu"
     await ws.close()
+
+
+async def test_ws_error_notices_bounded_when_client_not_reading(env):
+    # Ungültige Befehle eines Clients, der nichts liest, dürfen die Warteschlange
+    # nicht unbegrenzt wachsen lassen (gleiche Grenze wie Audio/Status).
+    from fmnetweb import app as A
+    queues: List[asyncio.Queue] = []
+    orig = env.station.subscribe
+
+    def subscribe(q, client_id=None):
+        async def never():
+            await asyncio.Event().wait()
+        q.get = never  # Sender blockiert: Client liest nicht
+        queues.append(q)
+        orig(q, client_id)
+
+    env.station.subscribe = subscribe
+    ws = await env.ws()
+    assert await wait_for(lambda: bool(queues))
+    for _ in range(3 * A.QUEUE_MAX):
+        await ws.send_str("kein json")
+    await ws.send_str(json.dumps({"type": "unbekannt"}))
+    assert await wait_for(lambda: queues[0].qsize() >= A.QUEUE_MAX)
+    await asyncio.sleep(0.2)
+    assert queues[0].qsize() <= A.QUEUE_MAX
+    items = []
+    while not queues[0].empty():
+        items.append(queues[0].get_nowait())
+    assert items[-1]["type"] == "notice"
+    await ws.close()

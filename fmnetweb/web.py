@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 from aiohttp import WSMsgType, web
 
 from . import config as C
+from .app import put_bounded
 
 log = logging.getLogger(__name__)
 
@@ -265,7 +266,8 @@ def make_app(station: Any, cfg: C.Config, *,
                     else:
                         err = station.command(client_id, data)
                     if err:
-                        q.put_nowait({"type": "notice", "text": err})
+                        # gleiche Obergrenze wie alle anderen Nachrichten (kein Wachstum)
+                        put_bounded(q, {"type": "notice", "text": err})
         finally:
             station.unsubscribe(q)
             station.client_gone(client_id)

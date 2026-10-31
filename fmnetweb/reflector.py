@@ -27,6 +27,7 @@ FRAME_MAX = 16384
 TXT_UNREACHABLE = "Server nicht erreichbar"
 TXT_NO_OPUS = "Server bietet kein Opus an"
 TXT_OPUS_MISSING = "libopus fehlt"
+TXT_TICK_ERROR = "Interner Fehler im Verbindungstakt – verbinde neu"
 TXT_ALREADY = ("Rufzeichen ist bereits angemeldet – eigenes Rufzeichen mit Zusatz "
                "(z. B. -App) verwenden.")
 
@@ -412,7 +413,13 @@ class ReflectorClient:
     async def _tick_loop(self) -> None:
         while True:
             await asyncio.sleep(TICK_S)
-            self._tick()
+            try:
+                self._tick()
+            except Exception:
+                # Ohne Takt keine Heartbeats/Timeouts: Sitzung abbauen, damit neu verbunden wird.
+                log.exception("Fehler im Verbindungstakt – trenne und verbinde neu")
+                self._abort(TXT_TICK_ERROR)
+                return
 
     def _tick(self) -> None:
         if self._writer is None or self._closing:

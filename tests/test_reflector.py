@@ -251,6 +251,37 @@ async def test_disconnect_on_tcp_rx_timeout(make):
     assert h.client.status_text == "Server nicht erreichbar"
 
 
+async def test_tick_exception_tears_down_session_and_reconnects(make, monkeypatch, caplog):
+    # Stirbt der Takt (Heartbeat/Timeouts), darf die Sitzung nicht als "verbunden" hängen.
+    from fmnetweb import reflector as R
+    monkeypatch.setattr(R, "TICK_S", 0.01)
+    h = await make()
+    await _connected(h)
+    states = []
+    texts = []
+    orig_emit = h.client._emit
+
+    def spy(name, data):
+        if name == "state":
+            states.append(data["state"])
+            texts.append(data["status_text"])
+        orig_emit(name, data)
+
+    h.client._emit = spy
+    calls = [0]
+
+    def boom():
+        calls[0] += 1
+        if calls[0] == 1:
+            raise RuntimeError("Testfehler im Takt")
+
+    h.client._tick = boom
+    await wait_until(lambda: "fehler" in states)
+    assert R.TXT_TICK_ERROR in texts
+    await wait_until(lambda: h.fake.connections >= 2 and h.client.state == "verbunden")
+    assert any("Verbindungstakt" in r.getMessage() for r in caplog.records)
+
+
 async def test_stop_sets_disconnected(make):
     h = await make()
     await _connected(h)
