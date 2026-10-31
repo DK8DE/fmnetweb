@@ -183,7 +183,9 @@ def make_app(station: Any, cfg: C.Config, *,
         return handler
 
     async def settings_get(request: web.Request) -> web.Response:
-        return web.json_response(C.public_dict(station.cfg))
+        body = C.public_dict(station.cfg)
+        body["aprs_status"] = station.aprs.status()
+        return web.json_response(body)
 
     async def settings_post(request: web.Request) -> web.Response:
         try:

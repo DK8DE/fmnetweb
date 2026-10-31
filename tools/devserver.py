@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT))
 
 from aiohttp import web  # noqa: E402
 
+from fmnetweb import aprs as A  # noqa: E402
 from fmnetweb import config as C  # noqa: E402
 from fmnetweb.activity import NetActivity, TgNames  # noqa: E402
 from fmnetweb.app import Station  # noqa: E402
@@ -69,6 +70,25 @@ class DevActivity(NetActivity):
         payload = json.dumps({"talk": "start" if start else "stop",
                               "call": call, "tg": tg}).encode()
         self.handle_mqtt("/server/statethr/1", payload)
+
+
+class DevAprs(A.AprsBeacon):
+    """APRS-Bake ohne Netz: trigger() protokolliert das Paket und meldet Erfolg."""
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    def trigger(self) -> None:
+        cfg = self._cfg()
+        if not C.aprs_active(cfg):
+            return
+        info = self._status() if self._status else {}
+        log.info("FAKE APRS: %s", A.build_packet(cfg, info.get("tg")).strip())
+        self.last_ok_ts = time.time()
+        self.last_error = ""
 
 
 class DevTgNames(TgNames):
@@ -295,7 +315,8 @@ async def serve(host: str, port: int, dev_dir: Path = DEV_DIR,
         return a
 
     station = Station(cfg_path, data_dir, DevReflector,
-                      activity_factory=activity_factory, tgnames_factory=DevTgNames)
+                      activity_factory=activity_factory, tgnames_factory=DevTgNames,
+                      aprs_factory=DevAprs)
     now = time.time()
     holder["a"].handle_lastheard_json([
         {"tg": 262, "call": "DL1ABC", "ts": now - 120, "duration": 42},

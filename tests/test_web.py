@@ -43,6 +43,7 @@ class FakeReflector:
         self.sent: List[bytes] = []
         self.end_tx_calls = 0
         self.reconfigured: List[C.Config] = []
+        self.info_updates: List[C.Config] = []
         self.monitor = list(cfg.monitor_tgs)
         self.started = False
 
@@ -54,6 +55,10 @@ class FakeReflector:
 
     def reconfigure(self, cfg: C.Config) -> None:
         self.reconfigured.append(cfg)
+        self.cfg = cfg
+
+    def update_info(self, cfg: C.Config) -> None:
+        self.info_updates.append(cfg)
         self.cfg = cfg
 
     def select_tg(self, tg: int) -> None:
@@ -80,6 +85,31 @@ class FakeReflector:
             self.state = data["state"]
             self.status_text = data["status_text"]
         self.on_event(name, data)
+
+
+class FakeAprs:
+    """Ersetzt AprsBeacon – keine Verbindung zu APRS-IS."""
+
+    def __init__(self, cfg_getter, status_getter=None, **_kw: Any) -> None:
+        self.cfg_getter = cfg_getter
+        self.status_getter = status_getter
+        self.running = False
+        self.triggers = 0
+        self.last_ok_ts: Optional[float] = None
+        self.last_error = ""
+
+    async def start(self) -> None:
+        self.running = True
+
+    async def stop(self) -> None:
+        self.running = False
+
+    def trigger(self) -> None:
+        self.triggers += 1
+
+    def status(self) -> Dict[str, Any]:
+        return {"enabled": C.aprs_active(self.cfg_getter()),
+                "last_ok_ts": self.last_ok_ts, "last_error": self.last_error}
 
 
 class FakeActivity:
@@ -146,6 +176,7 @@ class Env:
                                reflector_factory=FakeReflector,
                                activity_factory=FakeActivity,
                                tgnames_factory=FakeNames,
+                               aprs_factory=FakeAprs,
                                clock=self.clock)
         await self.station.start()
         self.refl: FakeReflector = self.station.reflector
@@ -859,3 +890,76 @@ async def test_login_rate_limit_parallel(tmp_path, monkeypatch):
         assert stats["max"] == 1
     finally:
         await e.close()
+
+
+# --- F4: Stationsinfos und APRS ---------------------------------------------
+
+async def test_station_info_change_resends_nodeinfo_without_reconnect(env):
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth, json={
+        "qth": "Erndtebrück", "sysop": "Dirk", "website": "dj1jay.de",
+        "lat": "51,0061", "lon": "8.210641"})
+    assert r.status == 200, await r.text()
+    assert env.refl.reconfigured == []
+    assert len(env.refl.info_updates) == 1
+    saved = C.load(env.cfg_path)
+    assert saved.locator == "JO41ca"
+    assert saved.lat == "51.006100"
+    assert env.refl.info_updates[0].website == "dj1jay.de"
+
+
+async def test_station_info_unchanged_no_resend(env):
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth, json={"max_tx_s": 60})
+    assert r.status == 200
+    assert env.refl.info_updates == [] and env.refl.reconfigured == []
+
+
+async def test_settings_get_contains_new_fields_and_aprs_status(env):
+    await env.login()
+    r = await env.client.get("/api/settings", headers=env.auth)
+    d = await r.json()
+    for k in ("lat", "lon", "website", "aprs_enabled", "aprs_callsign",
+              "aprs_interval_min", "aprs_comment", "aprs_symbol", "aprs_server"):
+        assert k in d, k
+    assert d["aprs_status"] == {"enabled": False, "last_ok_ts": None, "last_error": ""}
+
+
+async def test_settings_aprs_errors_per_field(env):
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth, json={
+        "aprs_enabled": True, "aprs_symbol": "x", "lat": "95"})
+    assert r.status == 400
+    errors = (await r.json())["errors"]
+    assert {"aprs_symbol", "lat"} <= set(errors)
+
+
+async def test_aprs_started_triggered_and_in_snapshot(env):
+    aprs = env.station.aprs
+    assert isinstance(aprs, FakeAprs) and aprs.running
+    assert env.station.snapshot()["aprs"] == {"enabled": False, "last_ok_ts": None,
+                                              "last_error": ""}
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth, json={
+        "aprs_enabled": True, "locator": "JO62qm"})
+    assert r.status == 200, await r.text()
+    assert aprs.triggers == 1
+    assert env.station.snapshot()["aprs"]["enabled"] is True
+    # Änderung ohne APRS-Bezug löst keine Meldung aus
+    r = await env.client.post("/api/settings", headers=env.auth, json={"max_tx_s": 61})
+    assert r.status == 200 and aprs.triggers == 1
+    r = await env.client.post("/api/settings", headers=env.auth, json={"aprs_comment": "Neu"})
+    assert r.status == 200 and aprs.triggers == 2
+    # Station-Status liefert aktuelle TG für den Kommentar
+    assert aprs.status_getter()["tg"] == env.refl.current_tg
+    await env.station.stop()
+    assert aprs.running is False
+    await env.station.start()
+
+
+async def test_station_default_aprs_factory_is_beacon(tmp_path):
+    from fmnetweb.aprs import AprsBeacon
+    C.save(base_cfg(), tmp_path / "c.json")
+    st = Station(tmp_path / "c.json", tmp_path / "d", reflector_factory=FakeReflector,
+                 activity_factory=FakeActivity, tgnames_factory=FakeNames)
+    assert isinstance(st.aprs, AprsBeacon)

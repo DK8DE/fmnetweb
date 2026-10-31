@@ -276,3 +276,53 @@ async def test_quick_drop_after_login_counts_as_failure(make):
     assert h.delays == [1, 2, 4]
     assert h.fake.connections == 3
     assert h.client.state == "fehler"
+
+
+async def test_nodeinfo_station_fields(make):
+    h = await make(cfg_kw=dict(default_tg=31061, locator="JO41ca", lat="51.006100",
+                               lon="8.210641", qth="Erndtebrück", sysop="Dirk",
+                               website="dj1jay.de"))
+    await _connected(h)
+    info = [f["json"] for t, f in h.fake.received if t == P.NODE_INFO][0]
+    assert info["Mode"] == "FM"
+    assert info["Type"] == "3"
+    assert info["Verbund"] == "FM-Funknetz"
+    assert info["DefaultTG"] == "31061"
+    assert info["LAT"] == "51.006100"
+    assert info["LONG"] == "8.210641"
+    assert info["Locator"] == "JO41ca"
+    assert info["Location"] == "Erndtebrück"
+    assert info["Sysop"] == "Dirk"
+    assert info["Website"] == "dj1jay.de"
+    assert "QTH" not in info
+    assert all(isinstance(v, str) for v in info.values())
+
+
+async def test_nodeinfo_omits_empty_fields(make):
+    h = await make(cfg_kw=dict(locator=""))
+    await _connected(h)
+    info = [f["json"] for t, f in h.fake.received if t == P.NODE_INFO][0]
+    assert set(info) == {"sw", "swVer", "projVer", "Mode", "Type", "Verbund", "DefaultTG"}
+    assert all(v != "" for v in info.values())
+
+
+async def test_nodeinfo_position_from_old_locator(make):
+    h = await make(cfg_kw=dict(locator="JO62QM"))
+    await _connected(h)
+    info = [f["json"] for t, f in h.fake.received if t == P.NODE_INFO][0]
+    assert abs(float(info["LAT"]) - 52.52) < 0.05
+    assert abs(float(info["LONG"]) - 13.375) < 0.05
+    assert len(info["LAT"].split(".")[1]) == 6
+
+
+async def test_update_info_resends_nodeinfo_without_reconnect(make):
+    h = await make()
+    await _connected(h)
+    conns = h.fake.connections
+    cfg = _cfg(h.fake.port, qth="Berlin", sysop="Hans")
+    h.client.update_info(cfg)
+    await wait_until(lambda: h.fake.tcp_types().count(P.NODE_INFO) >= 2)
+    info = [f["json"] for t, f in h.fake.received if t == P.NODE_INFO][-1]
+    assert info["Location"] == "Berlin" and info["Sysop"] == "Hans"
+    assert h.fake.connections == conns
+    assert h.client.cfg is cfg

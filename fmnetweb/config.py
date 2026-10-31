@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -15,6 +16,11 @@ from typing import Any, Dict, List, Optional, Tuple
 PBKDF2_ITERATIONS = 200_000
 _CALLSIGN_RE = re.compile(r"^[A-Z0-9]{3,8}(-[A-Z0-9]{1,5})?$")
 _TG_MAX = 99_999_999
+_LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.IGNORECASE)
+_APRS_CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$")
+_APRS_SYMBOL_TABLE = re.compile(r"^[/\\A-Z0-9]$")
+APRS_COMMENT_MAX = 43
+TXT_APRS_NEEDS_POS = "Für APRS wird eine Position benötigt"
 
 
 @dataclass
@@ -31,8 +37,17 @@ class Config:
     max_tx_s: int = 180
     rx_buffer_ms: int = 120
     locator: str = ""
+    lat: str = ""
+    lon: str = ""
     qth: str = ""
     sysop: str = ""
+    website: str = ""
+    aprs_enabled: bool = False
+    aprs_callsign: str = ""
+    aprs_interval_min: int = 30
+    aprs_comment: str = "FMNetWeb FM-Funknetz"
+    aprs_symbol: str = "/r"
+    aprs_server: str = "rotate.aprs2.net:14580"
     web_port: int = 443
     ca_port: int = 80
     web_password_hash: str = ""
@@ -131,6 +146,126 @@ def _to_str(value: Any, maxlen: int, label: str, required: bool = False) -> str:
     return s
 
 
+def _to_coord(value: Any, limit: int, label: str) -> str:
+    s = "" if value is None else str(value).strip().replace(",", ".")
+    if s == "":
+        return ""
+    try:
+        f = float(s)
+    except ValueError:
+        f = float("nan")
+    if not math.isfinite(f) or not -limit <= f <= limit:
+        raise ValueError("%s muss eine Zahl zwischen %d und %d sein (z. B. %s)."
+                         % (label, -limit, limit, "51.0061" if limit == 90 else "8.2106"))
+    return "%.6f" % f
+
+
+def _to_locator(value: Any) -> str:
+    s = "" if value is None else str(value).strip()
+    if s == "":
+        return ""
+    if not _LOCATOR_RE.match(s):
+        raise ValueError("Ungültiger Locator (4 oder 6 Stellen, z. B. JO62 oder JO62qm).")
+    return s[:4].upper() + s[4:].lower()
+
+
+def _to_aprs_call(value: Any) -> str:
+    s = "" if value is None else str(value).strip().upper()
+    if s and not _APRS_CALL_RE.match(s):
+        raise ValueError("Ungültiges APRS-Rufzeichen (z. B. DL1ABC-10, SSID 0–15).")
+    return s
+
+
+def _to_symbol(value: Any) -> str:
+    s = "" if value is None else str(value).strip()
+    if (len(s) != 2 or not _APRS_SYMBOL_TABLE.match(s[0])
+            or not 0x21 <= ord(s[1]) <= 0x7E):
+        raise ValueError("Symbol: genau 2 Zeichen – Tabelle / oder \\ (bzw. Overlay "
+                         "A–Z, 0–9), dann Symbolcode, z. B. /r.")
+    return s
+
+
+def _to_hostport(value: Any) -> str:
+    s = "" if value is None else str(value).strip()
+    host, sep, port = s.rpartition(":")
+    ok = bool(sep and host and len(s) <= 128 and port.isdigit()
+              and 1 <= int(port) <= 65535 and not re.search(r"\s", host))
+    if not ok:
+        raise ValueError("APRS-Server im Format host:port angeben, "
+                         "z. B. rotate.aprs2.net:14580.")
+    return s
+
+
+# --- Position / Locator / APRS ---------------------------------------------
+
+def latlon_to_locator(lat: float, lon: float) -> str:
+    """Berechnet den 6-stelligen Maidenhead-Locator (Format AA00aa)."""
+    lat = min(max(lat, -90.0), 90.0 - 1e-9) + 90.0
+    lon = min(max(lon, -180.0), 180.0 - 1e-9) + 180.0
+    return "%s%s%d%d%s%s" % (
+        chr(65 + int(lon // 20)), chr(65 + int(lat // 10)),
+        int((lon % 20) // 2), int(lat % 10),
+        chr(97 + int((lon % 2) * 12)), chr(97 + int((lat % 1) * 24)))
+
+
+def locator_to_latlon(loc: str) -> Tuple[float, float]:
+    """Mittelpunkt des Locator-Feldes (4 oder 6 Stellen) als (Breite, Länge)."""
+    loc = loc.strip()
+    if not _LOCATOR_RE.match(loc):
+        raise ValueError("Ungültiger Locator")
+    u = loc.upper()
+    lon = (ord(u[0]) - 65) * 20 + int(u[2]) * 2 - 180.0
+    lat = (ord(u[1]) - 65) * 10 + int(u[3]) - 90.0
+    if len(u) == 6:
+        lon += (ord(u[4]) - 65 + 0.5) * (2.0 / 24)
+        lat += (ord(u[5]) - 65 + 0.5) * (1.0 / 24)
+    else:
+        lon += 1.0
+        lat += 0.5
+    return lat, lon
+
+
+def position(cfg: "Config") -> Optional[Tuple[float, float]]:
+    """Wirksame Position: lat/lon, sonst Mittelpunkt des Locators, sonst None."""
+    try:
+        if cfg.lat and cfg.lon:
+            return float(cfg.lat), float(cfg.lon)
+        if cfg.locator:
+            return locator_to_latlon(cfg.locator)
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def effective_locator(cfg: "Config") -> str:
+    if cfg.locator:
+        return cfg.locator
+    pos = position(cfg)
+    return latlon_to_locator(*pos) if pos else ""
+
+
+def aprs_callsign(cfg: "Config") -> str:
+    """APRS-Rufzeichen: eingestellt, sonst Grundrufzeichen + "-10"."""
+    if cfg.aprs_callsign:
+        return cfg.aprs_callsign.upper()
+    base = cfg.callsign.split("-")[0].upper()
+    return base + "-10" if base else ""
+
+
+def aprs_active(cfg: "Config") -> bool:
+    """APRS-Meldung nur, wenn eingeschaltet und eine Position bekannt ist."""
+    return bool(cfg.aprs_enabled) and position(cfg) is not None
+
+
+def _derive_position(vals: Dict[str, Any]) -> None:
+    lat, lon, loc = vals["lat"], vals["lon"], vals["locator"]
+    if lat and lon and not loc:
+        vals["locator"] = latlon_to_locator(float(lat), float(lon))
+    elif loc and not lat and not lon:
+        la, lo = locator_to_latlon(loc)
+        vals["lat"], vals["lon"] = "%.6f" % la, "%.6f" % lo
+
+
 def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], Dict[str, str]]:
     d = Config()
     errors: Dict[str, str] = {}
@@ -156,9 +291,18 @@ def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], 
     run("web_port", lambda v: _to_int(v, 1, 65535, "Web-Port"))
     run("ca_port", lambda v: _to_int(v, 1, 65535, "Zertifikats-Port"))
     run("auth_key", lambda v: _to_str(v, 256, "Auth-Key"))
-    run("locator", lambda v: _to_str(v, 16, "Locator"))
-    run("qth", lambda v: _to_str(v, 128, "QTH"))
+    run("locator", _to_locator)
+    run("lat", lambda v: _to_coord(v, 90, "Breitengrad"))
+    run("lon", lambda v: _to_coord(v, 180, "Längengrad"))
+    run("qth", lambda v: _to_str(v, 128, "Ort"))
     run("sysop", lambda v: _to_str(v, 128, "Sysop"))
+    run("website", lambda v: _to_str(v, 100, "Webseite"))
+    run("aprs_enabled", _truthy)
+    run("aprs_callsign", _to_aprs_call)
+    run("aprs_interval_min", lambda v: _to_int(v, 10, 120, "APRS-Intervall (Minuten)"))
+    run("aprs_comment", lambda v: _to_str(v, APRS_COMMENT_MAX, "APRS-Kommentar"))
+    run("aprs_symbol", _to_symbol)
+    run("aprs_server", _to_hostport)
     run("sw", lambda v: _to_str(v, 64, "Software-Name", required=True))
     run("sw_ver", lambda v: _to_str(v, 64, "Software-Version", required=True))
 
@@ -169,6 +313,23 @@ def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], 
         vals["callsign"] = cs
     except ValueError as exc:
         errors["callsign"] = str(exc)
+
+    pos_errors = {"lat", "lon", "locator"} & set(errors)
+    if not pos_errors:
+        if vals["lat"] and not vals["lon"]:
+            errors["lon"] = "Längengrad fehlt (Breiten- und Längengrad gehören zusammen)."
+        elif vals["lon"] and not vals["lat"]:
+            errors["lat"] = "Breitengrad fehlt (Breiten- und Längengrad gehören zusammen)."
+        else:
+            _derive_position(vals)
+    if vals.get("aprs_enabled"):
+        if not pos_errors and not (vals["lat"] and vals["lon"]):
+            errors["aprs_enabled"] = TXT_APRS_NEEDS_POS
+        if ("aprs_callsign" not in errors and "callsign" not in errors
+                and not vals["aprs_callsign"]
+                and not _APRS_CALL_RE.match(vals["callsign"].split("-")[0] + "-10")):
+            errors["aprs_callsign"] = ("Aus dem Rufzeichen ergibt sich kein gültiges "
+                                       "APRS-Rufzeichen – bitte angeben (z. B. DL1ABC-10).")
 
     if ("web_port" not in errors and "ca_port" not in errors
             and vals["web_port"] == vals["ca_port"]):
@@ -195,6 +356,37 @@ def _truthy(v: Any) -> bool:
     return v is True or (isinstance(v, int) and not isinstance(v, bool) and v == 1)
 
 
+def _same_coord(a: Any, b: Any) -> bool:
+    try:
+        return abs(float(str(a).replace(",", ".")) - float(str(b).replace(",", "."))) < 5e-7
+    except (TypeError, ValueError):
+        return False
+
+
+def _drop_stale_derived(old: Config, merged: Dict[str, Any]) -> None:
+    """Leert automatisch berechnete Werte, wenn sich nur ihre Quelle ändert.
+
+    War der Locator aus lat/lon berechnet und ändert sich nur lat/lon, wird er
+    neu berechnet; umgekehrt ebenso lat/lon aus dem Locator. Selbst
+    eingegebene (nicht zueinander passende) Werte bleiben unverändert.
+    """
+    if not (old.lat and old.lon and old.locator):
+        return
+    try:
+        loc_changed = str(merged.get("locator") or "").strip().lower() != old.locator.lower()
+        pos_changed = not (_same_coord(merged.get("lat"), old.lat)
+                           and _same_coord(merged.get("lon"), old.lon))
+        if pos_changed and not loc_changed:
+            if latlon_to_locator(float(old.lat), float(old.lon)) == old.locator:
+                merged["locator"] = ""
+        elif loc_changed and not pos_changed:
+            la, lo = locator_to_latlon(old.locator)
+            if _same_coord(la, old.lat) and _same_coord(lo, old.lon):
+                merged["lat"] = merged["lon"] = ""
+    except (TypeError, ValueError):
+        pass
+
+
 def merge_form(cfg: Config, data: Dict[str, Any]) -> Tuple[Optional[Config], Dict[str, str]]:
     """Überlagert das Formular auf cfg; leerer auth_key bleibt unverändert.
 
@@ -208,6 +400,7 @@ def merge_form(cfg: Config, data: Dict[str, Any]) -> Tuple[Optional[Config], Dic
         if key == "auth_key" and (value is None or str(value).strip() == ""):
             continue
         merged[key] = value
+    _drop_stale_derived(cfg, merged)
 
     pw_error = ""
     pw_new: Optional[str] = None

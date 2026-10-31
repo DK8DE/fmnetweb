@@ -123,3 +123,170 @@ def test_public_dict_web_password_set():
     assert public_dict(Config(web_password_hash="h"))["web_password_set"] is True
     d = public_dict(Config())
     assert d["web_password_set"] is False and "web_password_hash" not in d
+
+
+# --- F4: Station (Position, Locator) und APRS --------------------------------
+
+def _ok(**kw):
+    data = {"callsign": "DL1ABC"}
+    data.update(kw)
+    cfg, errors = validate(data)
+    assert errors == {}, errors
+    return cfg
+
+
+def test_new_fields_defaults():
+    cfg = Config()
+    assert (cfg.lat, cfg.lon, cfg.website) == ("", "", "")
+    assert cfg.aprs_enabled is False
+    assert cfg.aprs_callsign == ""
+    assert cfg.aprs_interval_min == 30
+    assert cfg.aprs_comment == "FMNetWeb FM-Funknetz"
+    assert cfg.aprs_symbol == "/r"
+    assert cfg.aprs_server == "rotate.aprs2.net:14580"
+
+
+def test_old_config_without_new_fields_loads(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text('{"callsign": "DL1ABC", "locator": "JO62QM", "qth": "Berlin"}',
+                 encoding="utf-8")
+    cfg = load(p)
+    assert cfg.callsign == "DL1ABC" and cfg.qth == "Berlin"
+    assert cfg.lat == "" and cfg.aprs_enabled is False
+    assert cfg.aprs_interval_min == 30
+
+
+def test_lat_lon_parsing_comma_and_format():
+    cfg = _ok(lat="51,0061", lon=" 8.210641 ")
+    assert cfg.lat == "51.006100"
+    assert cfg.lon == "8.210641"
+    cfg = _ok(lat="-33.8688", lon="-74,006")
+    assert (cfg.lat, cfg.lon) == ("-33.868800", "-74.006000")
+    cfg = _ok(lat="90", lon="-180")
+    assert (cfg.lat, cfg.lon) == ("90.000000", "-180.000000")
+
+
+def test_lat_lon_invalid():
+    _, errors = validate({"callsign": "DL1ABC", "lat": "91", "lon": "181"})
+    assert set(errors) == {"lat", "lon"}
+    assert "Breitengrad" in errors["lat"] and "-90" in errors["lat"]
+    assert "Längengrad" in errors["lon"]
+    _, errors = validate({"callsign": "DL1ABC", "lat": "abc", "lon": "nan"})
+    assert set(errors) == {"lat", "lon"}
+    _, errors = validate({"callsign": "DL1ABC", "lat": "51.0", "lon": ""})
+    assert set(errors) == {"lon"}
+    _, errors = validate({"callsign": "DL1ABC", "lat": "", "lon": "8.2"})
+    assert set(errors) == {"lat"}
+
+
+def test_locator_from_lat_lon():
+    assert _ok(lat="51.006100", lon="8.210641").locator == "JO41ca"
+    assert _ok(lat="52.5200", lon="13.4050").locator == "JO62qm"
+    # Randwerte erzeugen gültige Locator
+    assert _ok(lat="90", lon="180").locator == "RR99xx"
+    assert _ok(lat="-90", lon="-180").locator == "AA00aa"
+
+
+def test_lat_lon_from_locator():
+    cfg = _ok(locator="jo62QM")
+    assert cfg.locator == "JO62qm"
+    assert abs(float(cfg.lat) - 52.52) <= 0.05
+    assert abs(float(cfg.lon) - 13.375) <= 0.05
+    cfg = _ok(locator="jo62")
+    assert cfg.locator == "JO62"
+    assert (cfg.lat, cfg.lon) == ("52.500000", "13.000000")
+
+
+def test_locator_and_lat_lon_both_kept():
+    cfg = _ok(locator="JO62qm", lat="51.0", lon="8.0")
+    assert (cfg.locator, cfg.lat, cfg.lon) == ("JO62qm", "51.000000", "8.000000")
+
+
+def test_locator_invalid():
+    for bad in ("JO6", "ZZ00", "JO62qz", "JO62q", "J062", "JO62qm12"):
+        _, errors = validate({"callsign": "DL1ABC", "locator": bad})
+        assert "locator" in errors, bad
+        assert "Locator" in errors["locator"]
+
+
+def test_merge_recomputes_derived_values():
+    old = _ok(lat="52.52", lon="13.405")  # Locator berechnet
+    assert old.locator == "JO62qm"
+    cfg, errors = merge_form(old, {"lat": "51.0061", "lon": "8.210641", "locator": "JO62qm"})
+    assert errors == {} and cfg.locator == "JO41ca"
+    old = _ok(locator="JO62qm")  # Position berechnet
+    cfg, errors = merge_form(old, {"locator": "JO41ca", "lat": old.lat, "lon": old.lon})
+    assert errors == {} and cfg.locator == "JO41ca"
+    assert abs(float(cfg.lat) - 51.02) < 0.05 and abs(float(cfg.lon) - 8.21) < 0.05
+    # selbst eingegebene Werte bleiben stehen
+    old = _ok(locator="JO62qm", lat="51.0", lon="8.0")
+    cfg, errors = merge_form(old, {"lat": "50.0"})
+    assert errors == {} and cfg.locator == "JO62qm" and cfg.lat == "50.000000"
+
+
+def test_website_and_qth_limits():
+    cfg = _ok(website=" dl1abc.de ", qth="Berlin", sysop="Hans")
+    assert cfg.website == "dl1abc.de"
+    _, errors = validate({"callsign": "DL1ABC", "website": "x" * 101})
+    assert "website" in errors and "100" in errors["website"]
+
+
+def test_aprs_validation_ok():
+    cfg = _ok(aprs_enabled=True, locator="JO62qm", aprs_callsign="dl1abc-9",
+              aprs_interval_min="10", aprs_comment="Hallo", aprs_symbol="\\r",
+              aprs_server="euro.aprs2.net:14580")
+    assert cfg.aprs_enabled is True
+    assert cfg.aprs_callsign == "DL1ABC-9"
+    assert cfg.aprs_interval_min == 10
+    assert cfg.aprs_symbol == "\\r"
+    assert _ok(aprs_enabled="on", locator="JO62").aprs_enabled is True
+    assert _ok(aprs_enabled=False).aprs_enabled is False
+    assert _ok(aprs_symbol="Dr").aprs_symbol == "Dr"
+    assert _ok(aprs_callsign="").aprs_callsign == ""
+
+
+def test_aprs_validation_errors():
+    _, errors = validate({"callsign": "DL1ABC", "aprs_callsign": "DL1ABC-16",
+                          "aprs_interval_min": "9", "aprs_comment": "x" * 44,
+                          "aprs_symbol": "r", "aprs_server": "kaputt"})
+    assert set(errors) == {"aprs_callsign", "aprs_interval_min", "aprs_comment",
+                           "aprs_symbol", "aprs_server"}
+    _, errors = validate({"callsign": "DL1ABC", "aprs_interval_min": "121",
+                          "aprs_symbol": "xr", "aprs_callsign": "DL1ABC-R"})
+    assert set(errors) == {"aprs_interval_min", "aprs_symbol", "aprs_callsign"}
+    _, errors = validate({"callsign": "DL1ABC", "aprs_server": "host:70000"})
+    assert "aprs_server" in errors
+
+
+def test_aprs_enabled_requires_position():
+    _, errors = validate({"callsign": "DL1ABC", "aprs_enabled": True})
+    assert errors == {"aprs_enabled": "Für APRS wird eine Position benötigt"}
+
+
+def test_aprs_effective_callsign():
+    from fmnetweb.config import aprs_callsign
+    assert aprs_callsign(Config(callsign="DL1ABC-APP")) == "DL1ABC-10"
+    assert aprs_callsign(Config(callsign="DL1ABC", aprs_callsign="DL1ABC-7")) == "DL1ABC-7"
+
+
+def test_aprs_enabled_with_unusable_default_callsign():
+    _, errors = validate({"callsign": "DL1ABCDE", "aprs_enabled": True, "locator": "JO62"})
+    assert "aprs_callsign" in errors
+
+
+def test_position_helper():
+    from fmnetweb.config import position
+    assert position(Config()) is None
+    assert position(Config(lat="51.000000", lon="8.000000")) == (51.0, 8.0)
+    lat, lon = position(Config(locator="JO62QM"))  # alte Datei ohne lat/lon
+    assert abs(lat - 52.52) < 0.05 and abs(lon - 13.375) < 0.05
+
+
+def test_public_dict_contains_new_fields():
+    d = public_dict(Config(lat="1.000000", lon="2.000000", website="x.de",
+                           aprs_enabled=True))
+    for k in ("lat", "lon", "locator", "qth", "sysop", "website", "aprs_enabled",
+              "aprs_callsign", "aprs_interval_min", "aprs_comment", "aprs_symbol",
+              "aprs_server"):
+        assert k in d, k
+    assert d["aprs_enabled"] is True

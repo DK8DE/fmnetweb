@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from . import config as C
 from .activity import NetActivity, TgNames
+from .aprs import AprsBeacon
 from .reflector import ReflectorClient
 from .scanner import Scanner
 from .txguard import TxGuard
@@ -27,7 +28,12 @@ RELEASED = "losgelassen"
 
 # Änderungen an diesen Feldern erfordern eine neue Reflektor-Anmeldung.
 _REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
-                     "locator", "qth", "sysop", "sw", "sw_ver")
+                     "sw", "sw_ver")
+# Stationsinfos: NodeInfo wird ohne Neuanmeldung erneut gesendet.
+_INFO_FIELDS = ("locator", "lat", "lon", "qth", "sysop", "website")
+# Änderungen an diesen Feldern lassen die APRS-Bake neu bewerten und melden.
+_APRS_FIELDS = ("aprs_enabled", "aprs_callsign", "aprs_interval_min", "aprs_comment",
+                "aprs_symbol", "aprs_server", "callsign", "locator", "lat", "lon")
 
 
 def _is_int(v: Any) -> bool:
@@ -39,6 +45,7 @@ class Station:
                  reflector_factory: Callable[..., Any] = ReflectorClient, *,
                  activity_factory: Callable[..., Any] = NetActivity,
                  tgnames_factory: Callable[[Path], Any] = TgNames,
+                 aprs_factory: Callable[..., Any] = AprsBeacon,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.cfg_path = Path(cfg_path)
         self.data_dir = Path(data_dir)
@@ -51,6 +58,7 @@ class Station:
                                self._scan_select, clock)
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
         self.activity = activity_factory(self._on_active, self._on_lastheard)
+        self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
         self._subs: Dict[asyncio.Queue, Optional[str]] = {}
         self._talkers: Dict[int, str] = {}
         self._tasks: List[asyncio.Task] = []
@@ -63,6 +71,7 @@ class Station:
         loop = asyncio.get_running_loop()
         await self.reflector.start()
         await self.activity.start()
+        await self.aprs.start()
         self._tasks = [loop.create_task(self._tick_loop()),
                        loop.create_task(self._names_loop())]
 
@@ -79,6 +88,7 @@ class Station:
                 log.exception("Station-Task mit Fehler beendet")
         if self.txguard.owner is not None:
             self.txguard.stop(self.txguard.owner, "Dienst beendet")
+        await self.aprs.stop()
         await self.activity.stop()
         await self.reflector.stop()
 
@@ -143,7 +153,13 @@ class Station:
             "monitor": list(self.cfg.monitor_tgs),
             "favorites": list(self.cfg.favorite_tgs),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
+            "aprs": self.aprs.status(),
         }
+
+    def _aprs_info(self) -> Dict[str, Any]:
+        """Aktuelle TG für den APRS-Kommentar (nur wenn verbunden)."""
+        r = self.reflector
+        return {"tg": r.current_tg if r.state == CONNECTED else None}
 
     def _state_key(self) -> str:
         s = self.snapshot()
@@ -308,10 +324,19 @@ class Station:
         old = self.cfg
         C.save(cfg, self.cfg_path)
         self.cfg = cfg
-        if any(getattr(old, f) != getattr(cfg, f) for f in _REFLECTOR_FIELDS):
+        def changed(fields: Any) -> bool:
+            return any(getattr(old, f) != getattr(cfg, f) for f in fields)
+
+        update_info = getattr(self.reflector, "update_info", None)
+        if changed(_REFLECTOR_FIELDS) or (changed(_INFO_FIELDS) and update_info is None):
             self.reflector.reconfigure(cfg)
-        elif old.monitor_tgs != cfg.monitor_tgs:
-            self.reflector.set_monitor(cfg.monitor_tgs)
+        else:
+            if changed(_INFO_FIELDS):
+                update_info(cfg)
+            if old.monitor_tgs != cfg.monitor_tgs:
+                self.reflector.set_monitor(cfg.monitor_tgs)
+        if changed(_APRS_FIELDS):
+            self.aprs.trigger()
         self.scanner.set_monitor(cfg.monitor_tgs)
         self.scanner.set_hold(cfg.scan_hold_s)
         self.txguard.max_tx_s = cfg.max_tx_s

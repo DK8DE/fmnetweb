@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from . import __version__
 from . import protocol as P
-from .config import Config
+from .config import Config, effective_locator, position
 from .opus import OpusDecoder, OpusEncoder, OpusError, OpusUnavailable
 
 log = logging.getLogger(__name__)
@@ -108,6 +108,12 @@ class ReflectorClient:
             self._session_task.cancel()
         elif self._wake is not None:
             self._wake.set()
+
+    def update_info(self, cfg: Config) -> None:
+        """Übernimmt geänderte Stationsinfos und sendet NodeInfo ohne Neuanmeldung."""
+        self.cfg = cfg
+        if self._logged_in:
+            self._send_tcp(P.enc_node_info(self._node_info()))
 
     def select_tg(self, tg: int) -> None:
         if tg != self.current_tg:
@@ -328,14 +334,19 @@ class ReflectorClient:
         self._set_state("verbunden", text)
 
     def _node_info(self) -> Dict[str, Any]:
-        info: Dict[str, Any] = {"sw": self.cfg.sw, "swVer": self.cfg.sw_ver,
-                                "projVer": __version__}
-        if self.cfg.locator:
-            info["Locator"] = self.cfg.locator
-        if self.cfg.qth:
-            info["QTH"] = self.cfg.qth
-        if self.cfg.sysop:
-            info["Sysop"] = self.cfg.sysop
+        cfg = self.cfg
+        info: Dict[str, Any] = {"sw": cfg.sw, "swVer": cfg.sw_ver,
+                                "projVer": __version__, "Mode": "FM", "Type": "3",
+                                "Verbund": "FM-Funknetz",
+                                "DefaultTG": str(cfg.default_tg)}
+        pos = position(cfg)
+        extra = {"LAT": "%.6f" % pos[0] if pos else "",
+                 "LONG": "%.6f" % pos[1] if pos else "",
+                 "Locator": effective_locator(cfg),
+                 "Location": cfg.qth, "Sysop": cfg.sysop, "Website": cfg.website}
+        for key, value in extra.items():
+            if value:
+                info[key] = str(value)
         return info
 
     def _on_talker(self, start: bool, tg: int, callsign: str) -> None:

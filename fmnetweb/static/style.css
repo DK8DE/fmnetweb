@@ -432,3 +432,16 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
   .app #lh summary::-webkit-details-marker { display: none; }
   .lh-box { height: 320px; max-height: none; }
 }
+
+/* --- Station/APRS (F4) -------------------------------------------------- */
+#geo { margin: 0 0 4px; }
+#geo_msg { margin-bottom: 10px; }
+.status-line {
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--row-own);
+  font-size: 14px;
+}
+.status-line.bad { background: var(--error-bg); color: var(--error-fg); }
+.status-line:empty { display: none; }

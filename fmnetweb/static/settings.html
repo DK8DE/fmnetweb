@@ -81,22 +81,74 @@
     <div class="field-error" data-for="rx_buffer_ms"></div>
   </div>
 
-  <h2 class="section">Für das Dashboard (optional)</h2>
+  <h2 class="section">Station (Anzeige im Dashboard)</h2>
+  <div class="row2">
+    <div class="field">
+      <label for="lat">Breitengrad</label>
+      <input id="lat" name="lat" type="text" inputmode="decimal" spellcheck="false" placeholder="z. B. 51.0061">
+      <div class="field-error" data-for="lat"></div>
+    </div>
+    <div class="field">
+      <label for="lon">Längengrad</label>
+      <input id="lon" name="lon" type="text" inputmode="decimal" spellcheck="false" placeholder="z. B. 8.2106">
+      <div class="field-error" data-for="lon"></div>
+    </div>
+  </div>
+  <button id="geo" class="btn" type="button">Position vom Gerät übernehmen</button>
+  <div id="geo_msg" class="field-error" role="status"></div>
   <div class="field">
     <label for="locator">Locator</label>
-    <input id="locator" name="locator" type="text" autocapitalize="characters" spellcheck="false">
+    <input id="locator" name="locator" type="text" autocapitalize="characters" spellcheck="false" placeholder="z. B. JO41ca">
+    <div class="help">Wird aus den Koordinaten berechnet, wenn leer. Ohne Koordinaten gilt die Mitte des Locator-Feldes.</div>
     <div class="field-error" data-for="locator"></div>
   </div>
   <div class="field">
-    <label for="qth">QTH</label>
-    <input id="qth" name="qth" type="text">
+    <label for="qth">Ort</label>
+    <input id="qth" name="qth" type="text" placeholder="z. B. Erndtebrück">
     <div class="field-error" data-for="qth"></div>
   </div>
   <div class="field">
     <label for="sysop">Sysop</label>
-    <input id="sysop" name="sysop" type="text">
+    <input id="sysop" name="sysop" type="text" placeholder="Vorname">
     <div class="field-error" data-for="sysop"></div>
   </div>
+  <div class="field">
+    <label for="website">Webseite</label>
+    <input id="website" name="website" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="z. B. dl1abc.de">
+    <div class="field-error" data-for="website"></div>
+  </div>
+
+  <h2 class="section">APRS</h2>
+  <div class="field check">
+    <label><input id="aprs_enabled" type="checkbox"> APRS-Positionsmeldung aktivieren</label>
+    <div class="help">Meldet die Station regelmäßig an APRS-IS (z. B. sichtbar auf aprs.fi).</div>
+    <div class="field-error" data-for="aprs_enabled"></div>
+  </div>
+  <div class="field">
+    <label for="aprs_callsign">APRS-Rufzeichen</label>
+    <input id="aprs_callsign" name="aprs_callsign" type="text" autocapitalize="characters" spellcheck="false">
+    <div class="help">Leer lassen = Grundrufzeichen mit SSID -10.</div>
+    <div class="field-error" data-for="aprs_callsign"></div>
+  </div>
+  <div class="row2">
+    <div class="field">
+      <label for="aprs_interval_min">Intervall (Minuten)</label>
+      <input id="aprs_interval_min" name="aprs_interval_min" type="text" inputmode="numeric">
+      <div class="field-error" data-for="aprs_interval_min"></div>
+    </div>
+    <div class="field">
+      <label for="aprs_symbol">Symbol</label>
+      <input id="aprs_symbol" name="aprs_symbol" type="text" maxlength="2" autocapitalize="off" spellcheck="false" placeholder="/r">
+      <div class="field-error" data-for="aprs_symbol"></div>
+    </div>
+  </div>
+  <div class="field">
+    <label for="aprs_comment">Kommentar</label>
+    <input id="aprs_comment" name="aprs_comment" type="text" maxlength="43">
+    <div class="help">Höchstens 43 Zeichen; die aktuelle TG wird angehängt, soweit Platz ist.</div>
+    <div class="field-error" data-for="aprs_comment"></div>
+  </div>
+  <div id="aprs_status" class="status-line" role="status"></div>
 
   <h2 class="section">Weboberfläche</h2>
   <div class="field">
@@ -133,6 +185,11 @@
       <label for="ca_port">Zertifikats-Port (HTTP)</label>
       <input id="ca_port" name="ca_port" type="text" inputmode="numeric">
       <div class="field-error" data-for="ca_port"></div>
+    </div>
+    <div class="field">
+      <label for="aprs_server">APRS-Server (host:port)</label>
+      <input id="aprs_server" name="aprs_server" type="text" autocapitalize="off" spellcheck="false">
+      <div class="field-error" data-for="aprs_server"></div>
     </div>
   </details>
 
