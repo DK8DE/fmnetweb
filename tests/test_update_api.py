@@ -226,3 +226,25 @@ async def test_update_send_callsign_via_settings(tmp_path):
         assert d["send_callsign"] is False
     finally:
         await e.close()
+
+
+async def test_stale_request_file_not_reported_as_pending(tmp_path):
+    """Hängt eine Anforderung (z. B. Startlimit von systemd), meldet der Dienst
+    nach UPDATE_REQ_STALE_S nicht mehr ewig "wird geprüft" (Knopf wieder frei)."""
+    import os
+    import time
+    from fmnetweb import web as W
+    e = await _env(tmp_path)
+    try:
+        e.write_status(**dict(AVAILABLE, state="current"))
+        await e.client.post("/api/update/check", headers=e.auth)
+        old = time.time() - W.UPDATE_REQ_STALE_S - 5
+        os.utime(str(e.req_check), (old, old))
+        d = await (await e.client.get("/api/update", headers=e.auth)).json()
+        assert d["state"] == "current"
+        # erneut anfordern erneuert die Datei
+        await e.client.post("/api/update/check", headers=e.auth)
+        d = await (await e.client.get("/api/update", headers=e.auth)).json()
+        assert d["state"] == "checking"
+    finally:
+        await e.close()

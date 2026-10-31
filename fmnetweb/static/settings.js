@@ -257,6 +257,9 @@
   // Geprüft wird vom Gerät (beim Start, täglich); hier nur Anzeige und Knöpfe.
   const UPD_FAST_MS = 2000;
   const UPD_SLOW_MS = 30000;
+  const UPD_CHECK_TIMEOUT_MS = 2 * 60 * 1000;
+  const UPD_INSTALL_TIMEOUT_MS = 20 * 60 * 1000;
+  let busySince = 0;       // seit wann "wird geprüft/installiert" angezeigt wird
   let upd = null;          // letzter Status von /api/update
   let installing = false;  // dieser Browser hat die Installation angestoßen
   let updTimer = null;
@@ -299,9 +302,22 @@
       return false;
     }
     if (installing && (d.state === 'error' || d.state === 'current')) installing = false;
-    const busy = d.state === 'checking' || d.state === 'updating' || installing;
-    line.textContent = updText(d);
-    line.className = 'status-line' + (d.state === 'error' ? ' bad' : '') +
+    let busy = d.state === 'checking' || d.state === 'updating' || installing;
+    // Hängt eine Prüfung/Installation (keine Rückmeldung vom Gerät), Knopf wieder freigeben.
+    const now = Date.now();
+    if (!busy) busySince = 0;
+    else if (!busySince) busySince = now;
+    const limit = installing || d.state === 'updating' ? UPD_INSTALL_TIMEOUT_MS : UPD_CHECK_TIMEOUT_MS;
+    const stuck = busy && now - busySince > limit;
+    if (stuck) {
+      installing = false;
+      busy = false;
+    }
+    line.textContent = stuck
+      ? 'Update: Keine Rückmeldung vom Update-Dienst – bitte später erneut „Nach Update suchen“ ' +
+        '(Details: /var/log/fmnetweb-update.log).'
+      : updText(d);
+    line.className = 'status-line' + (d.state === 'error' || stuck ? ' bad' : '') +
       (d.state === 'available' && !installing ? ' avail' : '');
     if (d.local) $('about_version').textContent = verText(d.local, d.local_build);
     const avail = d.state === 'available' && !installing;
@@ -341,6 +357,7 @@
   }
 
   async function updCheck() {
+    busySince = 0;
     $('upd_check').disabled = true;
     $('upd_status').className = 'status-line';
     $('upd_status').textContent = 'Update: wird geprüft …';
@@ -365,6 +382,7 @@
   }
 
   async function updInstallConfirmed() {
+    busySince = 0;
     installing = true;
     $('upd_install').disabled = true;
     $('upd_install').classList.add('hidden');

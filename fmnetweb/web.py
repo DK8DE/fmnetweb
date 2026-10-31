@@ -38,6 +38,9 @@ UPDATE_REQ_CHECK = "update-request-check"
 UPDATE_REQ_INSTALL = "update-request-install"
 UPDATE_STATES = ("checking", "current", "available", "updating", "updated", "error")
 UPDATE_STATUS_MAX = 4096
+# Nicht abgeholte Anforderung gilt danach als hängengeblieben (z. B. systemd hat
+# die .path-Unit gestoppt): nicht mehr als "läuft" melden, Knopf wieder frei.
+UPDATE_REQ_STALE_S = 180
 COOKIE = "fmnw"
 COOKIE_MAX_AGE = 30 * 24 * 3600
 LOGIN_FREE_FAILS = 5
@@ -154,12 +157,20 @@ def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
     }
     if st["local_build"] is None:
         st["local_build"] = _read_build(build_file)
-    # Noch nicht abgeholte Anforderung: so anzeigen, als liefe sie schon.
-    if (Path(data_dir) / UPDATE_REQ_INSTALL).exists():
+    # Noch nicht abgeholte (frische) Anforderung: so anzeigen, als liefe sie schon.
+    if _pending(Path(data_dir) / UPDATE_REQ_INSTALL):
         st["state"], st["msg"] = "updating", "Installation angefordert"
-    elif (Path(data_dir) / UPDATE_REQ_CHECK).exists() and st["state"] != "updating":
+    elif _pending(Path(data_dir) / UPDATE_REQ_CHECK) and st["state"] != "updating":
         st["state"], st["msg"] = "checking", "Prüfung angefordert"
     return st
+
+
+def _pending(path: Path) -> bool:
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return False
+    return age < UPDATE_REQ_STALE_S
 
 
 def write_update_request(data_dir: Path, name: str) -> None:
