@@ -104,12 +104,32 @@ def test_packet_format():
     assert pkt == "DL1ABC-7>APZFMN,TCPIP*:!5100.37N\\00812.64EkGruesse\r\n"
 
 
-def test_packet_comment_truncated_to_43():
-    cfg = _cfg(aprs_comment="x" * 43)
-    pkt = A.build_packet(cfg, 31061)
+def _comment_of(pkt: str) -> str:
     body = pkt.split("!", 1)[1][:-2]
-    comment = body[len("5100.37N/00812.64Er"):]
-    assert comment == "x" * 43
+    return body[len("5100.37N/00812.64Er"):]
+
+
+def test_packet_comment_truncated_to_43():
+    assert _comment_of(A.build_packet(_cfg(aprs_comment="x" * 50), None)) == "x" * 43
+
+
+@pytest.mark.parametrize("length", [34, 35, 38, 40, 43])
+def test_packet_long_comment_keeps_full_tg(length):
+    # Die TG-Nummer darf nie abgeschnitten werden – nur der Kommentar wird gekürzt.
+    comment = _comment_of(A.build_packet(_cfg(aprs_comment="y" * length), 31061))
+    assert comment == "y" * min(length, 43 - len(" TG 31061")) + " TG 31061"
+    assert len(comment) <= 43
+
+
+def test_packet_long_comment_umlauts_keeps_full_tg():
+    # Umlaute werden zu zwei Zeichen – die Kürzung erfolgt nach dem Umwandeln.
+    comment = _comment_of(A.build_packet(_cfg(aprs_comment="ä" * 40), 262))
+    assert comment.endswith(" TG 262") and len(comment) <= 43
+    assert comment == ("ae" * 20)[:43 - len(" TG 262")] + " TG 262"
+
+
+def test_packet_empty_comment_only_tg():
+    assert _comment_of(A.build_packet(_cfg(aprs_comment=""), 31061)) == "TG 31061"
 
 
 def test_packet_uses_locator_when_no_lat_lon():
@@ -347,7 +367,10 @@ def test_comment_control_chars_removed():
 
 @pytest.mark.parametrize("value, expected", [
     (0, 600), (-5, 600), (9, 600), ("x", 1800), (None, 1800), (True, 600),
-    ("15", 900), (15, 900), (120, 7200)])
+    ("15", 900), (15, 900), (120, 7200),
+    (float("inf"), 7200), (float("-inf"), 600), (float("nan"), 1800),
+    ("Infinity", 1800), ("NaN", 1800), (10 ** 400, 7200), (-(10 ** 400), 600),
+    (1e308, 7200), (500, 7200), (12.7, 720)])
 def test_interval_clamped(value, expected):
     assert A.interval_s(_cfg(aprs_interval_min=value)) == expected
 

@@ -16,6 +16,7 @@ FIRST_DELAY_S = 30
 RETRY_S = 300  # nach Fehler; nie unter 60 s
 MIN_GAP_S = 60  # Mindestabstand bei sofortigen Meldungen (trigger)
 MIN_INTERVAL_MIN = 10
+MAX_INTERVAL_MIN = 120
 DEFAULT_INTERVAL_MIN = 30
 CONNECT_TIMEOUT_S = 10
 LOGRESP_TIMEOUT_S = 10
@@ -61,12 +62,18 @@ def ascii_text(text: str) -> str:
 
 
 def interval_s(cfg: C.Config) -> int:
-    """Meldeintervall in Sekunden – auch bei beschädigter Datei nie unter 10 min."""
-    try:
-        n = int(cfg.aprs_interval_min)
-    except (TypeError, ValueError):
+    """Meldeintervall in Sekunden – auch bei beschädigter Datei immer 10–120 min."""
+    raw = cfg.aprs_interval_min
+    if isinstance(raw, float) and raw != raw:  # NaN
         n = DEFAULT_INTERVAL_MIN
-    return max(MIN_INTERVAL_MIN, n) * 60
+    elif isinstance(raw, float) and raw in (float("inf"), float("-inf")):
+        n = MAX_INTERVAL_MIN if raw > 0 else MIN_INTERVAL_MIN
+    else:
+        try:
+            n = int(raw)
+        except (TypeError, ValueError, OverflowError):
+            n = DEFAULT_INTERVAL_MIN
+    return min(MAX_INTERVAL_MIN, max(MIN_INTERVAL_MIN, n)) * 60
 
 
 def checked_callsign(cfg: C.Config) -> str:
@@ -95,10 +102,15 @@ def build_packet(cfg: C.Config, tg: Optional[int]) -> str:
     pos = C.position(cfg)
     if pos is None:
         raise ValueError("Keine Position eingestellt – keine Meldung.")
-    comment = str(cfg.aprs_comment or "").strip()
+    # nur 0x20–0x7E: kein CR/LF. Gekürzt wird nur der Kommentar, nie die TG-Nummer.
+    comment = ascii_text(str(cfg.aprs_comment or "")).strip()
     if tg:
-        comment = (comment + " TG %d" % tg).strip()
-    comment = ascii_text(comment)[:C.APRS_COMMENT_MAX]  # nur 0x20–0x7E: kein CR/LF
+        suffix = "TG %d" % tg
+        room = C.APRS_COMMENT_MAX - len(suffix) - 1
+        comment = comment[:max(0, room)].rstrip()
+        comment = (comment + " " + suffix) if comment else suffix
+    else:
+        comment = comment[:C.APRS_COMMENT_MAX]
     return "%s>%s,TCPIP*:!%s%s%s%s%s\r\n" % (
         call, TOCALL, format_lat(pos[0]), symbol[0], format_lon(pos[1]), symbol[1],
         comment)
