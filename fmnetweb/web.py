@@ -105,6 +105,8 @@ def make_app(station: Any, cfg: C.Config, *,
     secret = load_secret(station.data_dir)
     running_ports = (cfg.web_port, cfg.ca_port)
     fails = [0]
+    next_allowed = [0.0]
+    login_lock = asyncio.Lock()
     sockets: "set[web.WebSocketResponse]" = set()
 
     def authed(request: web.Request) -> bool:
@@ -131,15 +133,24 @@ def make_app(station: Any, cfg: C.Config, *,
         pw_hash = station.cfg.web_password_hash
         if not pw_hash:
             return _render_login(TXT_NO_PASSWORD, status=403)
-        if fails[0] >= LOGIN_FREE_FAILS:
-            await asyncio.sleep(login_delay)
         loop = asyncio.get_running_loop()
-        ok = await loop.run_in_executor(None, C.check_password, pw, pw_hash)
+        # Prüfungen nacheinander: höchstens eine PBKDF2-Rechnung gleichzeitig,
+        # nach LOGIN_FREE_FAILS Fehlversuchen mindestens login_delay Abstand.
+        async with login_lock:
+            wait = next_allowed[0] - loop.time()
+            if fails[0] >= LOGIN_FREE_FAILS and wait > 0:
+                await asyncio.sleep(wait)
+            ok = await loop.run_in_executor(None, C.check_password, pw, pw_hash)
+            if not ok:
+                fails[0] += 1
+                if fails[0] >= LOGIN_FREE_FAILS:
+                    next_allowed[0] = loop.time() + login_delay
+            else:
+                fails[0] = 0
+                next_allowed[0] = 0.0
         if not ok:
-            fails[0] += 1
             log.warning("Fehlgeschlagene Anmeldung von %s", request.remote)
             return _render_login(TXT_WRONG_PASSWORD, status=401)
-        fails[0] = 0
         resp = web.HTTPFound("/")
         resp.set_cookie(COOKIE, make_token(secret, pw_hash, clock()),
                         max_age=COOKIE_MAX_AGE, path="/", httponly=True,

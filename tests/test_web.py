@@ -704,3 +704,41 @@ def test_check_token_rejects_garbage():
     assert not check_token(secret, "h", tok, 1000.0 + 31 * 24 * 3600)
     assert not check_token(secret, "h", "9999999999.äö", 1000.0)
     assert not check_token(secret, "h", "abc", 1000.0)
+
+
+async def test_login_rate_limit_parallel(tmp_path, monkeypatch):
+    """Parallele Fehlversuche laufen nacheinander und mit Abstand."""
+    import threading
+    real = C.check_password
+    lock = threading.Lock()
+    stats = {"cur": 0, "max": 0}
+
+    def counting(pw, h):
+        with lock:
+            stats["cur"] += 1
+            stats["max"] = max(stats["max"], stats["cur"])
+        try:
+            return real(pw, h)
+        finally:
+            with lock:
+                stats["cur"] -= 1
+
+    monkeypatch.setattr(C, "check_password", counting)
+    e = Env(tmp_path)
+    await e.start(login_delay=0.1)
+    try:
+        async def bad():
+            r = await e.client.post("/login", data={"password": "x"},
+                                    allow_redirects=False)
+            return r.status
+        assert all(s != 302 for s in await asyncio.gather(*[bad() for _ in range(5)]))
+        assert stats["max"] == 1
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        n = 6
+        statuses = await asyncio.gather(*[bad() for _ in range(n)])
+        assert loop.time() - t0 >= (n - 1) * 0.1
+        assert all(s != 302 for s in statuses)
+        assert stats["max"] == 1
+    finally:
+        await e.close()
