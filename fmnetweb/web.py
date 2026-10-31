@@ -30,6 +30,14 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 LICENSE_FILE = Path(__file__).resolve().parent.parent / "LICENSE"
+# Update (F7): update.sh (root) schreibt den Status; der Dienst legt nur
+# Anforderungsdateien in sein Datenverzeichnis, die systemd-.path-Units auslösen.
+UPDATE_STATUS_FILE = Path("/run/fmnetweb/update-status.json")
+BUILD_FILE = Path(__file__).resolve().parent.parent / "BUILD"
+UPDATE_REQ_CHECK = "update-request-check"
+UPDATE_REQ_INSTALL = "update-request-install"
+UPDATE_STATES = ("checking", "current", "available", "updating", "updated", "error")
+UPDATE_STATUS_MAX = 4096
 COOKIE = "fmnw"
 COOKIE_MAX_AGE = 30 * 24 * 3600
 LOGIN_FREE_FAILS = 5
@@ -100,13 +108,80 @@ def _render_login(error: str, status: int = 200) -> web.Response:
                         content_type="text/html", status=status)
 
 
+# --- Update-Status -----------------------------------------------------------
+
+def _read_build(path: Path) -> Optional[int]:
+    try:
+        text = Path(path).read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return None
+    return int(text) if text.isdigit() and len(text) <= 9 else None
+
+
+def _clean_str(v: Any, maxlen: int) -> str:
+    return v[:maxlen] if isinstance(v, str) else ""
+
+
+def _clean_build(v: Any) -> Optional[int]:
+    if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10 ** 9:
+        return v
+    return None
+
+
+def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
+                       send_callsign: bool) -> dict:
+    """Status von update.sh, geprüft und gekürzt; fehlt er: state "unknown"."""
+    raw: Any = None
+    try:
+        with open(str(status_path), "rb") as fh:
+            data = fh.read(UPDATE_STATUS_MAX + 1)
+        if len(data) <= UPDATE_STATUS_MAX:
+            raw = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError):
+        raw = None
+    if not isinstance(raw, dict):
+        raw = {}
+    state = raw.get("state")
+    st = {
+        "state": state if state in UPDATE_STATES else "unknown",
+        "msg": _clean_str(raw.get("msg"), 200),
+        "local": _clean_str(raw.get("local"), 32) or __version__,
+        "local_build": _clean_build(raw.get("local_build")),
+        "remote": _clean_str(raw.get("remote"), 32),
+        "remote_build": _clean_build(raw.get("remote_build")),
+        "time": _clean_str(raw.get("time"), 40),
+        "send_callsign": bool(send_callsign),
+    }
+    if st["local_build"] is None:
+        st["local_build"] = _read_build(build_file)
+    # Noch nicht abgeholte Anforderung: so anzeigen, als liefe sie schon.
+    if (Path(data_dir) / UPDATE_REQ_INSTALL).exists():
+        st["state"], st["msg"] = "updating", "Installation angefordert"
+    elif (Path(data_dir) / UPDATE_REQ_CHECK).exists() and st["state"] != "updating":
+        st["state"], st["msg"] = "checking", "Prüfung angefordert"
+    return st
+
+
+def write_update_request(data_dir: Path, name: str) -> None:
+    """Legt die Anforderungsdatei an. Der Inhalt ist bedeutungslos – update.sh
+    liest ihn nie (keine Parameter aus Dateien des Dienstbenutzers)."""
+    path = Path(data_dir) / name
+    tmp = path.with_name(name + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        fh.write("angefordert\n")
+    os.replace(str(tmp), str(path))
+
+
 # --- Haupt-App ---------------------------------------------------------------
 
 def make_app(station: Any, cfg: C.Config, *,
              restart: Callable[[], None] = _default_restart,
              restart_delay: float = 1.0,
              login_delay: float = 1.0,
-             clock: Callable[[], float] = time.time) -> web.Application:
+             clock: Callable[[], float] = time.time,
+             update_status_path: Path = UPDATE_STATUS_FILE,
+             build_file: Path = BUILD_FILE) -> web.Application:
     secret = load_secret(station.data_dir)
     running_ports = (cfg.web_port, cfg.ca_port)
     fails = [0]
@@ -240,6 +315,35 @@ def make_app(station: Any, cfg: C.Config, *,
                 asyncio.get_running_loop().create_task(_close_ws(ws))
         return resp
 
+    def update_status() -> dict:
+        return read_update_status(update_status_path, build_file, station.data_dir,
+                                  station.cfg.update_send_callsign)
+
+    async def update_get(request: web.Request) -> web.Response:
+        return web.json_response(update_status(),
+                                 headers={"Cache-Control": "no-store"})
+
+    def request_update(name: str) -> web.Response:
+        try:
+            write_update_request(station.data_dir, name)
+        except OSError as exc:
+            log.error("Update-Anforderung nicht schreibbar: %s", exc)
+            return web.json_response(
+                {"ok": False, "error": "Anforderung fehlgeschlagen: %s" % exc}, status=500)
+        return web.json_response({"ok": True, "status": update_status()})
+
+    async def update_check(request: web.Request) -> web.Response:
+        log.info("Update-Prüfung über die Weboberfläche angefordert")
+        return request_update(UPDATE_REQ_CHECK)
+
+    async def update_install(request: web.Request) -> web.Response:
+        if update_status()["state"] != "available":
+            return web.json_response(
+                {"ok": False, "error": "Kein Update verfügbar – bitte zuerst nach "
+                                       "einem Update suchen."}, status=409)
+        log.info("Update-Installation über die Weboberfläche angefordert")
+        return request_update(UPDATE_REQ_INSTALL)
+
     async def api_test(request: web.Request) -> web.Response:
         return web.json_response(await station.test_connection(TEST_TIMEOUT_S))
 
@@ -316,6 +420,9 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_get("/api/settings", settings_get)
     app.router.add_post("/api/settings", settings_post)
     app.router.add_post("/api/test", api_test)
+    app.router.add_get("/api/update", update_get)
+    app.router.add_post("/api/update/check", update_check)
+    app.router.add_post("/api/update/install", update_install)
     app.router.add_get("/ws", ws_handler)
     app.router.add_static("/static/", STATIC_DIR)
     app.on_shutdown.append(on_shutdown)

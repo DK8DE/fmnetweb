@@ -58,6 +58,8 @@ class Config:
     web_port: int = 443
     ca_port: int = 80
     web_password_hash: str = ""
+    # Rufzeichen bei der Update-Prüfung an df6ax.de mitsenden (update.sh liest es)
+    update_send_callsign: bool = True
     sw: str = "SvxLink"
     sw_ver: str = "24.02"
 
@@ -373,6 +375,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("aprs_comment", lambda v: _to_str(v, APRS_COMMENT_MAX, "APRS-Kommentar"))
     run("aprs_symbol", _to_symbol)
     run("aprs_server", _to_hostport)
+    run("update_send_callsign", _truthy)
     run("sw", lambda v: _to_str(v, 64, "Software-Name", required=True))
     run("sw_ver", lambda v: _to_str(v, 64, "Software-Version", required=True))
 
