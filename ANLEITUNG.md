@@ -11,6 +11,7 @@ Die Weboberfläche läuft in deinem eigenen Netz (WLAN/LAN).
 - Raspberry Pi 3, 4 oder 5 oder ein Linux-PC mit Debian oder Ubuntu (mit Internetzugang und systemd).
 - Zugang zum FM-Funknetz: Das Reflektor-Passwort (AUTH_KEY) bekommst du über ein Ticket unter ticket.fm-funknetz.de.
 - Ein eigenes Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App. Dieses Rufzeichen darf nicht gleichzeitig von einem Hotspot oder einem anderen Gerät benutzt werden, sonst wird die Anmeldung abgelehnt.
+- **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
 - Ein Handy, Tablet oder PC mit aktuellem Browser (Chrome, Edge, Firefox, Safari) im selben Netz.
 
 ## 3. Raspberry Pi OS in Kurzform
@@ -31,8 +32,10 @@ sudo bash install.sh
 
 Der Installer fragt nur zwei Dinge:
 
-- Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App
-- Reflektor-Passwort (AUTH_KEY) für das FM-Funknetz (die Eingabe bleibt unsichtbar)
+- "Rufzeichen mit Zusatz, genau wie beim FM-Funknetz registriert – Groß-/Kleinschreibung beachten (z. B. DL1ABC-App):"
+- "Reflektor-Passwort (Auth-Key) für das FM-Funknetz:" (die Eingabe bleibt unsichtbar)
+
+**Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
 
 Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Wenn du das nicht möchtest, kannst du später in den Einstellungen ein Passwort setzen.
 
@@ -62,7 +65,7 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 **Reflektor**
 
 - Server 1, Server 2 und Port: Adressen der Reflektoren. Fällt Server 1 aus, wird Server 2 benutzt. Normalerweise nichts ändern.
-- Rufzeichen (inkl. Zusatz): dein Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App.
+- Rufzeichen (inkl. Zusatz): dein Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App. **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
 - Reflektor-Passwort (AUTH_KEY): das Passwort aus dem Ticket.
 
 **Sprechgruppen**
