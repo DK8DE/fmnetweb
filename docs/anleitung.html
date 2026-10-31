@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) -->
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -13,11 +15,16 @@ h1{font-size:1.7rem}h2{font-size:1.3rem;margin-top:2rem;border-bottom:1px solid 
 code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.92em}
 pre{background:var(--code);padding:.8rem;border-radius:6px;overflow-x:auto}pre code{padding:0;background:none}
 li{margin:.25rem 0}
+.meta{color:var(--mut);font-size:.95rem}
+a{color:var(--acc)}
 </style>
 </head>
 <body>
 <main>
 <h1>FMNetWeb – Anleitung</h1>
+<p class="meta" id="meta">Version 1.0.0 · Frank, DF6AX · Lamspringe<br>
+Webseite: <a href="https://df6ax.de">https://df6ax.de</a> · Projekt-Download: <a href="https://df6ax.de/fmnetweb/">https://df6ax.de/fmnetweb/</a><br>
+Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later</p>
 <h2>1. Was ist FMNetWeb?</h2>
 <p>FMNetWeb ist ein kleiner Dienst für den Raspberry Pi (oder einen Linux-PC), der sich wie ein Node (SvxLink V2) am FM-Funknetz anmeldet. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.</p>
 <p>Die Weboberfläche läuft in deinem eigenen Netz (WLAN/LAN).</p>
@@ -150,6 +157,13 @@ sudo bash install.sh</code></pre>
 <p><strong>Deinstallation:</strong> Entfernt Dienst, Programm, Einstellungen und Zertifikate:</p>
 <pre><code>sudo bash install.sh --uninstall</code></pre>
 <p>Installierte Systempakete bleiben erhalten.</p>
+<h2>10. Lizenz und Autor</h2>
+<p>FMNetWeb wurde von Frank, DF6AX (Lamspringe) geschrieben. Webseite: <a href="https://df6ax.de">https://df6ax.de</a>, Projekt-Download: <a href="https://df6ax.de/fmnetweb/">https://df6ax.de/fmnetweb/</a></p>
+<p>Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)</p>
+<p>FMNetWeb ist freie Software. Sie darf frei kopiert, weitergegeben und verändert werden – nach den Bedingungen der GNU General Public License Version 2 oder (nach Wahl) einer späteren Version. Wer eine veränderte Fassung weitergibt, muss sie ebenfalls unter dieser Lizenz und mit Quelltext weitergeben. Die Software wird ohne jede Gewährleistung bereitgestellt.</p>
+<p>Den vollständigen Lizenztext enthalten die Datei LICENSE im Programmpaket und die Seite „Lizenztext“ in den Einstellungen der Weboberfläche.</p>
+<p><strong>Amateurfunk-Hinweis:</strong> Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.</p>
+<p>Das Protokoll orientiert sich an SvxLink (<a href="https://github.com/sm0svx/svxlink">https://github.com/sm0svx/svxlink</a>, GPL).</p>
 </main>
 </body>
 </html>

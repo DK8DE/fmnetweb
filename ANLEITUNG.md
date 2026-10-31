@@ -1,5 +1,9 @@
 # FMNetWeb – Anleitung
 
+Version 1.0.0 · Frank, DF6AX · Lamspringe  
+Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
+Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
+
 ## 1. Was ist FMNetWeb?
 
 FMNetWeb ist ein kleiner Dienst für den Raspberry Pi (oder einen Linux-PC), der sich wie ein Node (SvxLink V2) am FM-Funknetz anmeldet. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.
@@ -182,3 +186,17 @@ sudo bash install.sh --uninstall
 ```
 
 Installierte Systempakete bleiben erhalten.
+
+## 10. Lizenz und Autor
+
+FMNetWeb wurde von Frank, DF6AX (Lamspringe) geschrieben. Webseite: https://df6ax.de, Projekt-Download: https://df6ax.de/fmnetweb/
+
+Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
+
+FMNetWeb ist freie Software. Sie darf frei kopiert, weitergegeben und verändert werden – nach den Bedingungen der GNU General Public License Version 2 oder (nach Wahl) einer späteren Version. Wer eine veränderte Fassung weitergibt, muss sie ebenfalls unter dieser Lizenz und mit Quelltext weitergeben. Die Software wird ohne jede Gewährleistung bereitgestellt.
+
+Den vollständigen Lizenztext enthalten die Datei LICENSE im Programmpaket und die Seite „Lizenztext“ in den Einstellungen der Weboberfläche.
+
+**Amateurfunk-Hinweis:** Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.
+
+Das Protokoll orientiert sich an SvxLink (https://github.com/sm0svx/svxlink, GPL).
