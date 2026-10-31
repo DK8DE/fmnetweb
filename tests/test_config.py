@@ -102,3 +102,24 @@ def test_public_dict_hides_secrets():
     assert "auth_key" not in d and "web_password_hash" not in d
     assert d["auth_key_set"] is True
     assert public_dict(Config())["auth_key_set"] is False
+
+
+def test_merge_web_password_set_keep_clear():
+    old = Config(callsign="DL1ABC", web_password_hash="h")
+    cfg, errors = merge_form(old, {"web_password": ""})
+    assert errors == {} and cfg.web_password_hash == "h"
+    cfg, errors = merge_form(old, {"web_password": "abc"})
+    assert cfg is None and "web_password" in errors
+    assert "mindestens 4" in errors["web_password"]
+    cfg, errors = merge_form(old, {"web_password": "geheim1"})
+    assert errors == {} and check_password("geheim1", cfg.web_password_hash)
+    cfg, errors = merge_form(old, {"web_password_clear": True, "web_password": "x"})
+    assert errors == {} and cfg.web_password_hash == ""
+    cfg, errors = merge_form(old, {"web_password_clear": False})
+    assert errors == {} and cfg.web_password_hash == "h"
+
+
+def test_public_dict_web_password_set():
+    assert public_dict(Config(web_password_hash="h"))["web_password_set"] is True
+    d = public_dict(Config())
+    assert d["web_password_set"] is False and "web_password_hash" not in d

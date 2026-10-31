@@ -512,7 +512,6 @@
 
   function startAudio() {
     if (startPromise) return startPromise;
-    $('start').classList.add('hidden');
     startPromise = (async () => {
       try {
         try {
@@ -520,6 +519,8 @@
         } catch (e) {
           ctx = new AudioContext();
         }
+        ctx.addEventListener('statechange', updateMute);
+        updateMute();
         if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
         await ctx.audioWorklet.addModule('/static/rx-worklet.js');
         await ctx.audioWorklet.addModule('/static/tx-worklet.js');
@@ -542,8 +543,11 @@
         rxNode.connect(gain);
         rxBufferMs = null;
         configureRx();
-        await ctx.resume();
+        // Nicht auf resume() warten: ohne Nutzeraktion bleibt es ggf. offen,
+        // bis der erste Klick/Tastendruck den Ton freigibt (unlockAudio).
+        ctx.resume().catch(() => {});
         audioStarted = true;
+        updateMute();
         const spk = lsGet(LS_SPK);
         if (spk && sinkMode) await applySink(spk);
         if ($('ton').open && devLabelled) ensureMic();
@@ -704,7 +708,7 @@
     ptt.addEventListener('click', (e) => e.preventDefault());
 
     document.addEventListener('keydown', (e) => {
-      if (!isSpace(e) || isTyping(e.target) || !audioStarted) return;
+      if (!isSpace(e) || isTyping(e.target)) return;
       e.preventDefault();
       if (!e.repeat) pressPtt('key');
     });
@@ -785,9 +789,27 @@
     vol.addEventListener('input', applyVol);
     applyVol();
 
-    const start = $('start');
-    start.addEventListener('click', startAudio);
-    start.focus();
+  }
+
+  // --- Ton-Freigabe ohne Overlay --------------------------------------------
+  // Browser lassen Ton oft erst nach einer Nutzeraktion zu. Die erste Aktion
+  // (Klick, Tippen, Taste) gibt den Ton frei und behält ihre normale Wirkung.
+  const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend', 'click'];
+  function updateMute() {
+    const running = !!(ctx && ctx.state === 'running');
+    $('mute').classList.toggle('hidden', running);
+    if (running) {
+      for (const t of UNLOCK_EVENTS) document.removeEventListener(t, unlockAudio, true);
+    }
+  }
+  function unlockAudio() {
+    if (!ctx) startAudio();
+    if (ctx && ctx.state !== 'running') ctx.resume().then(updateMute).catch(() => {});
+    if (sinkAudio && sinkAudio.paused) sinkAudio.play().catch(() => {});
+  }
+  function setupAudioUnlock() {
+    for (const t of UNLOCK_EVENTS) document.addEventListener(t, unlockAudio, true);
+    startAudio();
   }
 
   // --- Layout --------------------------------------------------------------
@@ -811,6 +833,7 @@
   if (!micAvailable()) showMicError(true);
   setupLayout();
   setupKeys();
+  setupAudioUnlock();
   setupDevices();
   setupPtt();
   render();

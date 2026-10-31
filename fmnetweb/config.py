@@ -185,8 +185,22 @@ def validate(data: Dict[str, Any]) -> Tuple[Optional[Config], Dict[str, str]]:
     return _build(data, "")
 
 
+WEB_PASSWORD_MIN = 4
+WEB_PASSWORD_MAX = 128
+
+
+def _truthy(v: Any) -> bool:
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "on", "yes", "ja")
+    return v is True or (isinstance(v, int) and not isinstance(v, bool) and v == 1)
+
+
 def merge_form(cfg: Config, data: Dict[str, Any]) -> Tuple[Optional[Config], Dict[str, str]]:
-    """Überlagert das Formular auf cfg; leerer auth_key bleibt unverändert."""
+    """Überlagert das Formular auf cfg; leerer auth_key bleibt unverändert.
+
+    Web-Passwort: ``web_password_clear`` (wahr) entfernt den Schutz,
+    ein nicht leeres ``web_password`` setzt ein neues, leer = unverändert.
+    """
     merged = dataclasses.asdict(cfg)
     for key, value in data.items():
         if key not in _FIELDS or key == "web_password_hash":
@@ -194,7 +208,34 @@ def merge_form(cfg: Config, data: Dict[str, Any]) -> Tuple[Optional[Config], Dic
         if key == "auth_key" and (value is None or str(value).strip() == ""):
             continue
         merged[key] = value
-    return _build(merged, cfg.web_password_hash)
+
+    pw_error = ""
+    pw_new: Optional[str] = None
+    if not _truthy(data.get("web_password_clear")):
+        raw = data.get("web_password")
+        pw = "" if raw is None else str(raw)
+        if pw != "":
+            if len(pw) < WEB_PASSWORD_MIN:
+                pw_error = ("Das Web-Passwort muss mindestens %d Zeichen lang sein."
+                            % WEB_PASSWORD_MIN)
+            elif len(pw) > WEB_PASSWORD_MAX:
+                pw_error = ("Das Web-Passwort darf höchstens %d Zeichen lang sein."
+                            % WEB_PASSWORD_MAX)
+            else:
+                pw_new = pw
+
+    new_cfg, errors = _build(merged, cfg.web_password_hash)
+    if pw_error:
+        errors = dict(errors)
+        errors["web_password"] = pw_error
+        return None, errors
+    if new_cfg is None:
+        return None, errors
+    if _truthy(data.get("web_password_clear")):
+        new_cfg.web_password_hash = ""
+    elif pw_new is not None:
+        new_cfg.web_password_hash = hash_password(pw_new)
+    return new_cfg, errors
 
 
 # --- Passwort --------------------------------------------------------------
@@ -222,4 +263,5 @@ def public_dict(cfg: Config) -> Dict[str, Any]:
     d.pop("auth_key", None)
     d.pop("web_password_hash", None)
     d["auth_key_set"] = bool(cfg.auth_key)
+    d["web_password_set"] = bool(cfg.web_password_hash)
     return d

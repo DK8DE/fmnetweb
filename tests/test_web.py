@@ -290,17 +290,83 @@ async def test_secret_file_created(env):
     assert len(secret.read_bytes()) == 32
 
 
-async def test_login_refused_without_password_hash(tmp_path):
+async def test_open_access_without_password(tmp_path):
     e = Env(tmp_path, web_password_hash="")
     await e.start()
     try:
-        r = await e.client.get("/login")
-        assert "Kein Web-Passwort gesetzt" in await r.text()
-        r = await e.client.post("/login", data={"password": ""},
-                                allow_redirects=False)
-        assert r.status != 302
+        r = await e.client.get("/", allow_redirects=False)
+        assert r.status == 200
+        r = await e.client.get("/settings", allow_redirects=False)
+        assert r.status == 200
+        r = await e.client.get("/api/settings")
+        assert r.status == 200
+        assert (await r.json())["web_password_set"] is False
+        r = await e.client.get("/login", allow_redirects=False)
+        assert r.status == 302 and r.headers["Location"] == "/"
+        r = await e.client.post("/login", data={"password": ""}, allow_redirects=False)
+        assert r.status == 302 and r.headers["Location"] == "/"
         assert "fmnw" not in r.cookies
-        assert "Kein Web-Passwort gesetzt" in await r.text()
+        ws = await e.client.ws_connect("/ws")
+        st = await recv_json(ws, is_state)
+        assert st["callsign"] == "DL1ABC-APP"
+        await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_set_password_requires_login_and_keeps_setter(tmp_path):
+    e = Env(tmp_path, web_password_hash="")
+    await e.start()
+    try:
+        r = await e.client.post("/api/settings", json={"web_password": "abc"})
+        assert r.status == 400
+        assert "web_password" in (await r.json())["errors"]
+        assert e.station.cfg.web_password_hash == ""
+
+        r = await e.client.post("/api/settings", json={"web_password": "neu-geheim"})
+        assert r.status == 200
+        cookie = r.cookies["fmnw"].value          # Setzer bleibt angemeldet
+        assert C.check_password("neu-geheim", C.load(e.cfg_path).web_password_hash)
+        # sofort wirksam: ohne Cookie Login nötig
+        r = await e.client.get("/", allow_redirects=False,
+                               headers={"Cookie": "fmnw=x"})
+        assert r.status == 302 and r.headers["Location"] == "/login"
+        r = await e.client.get("/api/settings", headers={"Cookie": "fmnw=x"})
+        assert r.status == 401
+        r = await e.client.get("/api/settings", headers={"Cookie": "fmnw=" + cookie})
+        assert r.status == 200
+        assert (await r.json())["web_password_set"] is True
+        r = await e.client.post("/login", data={"password": "neu-geheim"},
+                                allow_redirects=False)
+        assert r.status == 302 and "fmnw" in r.cookies
+        # leeres Feld lässt das Passwort unverändert
+        h = e.station.cfg.web_password_hash
+        r = await e.client.post("/api/settings", json={"web_password": ""},
+                                headers={"Cookie": "fmnw=" + cookie})
+        assert r.status == 200 and "fmnw" not in r.cookies
+        assert e.station.cfg.web_password_hash == h
+
+        # Schutz entfernen -> wieder offen
+        r = await e.client.post("/api/settings", json={"web_password_clear": True},
+                                headers={"Cookie": "fmnw=" + cookie})
+        assert r.status == 200
+        assert C.load(e.cfg_path).web_password_hash == ""
+        r = await e.client.get("/", allow_redirects=False, headers={"Cookie": "fmnw=x"})
+        assert r.status == 200
+    finally:
+        await e.close()
+
+
+async def test_api_post_rejects_foreign_origin(tmp_path):
+    e = Env(tmp_path, web_password_hash="")
+    await e.start()
+    try:
+        r = await e.client.post("/api/settings", json={"default_tg": 91},
+                                headers={"Origin": "https://boese.example"})
+        assert r.status == 403
+        assert e.station.cfg.default_tg == 262
+        r = await e.client.post("/api/test", headers={"Origin": "https://boese.example"})
+        assert r.status == 403
     finally:
         await e.close()
 

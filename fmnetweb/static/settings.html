@@ -106,8 +106,13 @@
     <div class="field-error" data-for="web_port"></div>
   </div>
   <div class="field">
-    <label>Passwort der Weboberfläche</label>
-    <div class="help">Wird bei der Installation gesetzt (install.sh erneut ausführen, um es zu ändern).</div>
+    <label for="web_password">Web-Passwort (optional)</label>
+    <input id="web_password" name="web_password" type="password" autocomplete="new-password" placeholder="unverändert">
+    <div class="help" id="web_pw_help">Leer lassen = unverändert. Ohne Passwort ist die Seite im Netz für alle offen.</div>
+    <div class="field-error" data-for="web_password"></div>
+  </div>
+  <div class="field check">
+    <label><input id="web_password_clear" type="checkbox"> Passwort-Schutz entfernen</label>
   </div>
 
   <details class="expert">

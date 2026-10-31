@@ -259,10 +259,12 @@ def make_cert(tls_dir: Path) -> None:
                                     serialization.NoEncryption()))
 
 
-def write_config(path: Path, port: int) -> None:
+def write_config(path: Path, port: int, password: bool = True) -> None:
     # Vorhandenen Hash behalten, damit Browser-Sitzungen einen Neustart überleben.
     pw_hash = C.load(path).web_password_hash if path.exists() else ""
-    if not C.check_password("test", pw_hash):
+    if not password:
+        pw_hash = ""
+    elif not C.check_password("test", pw_hash):
         pw_hash = C.hash_password("test")
     # Absichtlich nicht auflösbare Servernamen: der Dev-Server verbindet sich nie
     # mit dem echten FM-Funknetz (DevReflector ist rein im Speicher).
@@ -273,14 +275,15 @@ def write_config(path: Path, port: int) -> None:
     C.save(cfg, path)
 
 
-async def serve(host: str, port: int, dev_dir: Path = DEV_DIR) -> None:
+async def serve(host: str, port: int, dev_dir: Path = DEV_DIR,
+                password: bool = True) -> None:
     data_dir = dev_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     tgdb = data_dir / "tgdb.json"
     if not tgdb.exists():
         shutil.copy(ROOT / "tests" / "data" / "tgdb.sample.json", tgdb)
     cfg_path = dev_dir / "dev.json"
-    write_config(cfg_path, port)
+    write_config(cfg_path, port, password)
     make_cert(dev_dir)
 
     holder: Dict[str, DevActivity] = {}
@@ -307,7 +310,8 @@ async def serve(host: str, port: int, dev_dir: Path = DEV_DIR) -> None:
     await runner.setup()
     await station.start()
     await web.TCPSite(runner, host, port, ssl_context=ctx).start()
-    log.info("Dev-Server: https://%s:%d  (Passwort: test)", host, port)
+    log.info("Dev-Server: https://%s:%d  (%s)", host, port,
+             "Passwort: test" if password else "ohne Passwort")
     try:
         await asyncio.Event().wait()
     finally:
@@ -321,14 +325,17 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8443)
     p.add_argument("--dir", default=str(DEV_DIR),
                    help="Verzeichnis für Zertifikat, dev.json und Daten")
+    p.add_argument("--no-password", action="store_true",
+                   help="ohne Web-Passwort starten (offene Seite)")
     p.add_argument("--cycle", action="store_true",
                    help="statt Zufalls-Sprechern: „Jetzt aktiv“ zyklisch 0 → 6 → 0 (Layout-Test)")
     args = p.parse_args()
     DevReflector.cycle = args.cycle
+    password = not args.no_password
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        asyncio.run(serve(args.host, args.port, Path(args.dir)))
+        asyncio.run(serve(args.host, args.port, Path(args.dir), password))
     except KeyboardInterrupt:
         pass
 

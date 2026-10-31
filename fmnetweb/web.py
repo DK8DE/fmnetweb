@@ -30,7 +30,6 @@ COOKIE_MAX_AGE = 30 * 24 * 3600
 LOGIN_FREE_FAILS = 5
 TEST_TIMEOUT_S = 10.0
 
-TXT_NO_PASSWORD = "Kein Web-Passwort gesetzt – bitte install.sh erneut ausführen"
 TXT_WRONG_PASSWORD = "Falsches Passwort"
 
 _UUID_NS = uuid.uuid5(uuid.NAMESPACE_DNS, "fmnetweb.df6ax.de")
@@ -109,13 +108,34 @@ def make_app(station: Any, cfg: C.Config, *,
     login_lock = asyncio.Lock()
     sockets: "set[web.WebSocketResponse]" = set()
 
+    def protected() -> bool:
+        # Immer die aktuelle Konfiguration: Setzen/Entfernen wirkt sofort.
+        return bool(station.cfg.web_password_hash)
+
     def authed(request: web.Request) -> bool:
+        if not protected():
+            return True
         return check_token(secret, station.cfg.web_password_hash,
                            request.cookies.get(COOKIE), clock())
+
+    def same_origin(request: web.Request) -> bool:
+        origin = request.headers.get("Origin")
+        if not origin:
+            return True
+        return origin.split("://", 1)[-1].rstrip("/").lower() == request.host.lower()
+
+    def set_cookie(resp: web.StreamResponse, pw_hash: str) -> None:
+        resp.set_cookie(COOKIE, make_token(secret, pw_hash, clock()),
+                        max_age=COOKIE_MAX_AGE, path="/", httponly=True,
+                        secure=True, samesite="Strict")
 
     @web.middleware
     async def auth_mw(request: web.Request, handler: Any) -> web.StreamResponse:
         path = request.path
+        # Ohne Passwort schützt kein Cookie vor fremden Seiten: Änderungen nur
+        # vom eigenen Ursprung zulassen.
+        if request.method == "POST" and path.startswith("/api/") and not same_origin(request):
+            return web.json_response({"error": "Fremder Ursprung"}, status=403)
         if path == "/login" or path.startswith("/static/") or authed(request):
             return await handler(request)
         if path.startswith("/api/") or path == "/ws":
@@ -123,8 +143,8 @@ def make_app(station: Any, cfg: C.Config, *,
         raise web.HTTPFound("/login")
 
     async def login_get(request: web.Request) -> web.Response:
-        if not station.cfg.web_password_hash:
-            return _render_login(TXT_NO_PASSWORD)
+        if not protected():
+            raise web.HTTPFound("/")
         return _render_login("")
 
     async def login_post(request: web.Request) -> web.StreamResponse:
@@ -132,7 +152,7 @@ def make_app(station: Any, cfg: C.Config, *,
         pw = str(form.get("password", ""))
         pw_hash = station.cfg.web_password_hash
         if not pw_hash:
-            return _render_login(TXT_NO_PASSWORD, status=403)
+            raise web.HTTPFound("/")
         loop = asyncio.get_running_loop()
         # Prüfungen nacheinander: höchstens eine PBKDF2-Rechnung gleichzeitig,
         # nach LOGIN_FREE_FAILS Fehlversuchen mindestens login_delay Abstand.
@@ -152,9 +172,7 @@ def make_app(station: Any, cfg: C.Config, *,
             log.warning("Fehlgeschlagene Anmeldung von %s", request.remote)
             return _render_login(TXT_WRONG_PASSWORD, status=401)
         resp = web.HTTPFound("/")
-        resp.set_cookie(COOKIE, make_token(secret, pw_hash, clock()),
-                        max_age=COOKIE_MAX_AGE, path="/", httponly=True,
-                        secure=True, samesite="Strict")
+        set_cookie(resp, pw_hash)
         raise resp
 
     def page(name: str) -> Callable[[web.Request], Any]:
@@ -174,7 +192,10 @@ def make_app(station: Any, cfg: C.Config, *,
         if not isinstance(data, dict):
             return web.json_response(
                 {"ok": False, "errors": {"_": "Ungültige Anfrage"}}, status=400)
-        new, errors = C.merge_form(station.cfg, data)
+        old_hash = station.cfg.web_password_hash
+        # merge_form rechnet ggf. PBKDF2 – nicht im Event-Loop
+        new, errors = await asyncio.get_running_loop().run_in_executor(
+            None, C.merge_form, station.cfg, data)
         if errors or new is None:
             return web.json_response({"ok": False, "errors": errors}, status=400)
         try:
@@ -192,7 +213,11 @@ def make_app(station: Any, cfg: C.Config, *,
             body["redirect"] = "https://%s:%d/settings" % (host, new.web_port)
         if (new.web_port, new.ca_port) != running_ports:
             asyncio.get_running_loop().call_later(restart_delay, restart)
-        return web.json_response(body)
+        resp = web.json_response(body)
+        if new.web_password_hash and new.web_password_hash != old_hash:
+            # Wer das Passwort setzt, bleibt angemeldet.
+            set_cookie(resp, new.web_password_hash)
+        return resp
 
     async def api_test(request: web.Request) -> web.Response:
         return web.json_response(await station.test_connection(TEST_TIMEOUT_S))

@@ -80,6 +80,17 @@
       $('server2').value = servers.slice(1).join(', ');
       for (const k of TEXT) $(k).value = listText(data[k]);
       $('auth_key').value = '';
+      $('web_password').value = '';
+      $('web_password_clear').checked = false;
+      $('web_password_clear').disabled = !data.web_password_set;
+      $('web_password_clear').closest('.field').classList.toggle('hidden', !data.web_password_set);
+      if (data.web_password_set) {
+        $('web_password').placeholder = 'unverändert';
+        $('web_pw_help').textContent = 'Passwort-Schutz ist aktiv. Leer lassen = unverändert.';
+      } else {
+        $('web_password').placeholder = 'kein Passwort – Seite offen';
+        $('web_pw_help').textContent = 'Kein Passwort gesetzt: Jeder im Netz kann die Seite öffnen. Mindestens 4 Zeichen.';
+      }
       if (data.auth_key_set) {
         $('auth_key').placeholder = 'unverändert';
         $('auth_help').textContent = 'Wird nie angezeigt. Leer lassen, um es nicht zu ändern.';
@@ -98,6 +109,8 @@
     for (const k of TEXT) data[k] = $(k).value.trim();
     const key = $('auth_key').value;
     if (key.trim()) data.auth_key = key;
+    if ($('web_password_clear').checked) data.web_password_clear = true;
+    else if ($('web_password').value !== '') data.web_password = $('web_password').value;
     return data;
   }
 
@@ -111,6 +124,7 @@
       const { status, data } = await api('POST', '/api/settings', collect());
       if (data && data.ok) {
         $('auth_key').value = '';
+        $('web_password').value = '';
         if (data.redirect) {
           setResult('Gespeichert. Der Dienst startet neu – weiter in 3 s …');
           setTimeout(() => { location.href = data.redirect; }, 3000);
