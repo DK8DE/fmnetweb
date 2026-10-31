@@ -1,0 +1,37 @@
+[
+  {
+    "call": "DK9QAA-AP2",
+    "tg": "90574",
+    "server": "1",
+    "time": "09:50:28",
+    "ts_start": 1793436628
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:50:51",
+    "ts_start": 1793436651
+  },
+  {
+    "call": "DO9QAA-TAB",
+    "tg": "90518",
+    "server": "1",
+    "time": "09:50:52",
+    "ts_start": 1793436652
+  },
+  {
+    "call": "DM8QAA-APP",
+    "tg": "23552",
+    "server": "1",
+    "time": "09:50:55",
+    "ts_start": 1793436655
+  },
+  {
+    "call": "DH9QAA",
+    "tg": "45699",
+    "server": "1",
+    "time": "09:50:57",
+    "ts_start": 1793436657
+  }
+]

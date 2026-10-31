@@ -1,0 +1,242 @@
+[
+  {
+    "call": "DL2QAA-APP",
+    "tg": "61389",
+    "server": "1",
+    "time": "09:50:57",
+    "duration": 2,
+    "ts": 1793436657
+  },
+  {
+    "call": "DH9QAA",
+    "tg": "45699",
+    "server": "T",
+    "time": "09:50:57",
+    "duration": 1,
+    "ts": 1793436657
+  },
+  {
+    "call": "DO2QAA-APP",
+    "tg": "3653",
+    "server": "1",
+    "time": "09:50:55",
+    "duration": 1,
+    "ts": 1793436655
+  },
+  {
+    "call": "DH9QAA",
+    "tg": "45699",
+    "server": "1",
+    "time": "09:50:54",
+    "duration": 1,
+    "ts": 1793436654
+  },
+  {
+    "call": "DB0QAC",
+    "tg": "61389",
+    "server": "1",
+    "time": "09:50:52",
+    "duration": 32,
+    "ts": 1793436652
+  },
+  {
+    "call": "DO9QAA-TAB",
+    "tg": "90518",
+    "server": "T",
+    "time": "09:50:52",
+    "duration": 1,
+    "ts": 1793436652
+  },
+  {
+    "call": "DH9QAA",
+    "tg": "45699",
+    "server": "1",
+    "time": "09:50:51",
+    "duration": 1,
+    "ts": 1793436651
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "T",
+    "time": "09:50:51",
+    "duration": 1,
+    "ts": 1793436651
+  },
+  {
+    "call": "DO1QAA-P50",
+    "tg": "23552",
+    "server": "1",
+    "time": "09:50:50",
+    "duration": 6,
+    "ts": 1793436650
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:50:49",
+    "duration": 2,
+    "ts": 1793436649
+  },
+  {
+    "call": "DC1QAA-APP",
+    "tg": "90518",
+    "server": "1",
+    "time": "09:50:48",
+    "duration": 4,
+    "ts": 1793436648
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:50:45",
+    "duration": 7,
+    "ts": 1793436645
+  },
+  {
+    "call": "DC1QAA-APP",
+    "tg": "90518",
+    "server": "T",
+    "time": "09:50:45",
+    "duration": 1,
+    "ts": 1793436645
+  },
+  {
+    "call": "DO9QAA-TAB",
+    "tg": "90518",
+    "server": "1",
+    "time": "09:50:40",
+    "duration": 8,
+    "ts": 1793436640
+  },
+  {
+    "call": "DM8QAA-APP",
+    "tg": "23552",
+    "server": "1",
+    "time": "09:50:40",
+    "duration": 26,
+    "ts": 1793436640
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:50:34",
+    "duration": 8,
+    "ts": 1793436634
+  },
+  {
+    "call": "DC1QAA-APP",
+    "tg": "90518",
+    "server": "1",
+    "time": "09:50:31",
+    "duration": 22,
+    "ts": 1793436631
+  },
+  {
+    "call": "DG6QAA-TRX",
+    "tg": "90574",
+    "server": "1",
+    "time": "09:50:25",
+    "duration": 9,
+    "ts": 1793436625
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:50:24",
+    "duration": 19,
+    "ts": 1793436624
+  },
+  {
+    "call": "DB0QAB",
+    "tg": "26262",
+    "server": "1",
+    "time": "09:50:18",
+    "duration": 1,
+    "ts": 1793436618
+  },
+  {
+    "call": "DL2QAA-APP",
+    "tg": "61389",
+    "server": "1",
+    "time": "09:50:16",
+    "duration": 29,
+    "ts": 1793436616
+  },
+  {
+    "call": "DO1QAA-P50",
+    "tg": "23552",
+    "server": "1",
+    "time": "09:50:10",
+    "duration": 15,
+    "ts": 1793436610
+  },
+  {
+    "call": "DO9QAA-TAB",
+    "tg": "90518",
+    "server": "1",
+    "time": "09:50:02",
+    "duration": 10,
+    "ts": 1793436602
+  },
+  {
+    "call": "DK9QAA-AP2",
+    "tg": "90574",
+    "server": "1",
+    "time": "09:50:02",
+    "duration": 76,
+    "ts": 1793436602
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:50:01",
+    "duration": 1,
+    "ts": 1793436601
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:49:52",
+    "duration": 6,
+    "ts": 1793436592
+  },
+  {
+    "call": "DC1QAA-APP",
+    "tg": "90518",
+    "server": "1",
+    "time": "09:49:51",
+    "duration": 9,
+    "ts": 1793436591
+  },
+  {
+    "call": "DM8QAA-APP",
+    "tg": "23552",
+    "server": "1",
+    "time": "09:49:49",
+    "duration": 67,
+    "ts": 1793436589
+  },
+  {
+    "call": "DB0QAC",
+    "tg": "61389",
+    "server": "1",
+    "time": "09:49:44",
+    "duration": 22,
+    "ts": 1793436584
+  },
+  {
+    "call": "DB0QAF",
+    "tg": "26234",
+    "server": "1",
+    "time": "09:49:43",
+    "duration": 18,
+    "ts": 1793436583
+  }
+]
