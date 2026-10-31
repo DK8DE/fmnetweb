@@ -36,6 +36,7 @@
   let pttSource = '';
   let pttSent = false;
   let pttSentAt = 0;
+  let pttRefused = false;   // Dienst hat „ptt on“ abgelehnt (notice.ptt_refused)
 
   // --- Hilfen ------------------------------------------------------------
   function fmtDur(sec) {
@@ -170,6 +171,12 @@
         break;
       case 'notice':
         if (msg.text) showNotice(String(msg.text));
+        if (msg.ptt_refused && pttDown && !txConfirmed()) {
+          // Abgelehnt: nichts senden, wieder Empfang anzeigen
+          pttRefused = true;
+          if (txNode) txNode.port.postMessage({ active: false });
+          render();
+        }
         break;
       default:
         break;
@@ -182,7 +189,7 @@
     let sum = 0;
     for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
     const rms = Math.sqrt(sum / pcm.length) / 32768;
-    if (pttDown) return;   // Halbduplex: während der eigenen Sendung kein Empfang
+    if (pttDown && !pttRefused) return;   // Halbduplex: während der eigenen Sendung kein Empfang
     rxLevel = Math.max(rxLevel, rms);
     if (audioStarted && rxNode) rxNode.port.postMessage(buf, [buf]);
   }
@@ -195,9 +202,14 @@
   function txConfirmed() {
     return !!(st && st.tx && st.tx.active && st.tx.owner_is_me);
   }
+  // Rote Sendeanzeige nur, wenn der Dienst eine Sendung meldet (eigene oder anderes Gerät).
   function txView() {
-    if (st && st.tx && st.tx.active) return true;
-    return pttDown && pttSent && performance.now() - pttSentAt < TX_GRACE_MS;
+    return !!(st && st.tx && st.tx.active);
+  }
+  // Taste gedrückt, Bestätigung des Dienstes steht noch aus (neutrale Anzeige).
+  function txPending() {
+    if (!pttDown || pttRefused || txConfirmed() || txView()) return false;
+    return !pttSent || performance.now() - pttSentAt < TX_GRACE_MS;
   }
 
   function scanLine(scan) {
@@ -239,13 +251,18 @@
 
     // Display
     const tx = txView();
+    const pending = txPending();
     $('display').classList.toggle('tx', tx);
+    $('display').classList.toggle('pending', pending);
     $('d-tg').textContent = st && st.tg ? 'TG ' + st.tg : 'TG –';
     $('d-name').textContent = st ? (st.tg_name || '') : '';
-    const mine = pttDown || txConfirmed();
+    const mine = txConfirmed();
     const call = st && st.callsign ? st.callsign : '';
     if (tx) {
       $('d-call').textContent = mine ? '▶ SENDE · ' + call : '▶ SENDET · anderes Gerät';
+      $('d-op').textContent = '';
+    } else if (pending) {
+      $('d-call').textContent = '… warte auf Sendefreigabe';
       $('d-op').textContent = '';
     } else if (st && st.talker && st.talker.call) {
       $('d-call').textContent = '◀ ' + st.talker.call;
@@ -263,7 +280,7 @@
     const ptt = $('ptt');
     ptt.disabled = !wsOpen;
     ptt.classList.toggle('on', pttDown);
-    ptt.textContent = pttDown && tx ? 'SENDET' : 'SENDEN';
+    ptt.textContent = pttDown && mine ? 'SENDET' : 'SENDEN';
 
     // eigene TG in „Jetzt aktiv“ hervorheben
     const cur = st ? st.tg : null;
@@ -280,7 +297,7 @@
     if (tx) {
       const el_ = txElapsed();
       const rest = Math.max(0, maxS - el_);
-      const mine = pttDown || txConfirmed();
+      const mine = txConfirmed();
       line.textContent = (mine ? 'Mikrofonpegel · ' : 'Fremdsendung · ') + fmtDur(el_) +
         (maxS ? ' · noch ' + fmtDur(rest) : '');
       if (mine && maxS) {
@@ -374,9 +391,10 @@
   function tick() {
     renderLine();
     updateTimes();
-    // Grünes Display zurück, wenn der Dienst die Sendung nicht bestätigt hat
-    const tx = txView();
-    if ($('display').classList.contains('tx') !== tx) render();
+    // Wartezustand endet ohne Bestätigung nach TX_GRACE_MS: zurück auf Empfang
+    const d = $('display');
+    if (d.classList.contains('tx') !== txView()
+        || d.classList.contains('pending') !== txPending()) render();
     const key = st ? JSON.stringify([st.monitor, st.favorites, st.tg, st.tg_name]) : '';
     if (key !== lastStatic) {
       lastStatic = key;
@@ -391,7 +409,7 @@
     return Math.max(0, Math.min(100, (db + 50) * 2));
   }
   function animate() {
-    const level = txView() ? micLevel : rxLevel;
+    const level = (txConfirmed() || txPending()) ? micLevel : rxLevel;
     $('d-meter').style.width = meterPct(level).toFixed(1) + '%';
     $('mic-test-bar').style.width = meterPct(micTestLevel()).toFixed(1) + '%';
     rxLevel *= 0.88;
@@ -668,7 +686,7 @@
   function onMicBlock(data) {
     if (!data || !data.pcm) return;
     micLevel = Math.max(micLevel, data.level || 0);
-    if (!pttDown || !pttSent || !ws || !wsOpen) return;
+    if (!pttDown || !pttSent || pttRefused || !ws || !wsOpen) return;
     if (!txConfirmed() && performance.now() - pttSentAt >= TX_GRACE_MS) return;
     if (ws.bufferedAmount > WS_MAX_BUFFERED) return;
     ws.send(data.pcm);
@@ -680,6 +698,7 @@
     pttDown = true;
     pttSource = source;
     pttSent = false;
+    pttRefused = false;
     flushRx();   // Halbduplex: gepufferten Empfang sofort verwerfen
     render();
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -704,6 +723,7 @@
     if (txNode) txNode.port.postMessage({ active: false });
     if (pttSent) send({ cmd: 'ptt', on: false });
     pttSent = false;
+    pttRefused = false;
     render();
   }
 

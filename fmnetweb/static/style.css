@@ -113,6 +113,7 @@ button, input, select { font: inherit; color: inherit; }
   transition: background-color .12s, color .12s;
 }
 .display.tx { background: var(--tx-bg); color: var(--tx-fg); }
+.display.pending .d-call { opacity: .7; font-style: italic; }
 .d-label { font-size: 11px; letter-spacing: .12em; opacity: .85; }
 .d-tg { font-size: 32px; font-weight: bold; line-height: 1.15; }
 .d-name {

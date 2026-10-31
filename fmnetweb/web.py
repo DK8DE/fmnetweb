@@ -266,8 +266,11 @@ def make_app(station: Any, cfg: C.Config, *,
                     else:
                         err = station.command(client_id, data)
                     if err:
+                        notice: dict = {"type": "notice", "text": err}
+                        if isinstance(data, dict) and data.get("cmd") == "ptt"                                 and data.get("on"):
+                            notice["ptt_refused"] = True  # Browser: zurück auf Empfang
                         # gleiche Obergrenze wie alle anderen Nachrichten (kein Wachstum)
-                        put_bounded(q, {"type": "notice", "text": err})
+                        put_bounded(q, notice)
         finally:
             station.unsubscribe(q)
             station.client_gone(client_id)

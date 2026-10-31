@@ -708,6 +708,7 @@ async def test_second_client_ptt_rejected(env):
     await ws2.send_json({"cmd": "ptt", "on": True})
     n = await recv_json(ws2, lambda d: d.get("type") == "notice")
     assert "Es sendet bereits ein anderes Gerät" in n["text"]
+    assert n.get("ptt_refused") is True  # Browser zeigt dann wieder Empfang
     assert env.station.txguard.owner is not None
     # Mikrofon-Ton nur vom Besitzer, nur 640 Bytes
     await ws2.send_bytes(FRAME)
@@ -766,7 +767,12 @@ async def test_ptt_rejected_when_disconnected(env):
     await ws.send_json({"cmd": "ptt", "on": True})
     n = await recv_json(ws, lambda d: d.get("type") == "notice")
     assert "nicht verbunden" in n["text"].lower()
+    assert n.get("ptt_refused") is True
     assert env.station.txguard.active is False
+    # andere Fehler sind keine PTT-Ablehnung
+    await ws.send_json({"cmd": "gibtsnicht"})
+    n = await recv_json(ws, lambda d: d.get("type") == "notice")
+    assert "ptt_refused" not in n
     await ws.close()
 
 
