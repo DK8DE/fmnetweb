@@ -38,10 +38,10 @@ def test_validate_rejects_bad_values():
     assert set(errors) == {"callsign", "default_tg", "web_port", "rx_buffer_ms"}
 
 
-def test_validate_ok_uppercases_and_parses():
-    cfg, errors = validate({"callsign": "dl1abc-r", "default_tg": "91", "monitor_tgs": "262, 9990"})
+def test_validate_ok_keeps_callsign_case_and_parses():
+    cfg, errors = validate({"callsign": " dl1abc-r ", "default_tg": "91", "monitor_tgs": "262, 9990"})
     assert errors == {}
-    assert cfg.callsign == "DL1ABC-R"
+    assert cfg.callsign == "dl1abc-r"
     assert cfg.default_tg == 91
     assert cfg.monitor_tgs == [262, 9990]
 
@@ -290,3 +290,23 @@ def test_public_dict_contains_new_fields():
               "aprs_server"):
         assert k in d, k
     assert d["aprs_enabled"] is True
+
+
+# --- Rufzeichen-Schreibweise bleibt unverändert ---------------------------------
+
+def test_callsign_case_kept_validate_and_merge():
+    cfg = _ok(callsign="DF6AX-iOS")
+    assert cfg.callsign == "DF6AX-iOS"
+    cfg2, errors = merge_form(cfg, {"callsign": "  DF6AX-iOS  ", "default_tg": "262"})
+    assert errors == {} and cfg2.callsign == "DF6AX-iOS"
+    cfg3, errors = merge_form(cfg, {"default_tg": "91"})
+    assert errors == {} and cfg3.callsign == "DF6AX-iOS"
+    _, errors = validate({"callsign": "DF6AX-i0S!"})
+    assert "callsign" in errors
+
+
+def test_aprs_callsign_still_uppercase():
+    from fmnetweb.config import aprs_callsign
+    cfg = _ok(callsign="df6ax-iOS", aprs_enabled=True, locator="JO41")
+    assert cfg.callsign == "df6ax-iOS"
+    assert aprs_callsign(cfg) == "DF6AX-10"

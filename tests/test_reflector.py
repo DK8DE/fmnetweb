@@ -326,3 +326,9 @@ async def test_update_info_resends_nodeinfo_without_reconnect(make):
     assert info["Location"] == "Berlin" and info["Sysop"] == "Hans"
     assert h.fake.connections == conns
     assert h.client.cfg is cfg
+
+
+async def test_callsign_case_sent_unchanged(make):
+    h = await make(cfg_kw=dict(callsign="DF6AX-iOS"))
+    await _connected(h)
+    assert h.fake.received[1][1]["callsign"] == "DF6AX-iOS"

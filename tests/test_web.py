@@ -963,3 +963,19 @@ async def test_station_default_aprs_factory_is_beacon(tmp_path):
     st = Station(tmp_path / "c.json", tmp_path / "d", reflector_factory=FakeReflector,
                  activity_factory=FakeActivity, tgnames_factory=FakeNames)
     assert isinstance(st.aprs, AprsBeacon)
+
+
+async def test_settings_roundtrip_keeps_callsign_case(env):
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth,
+                              json={"callsign": "DF6AX-iOS"})
+    assert r.status == 200, await r.text()
+    assert C.load(env.cfg_path).callsign == "DF6AX-iOS"
+    assert env.refl.reconfigured[-1].callsign == "DF6AX-iOS"
+    d = await (await env.client.get("/api/settings", headers=env.auth)).json()
+    assert d["callsign"] == "DF6AX-iOS"
+    assert env.station.snapshot()["callsign"] == "DF6AX-iOS"
+    # erneutes Speichern ohne Änderung: keine Neuanmeldung
+    n = len(env.refl.reconfigured)
+    r = await env.client.post("/api/settings", headers=env.auth, json=d)
+    assert r.status == 200 and len(env.refl.reconfigured) == n

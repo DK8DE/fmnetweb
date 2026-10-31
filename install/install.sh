@@ -449,10 +449,12 @@ write_config() {
             echo
             echo "Erste Einrichtung von FMNetWeb"
             while true; do
-                ask call "Rufzeichen (z. B. DL1ABC)" "$call"
-                call="${call^^}"
-                if [[ $call =~ ^[A-Z0-9]{3,8}(-[A-Z0-9]{1,5})?$ ]]; then break; fi
-                echo "Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-R)."
+                # ask() hängt ": " an
+                ask call "Rufzeichen mit Zusatz, genau wie beim FM-Funknetz registriert – Groß-/Kleinschreibung beachten (z. B. DL1ABC-App)" "$call"
+                # Schreibweise exakt übernehmen (z. B. DF6AX-iOS), nur Leerraum entfernen
+                call="$(printf '%s' "$call" | tr -d '[:space:]')"
+                if [[ $call =~ ^[A-Za-z0-9]{3,8}(-[A-Za-z0-9]{1,5})?$ ]]; then break; fi
+                echo "Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-App)."
                 call=""
             done
             while [ -z "$key" ]; do

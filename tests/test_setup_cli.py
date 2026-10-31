@@ -10,12 +10,12 @@ from fmnetweb.config import check_password, load
 
 def test_writes_valid_config(tmp_path):
     p = tmp_path / "config.json"
-    rc = setup_cli.main(["--config", str(p), "--callsign", "dl1abc",
+    rc = setup_cli.main(["--config", str(p), "--callsign", "DF6AX-iOS",
                          "--auth-key", "geheim", "--web-password", "pw123",
                          "--web-port", "8443", "--ca-port", "8080"])
     assert rc == 0
     cfg = load(p)
-    assert cfg.callsign == "DL1ABC"
+    assert cfg.callsign == "DF6AX-iOS"  # Schreibweise bleibt erhalten
     assert cfg.auth_key == "geheim"
     assert cfg.web_port == 8443
     assert cfg.ca_port == 8080

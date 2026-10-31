@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 PBKDF2_ITERATIONS = 200_000
-_CALLSIGN_RE = re.compile(r"^[A-Z0-9]{3,8}(-[A-Z0-9]{1,5})?$")
+# Reflektor-Rufzeichen: Schreibweise bleibt exakt erhalten (Auth-Key gehört zum
+# genauen Rufzeichen, z. B. "DF6AX-iOS").
+_CALLSIGN_RE = re.compile(r"^[A-Za-z0-9]{3,8}(-[A-Za-z0-9]{1,5})?$")
 _TG_MAX = 99_999_999
 _LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.IGNORECASE)
 _APRS_CALL_RE = APRS_CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$")
@@ -307,7 +309,7 @@ def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], 
     run("sw_ver", lambda v: _to_str(v, 64, "Software-Version", required=True))
 
     try:
-        cs = _to_str(get("callsign"), 64, "Rufzeichen", required=True).upper()
+        cs = _to_str(get("callsign"), 64, "Rufzeichen", required=True)  # nur strip
         if not _CALLSIGN_RE.match(cs):
             raise ValueError("Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-R).")
         vals["callsign"] = cs
@@ -327,7 +329,7 @@ def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], 
             errors["aprs_enabled"] = TXT_APRS_NEEDS_POS
         if ("aprs_callsign" not in errors and "callsign" not in errors
                 and not vals["aprs_callsign"]
-                and not _APRS_CALL_RE.match(vals["callsign"].split("-")[0] + "-10")):
+                and not _APRS_CALL_RE.match(vals["callsign"].split("-")[0].upper() + "-10")):
             errors["aprs_callsign"] = ("Aus dem Rufzeichen ergibt sich kein gültiges "
                                        "APRS-Rufzeichen – bitte angeben (z. B. DL1ABC-10).")
 
