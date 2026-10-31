@@ -1,0 +1,19 @@
+[Unit]
+Description=FMNetWeb – Update-Prüfung
+Documentation=https://df6ax.de/fmnetweb/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Anforderung der Weboberfläche zuerst entfernen (Inhalt wird nie gelesen)
+ExecStartPre=/bin/rm -rf /var/lib/fmnetweb/update-request-check
+# beim Systemstart 30 s auf das Netz warten, sonst (Knopf, Timer) sofort
+ExecStartPre=/bin/sh -c 'test $$(cut -d. -f1 /proc/uptime) -gt 180 || sleep 30'
+ExecStart=/opt/fmnetweb/update.sh check
+TimeoutStartSec=45min
+PrivateTmp=yes
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

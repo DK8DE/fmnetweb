@@ -6,6 +6,9 @@
 #   Installieren/Aktualisieren:  curl -fsSL https://df6ax.de/fmnetweb/install.sh | sudo bash
 #                         oder:  sudo bash install.sh [--port N] [--noninteractive]
 #   Deinstallieren:              sudo bash install.sh --uninstall
+#   Automatisches Update:        /opt/fmnetweb/update.sh ruft
+#                                FMNW_LOCAL_PACKAGE=<paket> install.sh --update --noninteractive
+#                                auf (Paket bereits per Prüfsumme geprüft)
 #
 # Ein erneuter Lauf ist ein Update: Programm und Server-Zertifikat werden
 # erneuert, Konfiguration und Zertifikats-Stelle (CA) bleiben erhalten.
@@ -37,6 +40,16 @@ CONFIG=$ETC_DIR/config.json
 SVC=fmnetweb
 SVC_USER=fmnetweb
 SERVICE_FILE=/etc/systemd/system/$SVC.service
+UNIT_DIR=/etc/systemd/system
+# Update-Mechanismus (update.sh + systemd-Units, siehe install/update.sh)
+UPDATE_UNITS=(fmnetweb-update-check.service fmnetweb-update-check.timer
+              fmnetweb-update-check.path fmnetweb-update-install.service
+              fmnetweb-update-install.path)
+UPDATE_ENABLE=(fmnetweb-update-check.service fmnetweb-update-check.timer
+               fmnetweb-update-check.path fmnetweb-update-install.path)
+TMPFILES_CONF=/etc/tmpfiles.d/fmnetweb.conf
+UPDATE_LOG=/var/log/fmnetweb-update.log
+RUN_DIR=/run/fmnetweb
 FALLBACK_PORT=8443
 APT_PACKAGES=(python3 python3-venv libopus0 openssl avahi-daemon curl ca-certificates iproute2 util-linux)
 TLS_FILES=(ca.key ca.crt server.key server.crt)
@@ -44,7 +57,9 @@ TLS_FILES=(ca.key ca.crt server.key server.crt)
 MODE=install
 PORT_ARG=""
 NONINTERACTIVE=0
+UPDATE_ONLY=0      # --update: nur eine vorhandene Installation aktualisieren
 TMP=""
+BUILD=0
 WEB_PORT=""
 SVC_WAS_ACTIVE=0   # Dienst lief vor dem Update
 SVC_STOPPED=0      # Installer hat den Dienst angehalten und noch nicht wieder gestartet
@@ -73,6 +88,9 @@ usage() {
   sudo bash install.sh --noninteractive ohne Rückfragen (Werte aus FMNW_CALL
                                         und FMNW_KEY)
   sudo bash install.sh --uninstall      FMNetWeb vollständig entfernen
+  sudo bash install.sh --update         nur eine vorhandene Installation
+                                        aktualisieren (mit FMNW_LOCAL_PACKAGE=
+                                        Paket statt Download)
 EOF
 }
 
@@ -227,11 +245,21 @@ uninstall() {
             *) echo "Abgebrochen."; exit 0 ;;
         esac
     fi
-    info "Dienst stoppen und entfernen"
+    info "Dienst und Update-Prüfung stoppen und entfernen"
+    local u
+    for u in "${UPDATE_UNITS[@]}"; do
+        systemctl disable --now "$u" >/dev/null 2>&1 || true
+    done
     systemctl disable --now "$SVC" >/dev/null 2>&1 || true
     rm -f "$SERVICE_FILE"
+    for u in "${UPDATE_UNITS[@]}"; do
+        rm -f "${UNIT_DIR:?}/$u"
+        rm -rf "${UNIT_DIR:?}/$u.d"
+    done
+    rm -f "$TMPFILES_CONF" "$UPDATE_LOG" "$UPDATE_LOG.tmp"
+    rm -rf "$RUN_DIR"
     systemctl daemon-reload || true
-    systemctl reset-failed "$SVC" >/dev/null 2>&1 || true
+    systemctl reset-failed "$SVC" "${UPDATE_UNITS[@]}" >/dev/null 2>&1 || true
     info "Dateien löschen: $APP_DIR $ETC_DIR $DATA_DIR"
     rm -rf "$APP_DIR" "$ETC_DIR" "$DATA_DIR"
     if getent passwd "$SVC_USER" >/dev/null; then
@@ -255,28 +283,70 @@ install_packages() {
         || die "Python 3.9 oder neuer wird benötigt (gefunden: $(python3 -V 2>&1))."
 }
 
+# Liest version.json (Build, Version, Prüfsumme, Dateiname) – nur geprüfte Werte.
+# Rückgabe 2: Prüfsumme fehlt/ungültig.
+parse_version_json() {
+    python3 -I - "$1" <<'EOF'
+import json, re, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        m = json.load(fh)
+except Exception:
+    sys.exit(1)
+if not isinstance(m, dict):
+    sys.exit(1)
+b, v, s, f = m.get("version"), m.get("semver"), m.get("sha256"), m.get("file")
+if not isinstance(b, int) or isinstance(b, bool) or not 0 <= b < 10**9:
+    sys.exit(1)
+if not (isinstance(v, str) and re.fullmatch(r"[0-9A-Za-z.+~-]{1,32}", v)):
+    sys.exit(1)
+if not (isinstance(s, str) and re.fullmatch(r"[0-9a-fA-F]{64}", s)):
+    sys.exit(2)
+if not (isinstance(f, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", f)):
+    f = "fmnetweb-update.tar.gz"
+print(b, v, s.lower(), f)
+EOF
+}
+
 download_release() {
-    info "Neueste Version abfragen: $BASE_URL/latest.txt"
-    local latest version sha
-    latest="$(curl -fsSL --retry 3 "$BASE_URL/latest.txt")" \
-        || die "latest.txt konnte nicht geladen werden ($BASE_URL)."
-    read -r version sha _ <<<"$latest" || true
-    [[ ${version:-} =~ ^[0-9A-Za-z._+-]+$ ]] || die "latest.txt ist ungültig."
-    [[ ${sha:-} =~ ^[0-9a-f]{64}$ ]] || die "latest.txt enthält keine gültige Prüfsumme."
-    info "Version $version herunterladen"
-    curl -fsSL --retry 3 -o "$TMP/release.tar.gz" "$BASE_URL/fmnetweb-$version.tar.gz" \
-        || die "fmnetweb-$version.tar.gz konnte nicht geladen werden."
-    local got
-    got="$(sha256sum "$TMP/release.tar.gz" | cut -d' ' -f1)"
-    if [ "$got" != "$sha" ]; then
-        die "Prüfsumme stimmt nicht (erwartet $sha, erhalten $got). Abbruch."
+    if [ -n "${FMNW_LOCAL_PACKAGE:-}" ]; then
+        # Aufruf aus update.sh: Paket liegt vor, Prüfsumme wurde dort geprüft.
+        [ -f "$FMNW_LOCAL_PACKAGE" ] && [ ! -L "$FMNW_LOCAL_PACKAGE" ] \
+            || die "Paket $FMNW_LOCAL_PACKAGE nicht gefunden."
+        info "Lokales Paket verwenden: $FMNW_LOCAL_PACKAGE"
+        cp "$FMNW_LOCAL_PACKAGE" "$TMP/release.tar.gz"
+    else
+        info "Neueste Version abfragen: $BASE_URL/version.json"
+        curl -fsSL --retry 3 --max-filesize 65536 -o "$TMP/version.json" "$BASE_URL/version.json" \
+            || die "version.json konnte nicht geladen werden ($BASE_URL)."
+        local meta rc=0 rbuild rversion sha file got
+        meta="$(parse_version_json "$TMP/version.json")" || rc=$?
+        if [ "$rc" -eq 2 ]; then die "version.json enthält keine gültige Prüfsumme."; fi
+        [ "$rc" -eq 0 ] || die "version.json ist ungültig."
+        read -r rbuild rversion sha file <<<"$meta"
+        info "Version $rversion (Build $rbuild) herunterladen"
+        curl -fsSL --retry 3 -o "$TMP/release.tar.gz" "$BASE_URL/$file" \
+            || die "$file konnte nicht geladen werden."
+        got="$(sha256sum "$TMP/release.tar.gz" | cut -d' ' -f1)"
+        if [ "$got" != "$sha" ]; then
+            die "Prüfsumme stimmt nicht (erwartet $sha, erhalten $got). Abbruch."
+        fi
     fi
     mkdir "$TMP/src"
-    tar -xzf "$TMP/release.tar.gz" -C "$TMP/src" --no-same-owner
-    SRC="$TMP/src/fmnetweb-$version"
+    tar -xzf "$TMP/release.tar.gz" -C "$TMP/src" --no-same-owner \
+        || die "Release-Paket lässt sich nicht entpacken."
+    local -a top
+    mapfile -t top < <(find "$TMP/src" -mindepth 1 -maxdepth 1)
+    [ "${#top[@]}" -eq 1 ] && [ -d "${top[0]}" ] && [ ! -L "${top[0]}" ] \
+        || die "Release-Paket hat einen unerwarteten Aufbau."
+    SRC="${top[0]}"
     [ -f "$SRC/fmnetweb/__init__.py" ] && [ -f "$SRC/requirements.txt" ] \
-        || die "Release-Paket ist unvollständig."
-    VERSION=$version
+        && [ -f "$SRC/install/update.sh" ] || die "Release-Paket ist unvollständig."
+    VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$SRC/fmnetweb/__init__.py")"
+    [[ $VERSION =~ ^[0-9A-Za-z.+~-]{1,32}$ ]] || die "Release-Paket ohne gültige Version."
+    BUILD="$(head -c 16 "$SRC/BUILD" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ $BUILD =~ ^[0-9]{1,9}$ ]] || BUILD=0
+    BUILD=$((10#$BUILD))
 }
 
 create_user_and_dirs() {
@@ -522,6 +592,42 @@ install_service() {
     rm -rf "$APP_DIR/app.old"
 }
 
+# Atomar ersetzen: ein laufendes update.sh liest seine alte Datei weiter.
+install_file() {  # install_file QUELLE ZIEL MODUS
+    no_symlink "$2"
+    install -m "$3" -o root -g root "$1" "$2.new"
+    mv -f -T "$2.new" "$2"
+}
+
+write_small() {  # write_small ZIEL TEXT
+    no_symlink "$1"
+    printf '%s\n' "$2" >"$1.new"
+    chmod 644 "$1.new"
+    mv -f -T "$1.new" "$1"
+}
+
+install_update_tools() {
+    info "Update-Prüfung einrichten (beim Start und täglich; Installation per Knopf)"
+    write_small "$APP_DIR/VERSION" "$VERSION"
+    write_small "$APP_DIR/BUILD" "$BUILD"
+    install_file "$APP_DIR/app/install/update.sh" "$APP_DIR/update.sh" 755
+    local u
+    for u in "${UPDATE_UNITS[@]}"; do
+        install_file "$APP_DIR/app/install/$u" "$UNIT_DIR/$u" 644
+    done
+    install_file "$APP_DIR/app/install/fmnetweb-tmpfiles.conf" "$TMPFILES_CONF" 644
+    systemd-tmpfiles --create "$TMPFILES_CONF" >/dev/null 2>&1 || install -d -m 755 "$RUN_DIR"
+    systemctl daemon-reload
+    systemctl enable "${UPDATE_ENABLE[@]}" >/dev/null 2>&1 \
+        || warn "Update-Prüfung konnte nicht aktiviert werden."
+    systemctl restart fmnetweb-update-check.timer fmnetweb-update-check.path \
+        fmnetweb-update-install.path || warn "Update-Units konnten nicht gestartet werden."
+    if [ -z "${FMNW_LOCAL_PACKAGE:-}" ]; then
+        # Erste Prüfung gleich im Hintergrund (beim Update per Knopf nicht nötig)
+        systemctl start --no-block fmnetweb-update-check.service >/dev/null 2>&1 || true
+    fi
+}
+
 finish() {
     local host ip web_suffix=""
     host="$(short_host)"
@@ -532,9 +638,9 @@ finish() {
     license_note
     echo
     if [ "$UPDATE" -eq 1 ]; then
-        echo "Update auf Version $VERSION abgeschlossen. Die Konfiguration wurde beibehalten."
+        echo "Update auf Version $VERSION (Build $BUILD) abgeschlossen. Die Konfiguration wurde beibehalten."
     else
-        echo "Installation von Version $VERSION abgeschlossen."
+        echo "Installation von Version $VERSION (Build $BUILD) abgeschlossen."
     fi
     echo "Fertig! Öffnen: https://$host.local$web_suffix (oder https://$ip$web_suffix). iPhone: zuerst http://$ip:$CA_PORT/ca.mobileconfig installieren."
 }
@@ -542,6 +648,9 @@ finish() {
 do_install() {
     UPDATE=0
     if [ -f "$SERVICE_FILE" ] || [ -d "$APP_DIR/app" ]; then UPDATE=1; fi
+    if [ "$UPDATE_ONLY" -eq 1 ] && [ "$UPDATE" -eq 0 ]; then
+        die "--update ist nur für eine vorhandene Installation gedacht."
+    fi
     if systemctl is-active --quiet "$SVC" 2>/dev/null; then SVC_WAS_ACTIVE=1; fi
     TMP="$(mktemp -d)"
     install_packages
@@ -557,6 +666,7 @@ do_install() {
     stop_and_swap
     fail_point nach_stopp
     install_service
+    install_update_tools
     finish
 }
 
@@ -566,6 +676,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) MODE=uninstall ;;
         --noninteractive) NONINTERACTIVE=1 ;;
+        --update) UPDATE_ONLY=1 ;;
         --port)
             [ $# -ge 2 ] || die "--port benötigt eine Zahl."
             PORT_ARG=$2

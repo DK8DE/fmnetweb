@@ -1,0 +1,14 @@
+[Unit]
+Description=FMNetWeb – Update installieren
+Documentation=https://df6ax.de/fmnetweb/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Anforderung der Weboberfläche zuerst entfernen (Inhalt wird nie gelesen).
+# Installiert wird nur vom festen Server und nur mit passender Prüfsumme.
+ExecStartPre=/bin/rm -rf /var/lib/fmnetweb/update-request-install
+ExecStart=/opt/fmnetweb/update.sh install
+TimeoutStartSec=45min
+PrivateTmp=yes

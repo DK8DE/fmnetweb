@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Ende-zu-Ende-Test des Installers auf einem Linux-System mit systemd (als root).
-# Baut das Release, stellt dist/ per HTTP lokal bereit, installiert, prüft,
-# ändert den Web-Port über die Weboberfläche, aktualisiert und deinstalliert.
+# Baut das Release, stellt es per HTTP lokal bereit, installiert, prüft,
+# ändert den Web-Port über die Weboberfläche, aktualisiert (auch per Knopf über
+# die systemd-.path-Units) und deinstalliert.
 #
-# Kontaktiert NICHT das echte FM-Funknetz: Reflektor-Server ist 127.0.0.1.
+# Kontaktiert NICHT das echte FM-Funknetz und nicht df6ax.de: Reflektor-Server
+# ist 127.0.0.1, Update-Server ein lokaler HTTP-Server (systemd-Drop-ins setzen
+# FMNW_UPDATE_URL für die Update-Units, bevor sie installiert werden).
 #
 #   sudo bash tests/test_install.sh
 #
@@ -14,7 +17,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$(mktemp)"
 JAR="$(mktemp)"
 DUMMY="$(mktemp)"   # root-eigene Ziel-Datei für Symlink-Tests
+WWW="$(mktemp -d)"  # Inhalt des lokalen Update-Servers
+chmod 755 "$WWW"
+UA_LOG="$(mktemp)"  # Pfad und User-Agent jeder Anfrage an den Update-Server
 HTTP_PID=""
+UNIT_DIR=/etc/systemd/system
+UPDATE_UNITS=(fmnetweb-update-check.service fmnetweb-update-check.timer
+              fmnetweb-update-check.path fmnetweb-update-install.service
+              fmnetweb-update-install.path)
+STATUS=/run/fmnetweb/update-status.json
+BUILD1=900001
 DONE=0
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
@@ -44,17 +56,23 @@ svc_pid() { systemctl show -p MainPID --value fmnetweb; }
 
 cleanup() {
     if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
-    rm -f "$LOG" "$JAR" "$DUMMY"
+    rm -f "$LOG" "$JAR" "$DUMMY" "$UA_LOG"
+    rm -rf "$WWW"
     if [ "$DONE" -ne 1 ] && [ -z "${FMNW_TEST_KEEP:-}" ]; then
         echo "Test fehlgeschlagen – räume auf (FMNW_TEST_KEEP=1 zum Behalten)." >&2
         bash "$ROOT/install/install.sh" --uninstall --noninteractive >/dev/null 2>&1 || true
+        local u
+        for u in "${UPDATE_UNITS[@]}"; do rm -rf "${UNIT_DIR:?}/$u.d"; done
+        systemctl daemon-reload || true
     fi
 }
 trap cleanup EXIT
 
 [ "$(id -u)" -eq 0 ] || fail "Test muss als root laufen."
 command -v systemctl >/dev/null || fail "systemd fehlt."
-if [ -e /opt/fmnetweb ] || [ -e /etc/fmnetweb ] || [ -e /etc/systemd/system/fmnetweb.service ]; then
+if [ -e /opt/fmnetweb ] || [ -e /etc/fmnetweb ] || [ -e /etc/systemd/system/fmnetweb.service ] \
+        || [ -e "$UNIT_DIR/fmnetweb-update-check.service" ] \
+        || [ -e "$UNIT_DIR/fmnetweb-update-check.service.d" ]; then
     DONE=1  # vorhandene Installation nicht anfassen
     fail "FMNetWeb ist auf diesem System bereits installiert – Test abgebrochen."
 fi
@@ -75,20 +93,81 @@ else
     echo "  (übersprungen: 'script' fehlt)"
 fi
 
-echo "== Release bauen"
-bash "$ROOT/make-release.sh"
-[ -f "$ROOT/dist/latest.txt" ] || fail "dist/latest.txt fehlt"
-TARBALL="$ROOT/dist/fmnetweb-$(cut -d' ' -f1 "$ROOT/dist/latest.txt").tar.gz"
-if tar -tzf "$TARBALL" | grep -E '/(tests|tools|\.superpowers|docs/superpowers)/|live\.local\.json|\.key$|\.crt$|__pycache__'; then
+# Status der Update-Prüfung (von update.sh als root geschrieben)
+st_field() {
+    python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' \
+        "$STATUS" "$1" 2>/dev/null || true
+}
+st_is() { [ "$(st_field state)" = "$1" ]; }
+# request_as_service NAME – Anforderungsdatei wie der Dienst anlegen (als fmnetweb)
+request_as_service() {
+    runuser -u fmnetweb -- sh -c "echo x > /var/lib/fmnetweb/update-request-$1"
+}
+# run_via_path NAME SEKUNDEN ZUSTAND… – Knopf-Weg über die .path-Unit, warten auf Endzustand
+run_via_path() {
+    local name=$1 secs=$2 st want
+    shift 2
+    rm -f "$STATUS"
+    request_as_service "$name"
+    for _ in $(seq 1 "$secs"); do
+        st="$(st_field state)"
+        for want in "$@"; do
+            if [ "$st" = "$want" ]; then return 0; fi
+        done
+        sleep 1
+    done
+    echo "Status: $(cat "$STATUS" 2>/dev/null)" >&2
+    journalctl -u "fmnetweb-update-$name" -n 30 --no-pager >&2 || true
+    tail -n 30 /var/log/fmnetweb-update.log >&2 || true
+    return 1
+}
+
+echo "== Release bauen (Build $BUILD1)"
+bash "$ROOT/make-release.sh" --build "$BUILD1" --dist "$WWW"
+[ -f "$WWW/version.json" ] || fail "version.json fehlt"
+[ ! -e "$WWW/latest.txt" ] || fail "latest.txt wird nicht mehr erzeugt"
+TARBALL="$WWW/fmnetweb-update.tar.gz"
+python3 - "$WWW/version.json" "$TARBALL" "$BUILD1" <<'EOF' || fail "version.json passt nicht zum Paket"
+import hashlib, json, sys
+m = json.load(open(sys.argv[1]))
+assert m["version"] == int(sys.argv[3]), m
+assert m["file"] == "fmnetweb-update.tar.gz", m
+assert m["sha256"] == hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()
+assert m["semver"], m
+EOF
+ok "version.json (Build $BUILD1, Prüfsumme passt)"
+if tar -tzf "$TARBALL" | grep -E '/(tests|tools|\.superpowers|docs/superpowers)/|live\.local\.json|\.key$|\.crt$|__pycache__|VEROEFFENTLICHEN'; then
     fail "Release enthält Dateien, die nicht hineingehören"
 fi
 ok "Release ohne Test-/Entwicklungsdateien"
+[ "$(tar -xzOf "$TARBALL" --wildcards '*/BUILD')" = "$BUILD1" ] || fail "BUILD im Paket fehlt/falsch"
+tar -tzf "$TARBALL" | grep -q '/install/update.sh$' || fail "update.sh fehlt im Paket"
+ok "Paket enthält BUILD und update.sh"
 
 HTTP_PORT="$(free_port)"
-python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$ROOT/dist" >/dev/null 2>&1 &
+python3 - "$HTTP_PORT" "$WWW" "$UA_LOG" >/dev/null 2>&1 <<'EOF' &
+import functools, http.server, sys
+port, root, log = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def do_GET(self):
+        with open(log, "a") as fh:
+            fh.write("%s %s\n" % (self.path, self.headers.get("User-Agent", "")))
+        super().do_GET()
+http.server.ThreadingHTTPServer(("127.0.0.1", port),
+                                functools.partial(H, directory=root)).serve_forever()
+EOF
 HTTP_PID=$!
-wait_for 10 is_200 "http://127.0.0.1:$HTTP_PORT/latest.txt" || fail "HTTP-Server startet nicht"
+wait_for 10 is_200 "http://127.0.0.1:$HTTP_PORT/version.json" || fail "HTTP-Server startet nicht"
 export FMNW_BASE_URL="http://127.0.0.1:$HTTP_PORT"
+# Update-Units nie gegen df6ax.de: Adresse per Drop-in, bevor die Units existieren
+for u in fmnetweb-update-check.service fmnetweb-update-install.service; do
+    mkdir -p "$UNIT_DIR/$u.d"
+    printf '[Service]\nEnvironment=FMNW_UPDATE_URL=%s\nEnvironment=FMNW_UPDATE_TRIES=2\n' \
+        "$FMNW_BASE_URL" >"$UNIT_DIR/$u.d/test.conf"
+done
+systemctl daemon-reload
 export FMNW_SERVERS=127.0.0.1 FMNW_CALL=N0CALL-T FMNW_KEY=dummy
 unset FMNW_WEBPW
 
@@ -150,6 +229,26 @@ assert c["auth_key"] == "dummy"
 assert c["web_password_hash"] == "", "Web-Passwort darf nicht gesetzt sein"
 EOF
 ok "Konfiguration (Server 127.0.0.1, Rufzeichen N0CALL-T, kein Web-Passwort)"
+
+echo "== Update-Mechanismus eingerichtet"
+[ "$(cat /opt/fmnetweb/BUILD)" = "$BUILD1" ] || fail "/opt/fmnetweb/BUILD falsch"
+[ -n "$(cat /opt/fmnetweb/VERSION)" ] || fail "/opt/fmnetweb/VERSION fehlt"
+[ "$(stat -c '%U %a' /opt/fmnetweb/update.sh)" = "root 755" ] || fail "update.sh fehlt/Rechte falsch"
+for u in "${UPDATE_UNITS[@]}"; do
+    [ -f "$UNIT_DIR/$u" ] || fail "$u fehlt"
+done
+for u in fmnetweb-update-check.service fmnetweb-update-check.timer fmnetweb-update-check.path \
+         fmnetweb-update-install.path; do
+    [ "$(systemctl is-enabled "$u")" = "enabled" ] || fail "$u nicht aktiviert"
+done
+for u in fmnetweb-update-check.timer fmnetweb-update-check.path fmnetweb-update-install.path; do
+    [ "$(systemctl is-active "$u")" = "active" ] || fail "$u nicht aktiv"
+done
+ok "update.sh, Units, Timer und .path-Units aktiv"
+wait_for 90 st_is current || fail "erste Update-Prüfung nicht 'current' (Status: $(cat "$STATUS" 2>/dev/null))"
+[ "$(stat -c '%U %a' "$STATUS")" = "root 644" ] || fail "Status-Datei Rechte falsch"
+if runuser -u fmnetweb -- sh -c "echo x > $STATUS" 2>/dev/null; then fail "fmnetweb kann den Status schreiben"; fi
+ok "erste Prüfung nach der Installation: aktuell; Status nur von root beschreibbar"
 
 echo "== Port-Wechsel über die Weboberfläche ($WEB_PORT -> $NEW_PORT)"
 PID_BEFORE="$(svc_pid)"
@@ -250,16 +349,90 @@ for point in vor_stopp nach_stopp; do
 done
 [ "$(sha256sum /etc/fmnetweb/config.json | cut -d' ' -f1)" = "$SUM_BEFORE" ] || fail "Konfiguration nach Fehlertests verändert"
 
+# set_bad_sha – Prüfsumme in version.json verfälschen (Original in version.json.bak)
+set_bad_sha() {
+    cp "$WWW/version.json" "$WWW/version.json.bak"
+    python3 - "$WWW/version.json" <<'EOF'
+import json, sys
+m = json.load(open(sys.argv[1]))
+m["sha256"] = "0" * 64
+json.dump(m, open(sys.argv[1], "w"))
+EOF
+}
+
 echo "== Prüfsummen-Fehler wird erkannt"
-cp "$ROOT/dist/latest.txt" "$ROOT/dist/latest.txt.bak"
-printf '%s %s\n' "$(cut -d' ' -f1 "$ROOT/dist/latest.txt.bak")" "$(printf '0%.0s' $(seq 1 64))" >"$ROOT/dist/latest.txt"
+set_bad_sha
 if bash "$ROOT/install/install.sh" --noninteractive >"$LOG" 2>&1; then
-    mv "$ROOT/dist/latest.txt.bak" "$ROOT/dist/latest.txt"; fail "falsche Prüfsumme nicht erkannt"
+    mv "$WWW/version.json.bak" "$WWW/version.json"; fail "falsche Prüfsumme nicht erkannt"
 fi
-mv "$ROOT/dist/latest.txt.bak" "$ROOT/dist/latest.txt"
+mv "$WWW/version.json.bak" "$WWW/version.json"
 grep -q "Prüfsumme stimmt nicht" "$LOG" || { cat "$LOG"; fail "Meldung zur Prüfsumme fehlt"; }
 [ "$(systemctl is-active fmnetweb)" = "active" ] || fail "Dienst nach abgebrochenem Update nicht aktiv"
 ok "Abbruch bei falscher Prüfsumme, Dienst läuft weiter"
+
+echo "== Update-Prüfung per Knopf (.path-Unit), User-Agent"
+: >"$UA_LOG"
+run_via_path check 90 current error || fail "Prüfung über .path-Unit endet nicht"
+st_is current || fail "Prüfung: Status $(cat "$STATUS")"
+[ ! -e /var/lib/fmnetweb/update-request-check ] || fail "Anforderungsdatei nicht entfernt"
+grep -q "^/version.json FMNetWeb/[^ ]* (build $BUILD1; id=[0-9a-f]\{12\}; call=N0CALL-T)$" "$UA_LOG" \
+    || { cat "$UA_LOG"; fail "User-Agent unerwartet"; }
+ok "Status 'current', User-Agent mit Build, Geräte-ID und Rufzeichen N0CALL-T (Schreibweise exakt)"
+
+BUILD2=$((BUILD1 + 1))
+echo "== Neuer Build $BUILD2 auf dem Update-Server"
+bash "$ROOT/make-release.sh" --build "$BUILD2" --dist "$WWW" >/dev/null
+run_via_path check 90 available error || fail "Prüfung endet nicht"
+st_is available || fail "Update nicht erkannt: $(cat "$STATUS")"
+[ "$(st_field remote_build)" = "$BUILD2" ] && [ "$(st_field local_build)" = "$BUILD1" ] \
+    || fail "Build-Nummern im Status falsch: $(cat "$STATUS")"
+API="https://localhost:$WEB_PORT/api/update"
+curl -sk -b "$JAR" "$API" | grep -q '"state": "available"' || fail "/api/update meldet kein Update"
+ok "Status 'available' (Build $BUILD1 -> $BUILD2), auch über /api/update"
+
+echo "== Update installieren per Knopf (POST /api/update/install)"
+SUM_BEFORE="$(sha256sum /etc/fmnetweb/config.json | cut -d' ' -f1)"
+code="$(http_code -k -b "$JAR" -X POST -H 'Origin: https://boese.example' "$API/install")"
+[ "$code" = "403" ] || fail "fremder Ursprung nicht abgewiesen (HTTP $code)"
+resp="$(curl -sk -b "$JAR" -X POST "$API/install")"
+echo "$resp" | grep -q '"ok": true' || fail "Installation nicht angefordert: $resp"
+for _ in $(seq 1 900); do
+    st="$(st_field state)"
+    if [ "$st" = updated ] || [ "$st" = error ]; then break; fi
+    sleep 1
+done
+st_is updated || { tail -n 40 /var/log/fmnetweb-update.log; fail "Update per Knopf: Status $(cat "$STATUS")"; }
+[ "$(cat /opt/fmnetweb/BUILD)" = "$BUILD2" ] || fail "/opt/fmnetweb/BUILD nicht $BUILD2"
+[ "$(sha256sum /etc/fmnetweb/config.json | cut -d' ' -f1)" = "$SUM_BEFORE" ] || fail "Konfiguration durch Update verändert"
+[ "$(systemctl is-active fmnetweb)" = "active" ] || fail "Dienst nach Update per Knopf nicht aktiv"
+wait_for 30 is_200 -k -L "https://localhost:$WEB_PORT/login" || fail "nach Update per Knopf nicht erreichbar"
+[ ! -e /var/lib/fmnetweb/update-request-install ] || fail "Anforderungsdatei nicht entfernt"
+[ "$(systemctl is-active fmnetweb-update-install.path)" = "active" ] || fail "install.path nach Update nicht aktiv"
+ok "Status 'updated', BUILD=$BUILD2, Konfiguration unverändert, Dienst aktiv"
+
+BUILD3=$((BUILD2 + 1))
+echo "== Update per Knopf mit falscher Prüfsumme (Build $BUILD3)"
+bash "$ROOT/make-release.sh" --build "$BUILD3" --dist "$WWW" >/dev/null
+set_bad_sha
+PID_NOW="$(svc_pid)"
+run_via_path install 120 error updated || fail "Update mit falscher Prüfsumme endet nicht"
+st_is error || fail "falsche Prüfsumme nicht erkannt: $(cat "$STATUS")"
+st_field msg | grep -q "Prüfsumme" || fail "Meldung zur Prüfsumme fehlt: $(cat "$STATUS")"
+[ "$(cat /opt/fmnetweb/BUILD)" = "$BUILD2" ] || fail "BUILD nach verworfenem Update verändert"
+[ "$(svc_pid)" = "$PID_NOW" ] || fail "Dienst wurde trotz verworfenem Update neu gestartet"
+mv "$WWW/version.json.bak" "$WWW/version.json"
+ok "Status 'error' (Prüfsumme), alte Version (Build $BUILD2) läuft weiter"
+
+echo "== Rufzeichen abschaltbar (update_send_callsign=false)"
+resp="$(curl -sk -b "$JAR" -H 'Content-Type: application/json' \
+    -d '{"update_send_callsign": false}' "https://localhost:$WEB_PORT/api/settings")"
+echo "$resp" | grep -q '"ok": true' || fail "Einstellung nicht gespeichert: $resp"
+: >"$UA_LOG"
+run_via_path check 90 available current error || fail "Prüfung endet nicht"
+grep -q "^/version.json FMNetWeb/.*; id=[0-9a-f]\{12\}; call=none)$" "$UA_LOG" \
+    || { cat "$UA_LOG"; fail "Rufzeichen trotz Abschaltung gesendet"; }
+if grep -q N0CALL "$UA_LOG"; then fail "Rufzeichen trotz Abschaltung im User-Agent"; fi
+ok "User-Agent mit call=none"
 
 echo "== Deinstallation"
 bash "$ROOT/install/install.sh" --uninstall --noninteractive >"$LOG" 2>&1 || { cat "$LOG"; fail "Deinstallation fehlgeschlagen"; }
@@ -267,6 +440,16 @@ bash "$ROOT/install/install.sh" --uninstall --noninteractive >"$LOG" 2>&1 || { c
 [ ! -e /etc/fmnetweb ] || fail "/etc/fmnetweb existiert noch"
 [ ! -e /var/lib/fmnetweb ] || fail "/var/lib/fmnetweb existiert noch"
 [ ! -e /etc/systemd/system/fmnetweb.service ] || fail "Service-Datei existiert noch"
+for u in "${UPDATE_UNITS[@]}"; do
+    [ ! -e "$UNIT_DIR/$u" ] && [ ! -e "$UNIT_DIR/$u.d" ] || fail "$u existiert noch"
+done
+[ ! -e /etc/tmpfiles.d/fmnetweb.conf ] || fail "tmpfiles-Datei existiert noch"
+[ ! -e /run/fmnetweb ] || fail "/run/fmnetweb existiert noch"
+[ ! -e /var/log/fmnetweb-update.log ] || fail "Update-Log existiert noch"
+if systemctl list-units --all --plain --no-legend 'fmnetweb*' | grep -q .; then
+    systemctl list-units --all --plain --no-legend 'fmnetweb*'
+    fail "systemd kennt noch FMNetWeb-Units"
+fi
 getent passwd fmnetweb >/dev/null && fail "Benutzer fmnetweb existiert noch"
 port_busy "$WEB_PORT" && fail "Port $WEB_PORT noch belegt"
 ok "alles entfernt"

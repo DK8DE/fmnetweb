@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Erstellt das Release-Paket von FMNetWeb in dist/.
-#   dist/fmnetweb-<version>.tar.gz   Programm, Installer, Anleitung
-#   dist/latest.txt                  "<version> <sha256>"
-#   dist/install.sh                  Installer zum Herunterladen
-#   dist/anleitung.html              Anleitung (falls vorhanden)
-#   dist/anleitung.pdf               Anleitung als PDF (falls vorhanden)
+#   dist/fmnetweb-update.tar.gz   Programm, Installer, Anleitung, VERSION, BUILD
+#   dist/version.json             {"version": <Build>, "semver": "<Version>",
+#                                  "sha256": "<Prüfsumme>", "file": "fmnetweb-update.tar.gz"}
+#   dist/install.sh               Installer zum Herunterladen
+#   dist/anleitung.html           Anleitung (falls vorhanden)
+#   dist/anleitung.pdf            Anleitung als PDF (falls vorhanden)
+#
+#   bash make-release.sh [--build N] [--dist VERZEICHNIS]
+#
+# Die Build-Nummer steht in der Datei BUILD (tools/publish.py erhöht sie nach
+# erfolgreicher Veröffentlichung); --build N überschreibt sie (für Tests).
 #
 # Das Paket entsteht nur aus eingechecktem Inhalt (git archive HEAD), nie aus
 # dem Arbeitsverzeichnis. Nicht eingecheckte Änderungen in ausgelieferten
@@ -13,22 +19,40 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-command -v git >/dev/null 2>&1 || { echo "Fehler: git wird benötigt." >&2; exit 1; }
+die() { echo "Fehler: $*" >&2; exit 1; }
+
+BUILD_ARG=""
+DIST=dist
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --build) [ $# -ge 2 ] || die "--build benötigt eine Zahl."; BUILD_ARG=$2; shift ;;
+        --dist) [ $# -ge 2 ] || die "--dist benötigt ein Verzeichnis."; DIST=$2; shift ;;
+        *) die "Unbekannte Option: $1" ;;
+    esac
+    shift
+done
+
+command -v git >/dev/null 2>&1 || die "git wird benötigt."
 
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' fmnetweb/__init__.py)"
-if [ -z "$VERSION" ]; then
-    echo "Fehler: Version in fmnetweb/__init__.py nicht gefunden." >&2
-    exit 1
-fi
+[ -n "$VERSION" ] || die "Version in fmnetweb/__init__.py nicht gefunden."
 
 INST_VERSION="$(sed -n 's/^INSTALLER_VERSION="\(.*\)"$/\1/p' install/install.sh)"
 if [ "$INST_VERSION" != "$VERSION" ]; then
-    echo "Fehler: INSTALLER_VERSION in install/install.sh ($INST_VERSION) passt nicht zu $VERSION." >&2
-    exit 1
+    die "INSTALLER_VERSION in install/install.sh ($INST_VERSION) passt nicht zu $VERSION."
 fi
 
+if [ -n "$BUILD_ARG" ]; then
+    BUILD=$BUILD_ARG
+else
+    [ -f BUILD ] || die "Datei BUILD fehlt."
+    BUILD="$(tr -d '[:space:]' <BUILD)"
+fi
+[[ $BUILD =~ ^[1-9][0-9]{0,8}$ ]] || die "Ungültige Build-Nummer: $BUILD"
+
 NAME="fmnetweb-$VERSION"
-TARBALL="dist/$NAME.tar.gz"
+PKG_FILE=fmnetweb-update.tar.gz
+TARBALL="$DIST/$PKG_FILE"
 
 CONTENT=(fmnetweb install requirements.txt LICENSE COPYRIGHT)
 if [ -f ANLEITUNG.md ]; then
@@ -37,10 +61,7 @@ else
     echo "Hinweis: ANLEITUNG.md fehlt – Paket wird ohne Anleitung gebaut." >&2
 fi
 for f in "${CONTENT[@]}"; do
-    if [ ! -e "$f" ]; then
-        echo "Fehler: $f fehlt." >&2
-        exit 1
-    fi
+    [ -e "$f" ] || die "$f fehlt."
 done
 
 SHIPPED=("${CONTENT[@]}" make-release.sh)
@@ -56,39 +77,48 @@ if [ -n "$DIRTY" ]; then
     exit 1
 fi
 for f in "${CONTENT[@]}"; do
-    if ! git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
-        echo "Fehler: $f ist nicht eingecheckt." >&2
-        exit 1
-    fi
+    git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || die "$f ist nicht eingecheckt."
 done
 
-mkdir -p dist
-rm -f "$TARBALL" dist/latest.txt dist/install.sh dist/anleitung.html dist/anleitung.pdf
+mkdir -p "$DIST"
+rm -f "$TARBALL" "$DIST/version.json" "$DIST/install.sh" "$DIST/anleitung.html" \
+    "$DIST/anleitung.pdf" "$DIST/latest.txt" "$DIST"/fmnetweb-[0-9]*.tar.gz
 
-git archive --format=tar --prefix="$NAME/" HEAD -- "${CONTENT[@]}" \
+# VERSION und BUILD liegen im Paket neben dem Programm (für update.sh/install.sh).
+META_DIR="$(mktemp -d)"
+trap 'rm -rf "$META_DIR"' EXIT
+printf '%s\n' "$VERSION" >"$META_DIR/VERSION"
+printf '%s\n' "$BUILD" >"$META_DIR/BUILD"
+
+git archive --format=tar --prefix="$NAME/" \
+    --add-file="$META_DIR/VERSION" --add-file="$META_DIR/BUILD" \
+    HEAD -- "${CONTENT[@]}" \
     ':(exclude,glob)**/__pycache__/**' ':(exclude,glob)**/*.pyc' \
     ':(exclude,glob)**/*.local.json' ':(exclude,glob)**/*.key' \
     ':(exclude,glob)**/*.crt' ':(exclude,glob)**/*.pem' \
     | gzip -n -9 > "$TARBALL"
 
 SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
-printf '%s %s\n' "$VERSION" "$SHA" > dist/latest.txt
+printf '{\n  "version": %d,\n  "semver": "%s",\n  "sha256": "%s",\n  "file": "%s"\n}\n' \
+    "$BUILD" "$VERSION" "$SHA" "$PKG_FILE" > "$DIST/version.json"
 
-git show HEAD:install/install.sh > dist/install.sh
-chmod 755 dist/install.sh
-UPLOAD=("$TARBALL" dist/latest.txt dist/install.sh)
+git show HEAD:install/install.sh > "$DIST/install.sh"
+chmod 755 "$DIST/install.sh"
+UPLOAD=("$DIST/install.sh")
 if git cat-file -e HEAD:docs/anleitung.html 2>/dev/null; then
-    git show HEAD:docs/anleitung.html > dist/anleitung.html
-    UPLOAD+=(dist/anleitung.html)
+    git show HEAD:docs/anleitung.html > "$DIST/anleitung.html"
+    UPLOAD+=("$DIST/anleitung.html")
 else
     echo "Hinweis: docs/anleitung.html fehlt – wird nicht kopiert." >&2
 fi
 if git cat-file -e HEAD:docs/anleitung.pdf 2>/dev/null; then
-    git show HEAD:docs/anleitung.pdf > dist/anleitung.pdf
-    UPLOAD+=(dist/anleitung.pdf)
+    git show HEAD:docs/anleitung.pdf > "$DIST/anleitung.pdf"
+    UPLOAD+=("$DIST/anleitung.pdf")
 else
     echo "Hinweis: docs/anleitung.pdf fehlt – wird nicht kopiert (tools/make-pdf.py)." >&2
 fi
+UPLOAD+=("$TARBALL" "$DIST/version.json")
 
-echo "Release $VERSION erstellt (sha256 $SHA)."
-echo "Diese Dateien nach https://df6ax.de/fmnetweb/ hochladen: ${UPLOAD[*]}"
+echo "Release $VERSION, Build $BUILD erstellt (sha256 $SHA)."
+echo "Veröffentlichen mit: python tools/publish.py"
+echo "(Dateien für https://df6ax.de/fmnetweb/, version.json zuletzt: ${UPLOAD[*]})"
