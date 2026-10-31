@@ -548,6 +548,12 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .display.tx .eye { border-color: var(--tx-dim); background: var(--tx-dim); }
 #eye-n { min-width: 1.2em; text-align: left; }
 .st-dialog { width: min(94vw, 420px); padding: 0; }
+/* per Hover geöffnet: schwebt unter dem Auge, ohne Abdunkeln */
+.st-dialog.hover {
+  position: fixed; margin: 0; right: auto; bottom: auto; z-index: 50;
+  box-shadow: 0 6px 24px rgba(0,0,0,.3);
+}
+.st-dialog.hover .st-list { max-height: min(60vh, 460px); }
 .st-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 12px; background: var(--head);

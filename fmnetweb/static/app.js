@@ -354,14 +354,69 @@
     if (dlg.open && eyeCount !== key) send({ cmd: 'tg_stations' });
     eyeCount = key;
   }
-  function openStations() {
+  // hover = true: Maus über dem Auge – Fenster ohne Abdunkeln direkt unter dem
+  // Auge, schließt beim Verlassen. Klick/Tippen: normales Fenster (modal).
+  let stModal = false;
+  function openStations(hover) {
     const dlg = $('st-dialog');
+    if (dlg.open) {
+      if (hover || stModal) return;
+      dlg.close();  // per Hover offen, jetzt geklickt: als festes Fenster öffnen
+    }
     $('st-title').textContent = 'Stationen auf TG ' + (st && st.tg ? st.tg : '–');
     $('st-list').textContent = '';
     $('st-empty').classList.add('hidden');
-    if (typeof dlg.showModal === 'function') dlg.showModal();
-    else dlg.setAttribute('open', '');
+    if (hover && typeof dlg.show === 'function') {
+      const r = $('eye').getBoundingClientRect();
+      const w = Math.min(window.innerWidth * 0.94, 420);
+      const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+      dlg.style.left = left + 'px';
+      dlg.style.top = (r.bottom + 6) + 'px';
+      dlg.classList.add('hover');
+      stModal = false;
+      dlg.show();
+      if (document.activeElement === $('st-close')) $('st-close').blur();  // kein Fokusrahmen beim Hover
+    } else if (typeof dlg.showModal === 'function') {
+      stModal = true;
+      dlg.showModal();
+    } else {
+      stModal = true;
+      dlg.setAttribute('open', '');
+    }
     send({ cmd: 'tg_stations' });
+  }
+  const HOVER_OPEN_MS = 250;
+  const HOVER_CLOSE_MS = 300;
+  let hoverOpenT = 0;
+  let hoverCloseT = 0;
+  function setupEyeHover() {
+    const eye = $('eye');
+    const dlg = $('st-dialog');
+    const isMouse = (e) => e.pointerType === 'mouse';
+    const keep = () => { clearTimeout(hoverCloseT); };
+    const leave = (e) => {
+      if (!isMouse(e)) return;
+      clearTimeout(hoverOpenT);
+      if (dlg.open && !stModal) {
+        clearTimeout(hoverCloseT);
+        hoverCloseT = setTimeout(() => { if (!stModal) dlg.close(); }, HOVER_CLOSE_MS);
+      }
+    };
+    eye.addEventListener('pointerenter', (e) => {
+      if (!isMouse(e) || eye.disabled) return;
+      keep();
+      clearTimeout(hoverOpenT);
+      hoverOpenT = setTimeout(() => openStations(true), HOVER_OPEN_MS);
+    });
+    eye.addEventListener('pointerleave', leave);
+    dlg.addEventListener('pointerenter', (e) => { if (isMouse(e)) keep(); });
+    dlg.addEventListener('pointerleave', leave);
+    dlg.addEventListener('close', () => {
+      stModal = false;
+      dlg.classList.remove('hover');
+      dlg.style.left = '';
+      dlg.style.top = '';
+    });
   }
   function renderTgStations(msg) {
     const items = Array.isArray(msg.items) ? msg.items : [];
@@ -954,7 +1009,8 @@
     $('k-scan').addEventListener('click', () =>
       send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) }));
     $('k-enter').addEventListener('click', openTgDialog);
-    $('eye').addEventListener('click', openStations);
+    $('eye').addEventListener('click', () => { clearTimeout(hoverOpenT); openStations(false); });
+    setupEyeHover();
     $('st-close').addEventListener('click', () => $('st-dialog').close());
     $('st-dialog').addEventListener('click', (e) => {
       if (e.target === $('st-dialog')) $('st-dialog').close();  // Klick daneben schließt
