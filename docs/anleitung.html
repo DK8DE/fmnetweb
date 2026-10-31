@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FMNetWeb – Anleitung</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c2230;--mut:#5a6577;--code:#eef1f6;--acc:#0b5cad}
+@media (prefers-color-scheme:dark){:root{--bg:#14181f;--fg:#e4e8ef;--mut:#9aa6b8;--code:#1f2632;--acc:#6fb1ff}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:1rem 16px 3rem}
+h1{font-size:1.7rem}h2{font-size:1.3rem;margin-top:2rem;border-bottom:1px solid var(--code);padding-bottom:.2rem;color:var(--acc)}
+code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.92em}
+pre{background:var(--code);padding:.8rem;border-radius:6px;overflow-x:auto}pre code{padding:0;background:none}
+li{margin:.25rem 0}
+</style>
+</head>
+<body>
+<main>
+<h1>FMNetWeb – Anleitung</h1>
+<h2>1. Was ist FMNetWeb?</h2>
+<p>FMNetWeb ist ein kleiner Dienst für den Raspberry Pi (oder einen Linux-PC), der sich wie ein Node (SvxLink V2) am FM-Funknetz anmeldet. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.</p>
+<p>Die Weboberfläche läuft in deinem eigenen Netz (WLAN/LAN).</p>
+<h2>2. Voraussetzungen</h2>
+<ul>
+<li>Raspberry Pi 3, 4 oder 5 oder ein Linux-PC mit Debian oder Ubuntu (mit Internetzugang und systemd).</li>
+<li>Zugang zum FM-Funknetz: Das Reflektor-Passwort (AUTH_KEY) bekommst du über ein Ticket unter ticket.fm-funknetz.de.</li>
+<li>Ein eigenes Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App. Dieses Rufzeichen darf nicht gleichzeitig von einem Hotspot oder einem anderen Gerät benutzt werden, sonst wird die Anmeldung abgelehnt.</li>
+<li>Ein Handy, Tablet oder PC mit aktuellem Browser (Chrome, Edge, Firefox, Safari) im selben Netz.</li>
+</ul>
+<h2>3. Raspberry Pi OS in Kurzform</h2>
+<ol>
+<li>Den Raspberry Pi Imager vom Hersteller herunterladen und starten.</li>
+<li>Als Betriebssystem "Raspberry Pi OS Lite (64 Bit)" wählen, als Speicher die SD-Karte.</li>
+<li>In den Einstellungen (Zahnrad) Rechnername, Benutzer und Passwort, dein WLAN und "SSH aktivieren" einstellen.</li>
+<li>SD-Karte beschreiben, in den Pi stecken und starten. Nach etwa zwei Minuten per SSH anmelden, zum Beispiel <code>ssh pi@raspberrypi.local</code>.</li>
+</ol>
+<h2>4. Installation</h2>
+<p>Auf dem Pi (per SSH) zwei Befehle ausführen:</p>
+<pre><code>wget https://df6ax.de/fmnetweb/install.sh
+sudo bash install.sh</code></pre>
+<p>Der Installer fragt nur zwei Dinge:</p>
+<ul>
+<li>Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App</li>
+<li>Reflektor-Passwort (AUTH_KEY) für das FM-Funknetz (die Eingabe bleibt unsichtbar)</li>
+</ul>
+<p>Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Wenn du das nicht möchtest, kannst du später in den Einstellungen ein Passwort setzen.</p>
+<h2>5. Erster Aufruf</h2>
+<p>Öffne die vom Installer genannte Adresse, zum Beispiel <code>https://raspberrypi.local</code> oder <code>https://192.168.1.50</code>. Wenn der Dienst nicht auf dem Standard-Port 443 läuft, steht der Port dabei (zum Beispiel <code>https://raspberrypi.local:8443</code>).</p>
+<p>Die Verbindung ist verschlüsselt, das Zertifikat hat sich der Pi aber selbst ausgestellt. Das ist nötig, weil Browser das Mikrofon nur bei verschlüsselten Seiten freigeben. Beim ersten Aufruf kommt deshalb eine Zertifikatswarnung.</p>
+<p><strong>Chrome, Edge, Firefox, Android:</strong> Warnung bestätigen ("Erweitert" und dann "Weiter zu ..." bzw. "Risiko akzeptieren und fortfahren"). Das ist nur einmal nötig.</p>
+<p><strong>iPhone und iPad:</strong> Das Zertifikat muss als Profil geladen, installiert und freigegeben werden.</p>
+<ol>
+<li>In Safari die Adresse öffnen, die der Installer am Ende nennt (<code>http://&lt;IP-des-Pi&gt;:80/ca.mobileconfig</code>; bei belegtem Port 80 steht dort ein anderer Port) und "Zulassen" wählen.</li>
+<li>Einstellungen, Allgemein, VPN und Geräteverwaltung: das geladene Profil auswählen und installieren.</li>
+<li>Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen: das FMNetWeb-Zertifikat aktivieren.</li>
+<li>Die https-Adresse des Pi in Safari öffnen.</li>
+</ol>
+<p><strong>Ton im Browser:</strong> Der Ton startet beim Laden der Seite oder bei der ersten Berührung bzw. Taste. Bis dahin zeigt die Kopfzeile 🔇. Tipp für Chrome und Edge: In den Website-Einstellungen für die Adresse "Ton" auf "Zulassen" stellen, dann startet der Ton sofort.</p>
+<p><strong>Nach dem Einrichten:</strong> Öffne die Einstellungen (Zahnrad oben) und prüfe Rufzeichen und Passwort. Mit "Verbindung testen" siehst du, ob die Anmeldung klappt.</p>
+<h2>6. Einstellungen</h2>
+<p>Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speichern" werden sie übernommen; wo nötig, meldet sich FMNetWeb dabei neu am Reflektor an.</p>
+<p><strong>Reflektor</strong></p>
+<ul>
+<li>Server 1, Server 2 und Port: Adressen der Reflektoren. Fällt Server 1 aus, wird Server 2 benutzt. Normalerweise nichts ändern.</li>
+<li>Rufzeichen (inkl. Zusatz): dein Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App.</li>
+<li>Reflektor-Passwort (AUTH_KEY): das Passwort aus dem Ticket.</li>
+</ul>
+<p><strong>Sprechgruppen</strong></p>
+<ul>
+<li>Standard-TG: die TG, die nach dem Start gewählt ist (Vorgabe 31061).</li>
+<li>Monitor-TGs: TGs, die du zusätzlich mithörst (Vorgabe 262 und 31061).</li>
+<li>Favoriten-TGs (Blättern): die TGs, durch die die Tasten ◀ TG und TG ▶ blättern (Vorgabe 31061, 262, 20, 9990).</li>
+</ul>
+<p><strong>Betrieb</strong></p>
+<ul>
+<li>Suchlauf-Haltezeit (s): wie lange der Suchlauf auf einer TG mit Aktivität bleibt.</li>
+<li>Max. Sendezeit (s): danach wird eine Sendung automatisch beendet.</li>
+<li>Empfangspuffer (ms): größer = stabilerer Ton, aber mehr Verzögerung.</li>
+</ul>
+<p><strong>Station (Anzeige im Dashboard)</strong></p>
+<ul>
+<li>Breitengrad und Längengrad: deine Position in Dezimalgrad.</li>
+<li>Locator: wird aus den Koordinaten automatisch berechnet.</li>
+<li>Position vom Gerät übernehmen: trägt die Position deines Handys oder PCs ein (der Browser fragt nach Erlaubnis).</li>
+<li>Ort, Sysop, Webseite: freie Angaben, die im Dashboard des Funknetzes erscheinen.</li>
+</ul>
+<p><strong>APRS</strong></p>
+<ul>
+<li>APRS aktivieren: Standardmäßig aus. Wenn eingeschaltet, meldet FMNetWeb deine Position regelmäßig an APRS-IS.</li>
+<li>APRS-Rufzeichen: Vorgabe ist dein Rufzeichen ohne Zusatz mit -10. App-Zusätze wie -iOS sind keine gültigen APRS-SSIDs.</li>
+<li>Intervall (Minuten), Kommentar und Symbol: wie oft und mit welchem Text und Symbol gemeldet wird.</li>
+<li>Der APRS-Passcode wird automatisch berechnet.</li>
+</ul>
+<p><strong>Weboberfläche</strong></p>
+<ul>
+<li>Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).</li>
+<li>Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach.</li>
+</ul>
+<p><strong>Experten</strong> (normalerweise nicht ändern): Software-Kennung, Version, Zertifikats-Port, APRS-Server.</p>
+<p>Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".</p>
+<h2>7. Bedienung</h2>
+<p><strong>Auf dem Handy</strong>, von oben nach unten:</p>
+<ol>
+<li>Display mit Status, aktueller TG und dem, der gerade spricht.</li>
+<li>TG-Tasten: ◀ TG, TG eingeben, Suchlauf, TG ▶.</li>
+<li>SENDEN.</li>
+<li>"Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.</li>
+<li>"Ton (Lautstärke, Mikrofon, Lautsprecher)": eingeklappt. Hier stellst du die Lautstärke ein und wählst Mikrofon und Lautsprecher. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).</li>
+<li>Monitor.</li>
+<li>Zuletzt gehört.</li>
+</ol>
+<p>Am PC stehen dieselben Elemente in zwei Spalten.</p>
+<p><strong>Tasten und Funktionen</strong></p>
+<ul>
+<li>◀ TG und TG ▶ blättern durch die Favoriten.</li>
+<li>TG eingeben: eine beliebige TG-Nummer direkt wählen.</li>
+<li>Suchlauf: wechselt über die Monitor-TGs und bleibt bei Aktivität für die eingestellte Haltezeit.</li>
+<li>SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.</li>
+<li>Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).</li>
+</ul>
+<p><strong>Echotest:</strong> Teste immer auf TG 9990 (Echotest) oder TG 20 (Test Area), niemals auf TG 262. Auf TG 9990 sprichst du kurz und bekommst deine Sendung zurückgespielt. In den Einstellungen gibt es dafür auch den Knopf "Echotest (TG 9990)".</p>
+<p>Bitte beachte beim Senden die Regeln des Funknetzes und deine Amateurfunk-Lizenz.</p>
+<h2>8. Fehlerbehebung</h2>
+<p><strong>"Anmeldung abgelehnt"</strong><br>
+Rufzeichen oder Reflektor-Passwort (AUTH_KEY) stimmen nicht. In den Einstellungen prüfen, Groß- und Kleinschreibung beachten und das Rufzeichen mit Zusatz eintragen.</p>
+<p><strong>"bereits angemeldet"</strong><br>
+Das Rufzeichen wird gerade von einem anderen Gerät oder Hotspot benutzt. Ein eigenes Rufzeichen mit Zusatz verwenden (zum Beispiel -App), das sonst nirgends läuft. Nach dem Trennen des anderen Geräts dauert es manchmal eine Minute, bis es wieder frei ist.</p>
+<p><strong>Mikrofon gesperrt</strong><br>
+Der Browser hat das Mikrofon verweigert. Auf das Schloss in der Adressleiste tippen, Mikrofon auf "Zulassen" stellen und die Seite neu laden. Auf dem iPhone: Einstellungen, Safari, Mikrofon. Das Mikrofon geht nur über https.</p>
+<p><strong>Kein Ton</strong><br>
+Ist in der Kopfzeile 🔇 zu sehen, einmal in die Seite tippen. In Chrome oder Edge hilft die Website-Einstellung "Ton: Zulassen". Lautstärke im Bereich "Ton" und am Gerät prüfen, Stumm-Schalter am iPhone beachten.</p>
+<p><strong>Ton hakt</strong><br>
+Den Empfangspuffer in den Einstellungen erhöhen (zum Beispiel auf 300 bis 500 ms). Das WLAN prüfen: Der Pi sollte guten Empfang haben, besser per LAN-Kabel angeschlossen sein.</p>
+<p><strong>Port belegt</strong><br>
+Läuft auf Port 443 schon ein anderes Programm, weicht der Installer auf 8443 aus oder fragt nach. Einen bestimmten Port wählst du so:</p>
+<pre><code>sudo bash install.sh --port 8443</code></pre>
+<p><strong>APRS-Anmeldung klappt nicht</strong><br>
+Als APRS-Rufzeichen eines mit gültiger SSID (-1 bis -15) verwenden, nicht den App-Zusatz.</p>
+<p><strong>Logs ansehen</strong></p>
+<pre><code>journalctl -u fmnetweb -f</code></pre>
+<p>Dienst neu starten: <code>sudo systemctl restart fmnetweb</code></p>
+<h2>9. Update und Deinstallation</h2>
+<p><strong>Update:</strong> Den Installer einfach noch einmal ausführen:</p>
+<pre><code>wget https://df6ax.de/fmnetweb/install.sh
+sudo bash install.sh</code></pre>
+<p>Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl, läuft die alte Version weiter.</p>
+<p><strong>Deinstallation:</strong> Entfernt Dienst, Programm, Einstellungen und Zertifikate:</p>
+<pre><code>sudo bash install.sh --uninstall</code></pre>
+<p>Installierte Systempakete bleiben erhalten.</p>
+</main>
+</body>
+</html>

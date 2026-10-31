@@ -30,25 +30,39 @@ for f in "${CONTENT[@]}"; do
     fi
 done
 
+# Das Paket entsteht nur aus eingecheckten Dateien (git archive HEAD), nie aus
+# dem Arbeitsverzeichnis. Nicht eingecheckte Änderungen in ausgelieferten
+# Pfaden führen zum Abbruch.
+command -v git >/dev/null 2>&1 || { echo "Fehler: git wird benötigt." >&2; exit 1; }
+SHIPPED=("${CONTENT[@]}" make-release.sh)
+if [ -f docs/anleitung.html ]; then SHIPPED+=(docs/anleitung.html); fi
+DIRTY="$(git status --porcelain --untracked-files=all -- "${SHIPPED[@]}" \n    | grep -Ev '(__pycache__/|\.pyc$|\.local\.json$|\.key$|\.crt$|\.pem$)' || true)"
+if [ -n "$DIRTY" ]; then
+    echo "Fehler: Es gibt nicht eingecheckte Änderungen in ausgelieferten Dateien:" >&2
+    echo "$DIRTY" >&2
+    echo "Bitte zuerst committen (das Release enthält nur eingecheckten Inhalt)." >&2
+    exit 1
+fi
+for f in "${CONTENT[@]}"; do
+    if ! git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+        echo "Fehler: $f ist nicht eingecheckt." >&2
+        exit 1
+    fi
+done
+
 mkdir -p dist
 rm -f "dist/$NAME.tar.gz" dist/latest.txt dist/install.sh dist/anleitung.html
 
-tar --create --gzip --file "$TARBALL" \
-    --exclude='__pycache__' --exclude='*.pyc' --exclude='*.local.json' \
-    --exclude='*.key' --exclude='*.crt' --exclude='*.pem' \
-    --sort=name --owner=0 --group=0 --numeric-owner \
-    --mode='u+rwX,go+rX,go-w' \
-    --transform "s,^,$NAME/," \
-    "${CONTENT[@]}"
+git archive --format=tar --prefix="$NAME/" HEAD -- "${CONTENT[@]}" \n    ':(exclude,glob)**/__pycache__/**' ':(exclude,glob)**/*.pyc' \n    ':(exclude,glob)**/*.local.json' ':(exclude,glob)**/*.key' \n    ':(exclude,glob)**/*.crt' ':(exclude,glob)**/*.pem' \n    | gzip -n -9 > "$TARBALL"
 
 SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
 printf '%s %s\n' "$VERSION" "$SHA" > dist/latest.txt
 
-cp install/install.sh dist/install.sh
+git show HEAD:install/install.sh > dist/install.sh
 chmod 755 dist/install.sh
 UPLOAD=("$TARBALL" dist/latest.txt dist/install.sh)
-if [ -f docs/anleitung.html ]; then
-    cp docs/anleitung.html dist/anleitung.html
+if git cat-file -e HEAD:docs/anleitung.html 2>/dev/null; then
+    git show HEAD:docs/anleitung.html > dist/anleitung.html
     UPLOAD+=(dist/anleitung.html)
 else
     echo "Hinweis: docs/anleitung.html fehlt – wird nicht kopiert." >&2
