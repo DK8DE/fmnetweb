@@ -30,6 +30,10 @@ NAME_MAX = 40
 LOCATION_MAX = 40  # Texte aus dem Netz: in jeder WS-Nachricht, daher begrenzt
 LOCATOR_MAX = 10
 FETCH_MAX_BYTES = 5 * 1024 * 1024  # Statusseite heute ~83 KB
+REFRESH_S = 60.0  # aktuelle TG je Station soll halbwegs frisch sein
+CACHE_SAVE_S = 300.0  # Cache seltener schreiben (SD-Karte schonen)
+TG_MAX = 99_999_999
+_PUBLIC = ("name", "location", "lat", "lon", "locator")
 EARTH_RADIUS_KM = 6371.0
 
 Entry = Dict[str, Any]
@@ -83,8 +87,21 @@ def _position(node: Dict[str, Any], locator: str) -> Tuple[Optional[float], Opti
     return None, None
 
 
+def _tg(v: Any) -> int:
+    """Aktuell eingestellte TG eines Nodes (0 = keine/ungültig)."""
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, str) and v.strip().isdigit():
+        v = int(v.strip())
+    return v if isinstance(v, int) and 0 < v <= TG_MAX else 0
+
+
 def parse_node(node: Any) -> Optional[Entry]:
-    """Wandelt einen Node der Statusseite in einen Verzeichnis-Eintrag."""
+    """Wandelt einen Node der Statusseite in einen Verzeichnis-Eintrag.
+
+    ``tg`` ist die TG, auf der die Station gerade steht (nur intern; nicht im
+    Cache und nicht in ``lookup``).
+    """
     if not isinstance(node, dict):
         return None
     name = _text(node.get("SysOp")) or _text(node.get("Sysop"))
@@ -92,7 +109,12 @@ def parse_node(node: Any) -> Optional[Entry]:
     locator = _text(node.get("Locator"))
     lat, lon = _position(node, locator)
     return {"name": name[:NAME_MAX], "location": location[:LOCATION_MAX],
-            "lat": lat, "lon": lon, "locator": locator[:LOCATOR_MAX]}
+            "lat": lat, "lon": lon, "locator": locator[:LOCATOR_MAX],
+            "tg": _tg(node.get("tg"))}
+
+
+def _public(e: Entry) -> Entry:
+    return {k: e.get(k) for k in _PUBLIC}
 
 
 def _score(e: Entry) -> int:
@@ -143,7 +165,7 @@ class StationDirectory:
 
     def __init__(self, urls: Optional[List[str]] = None, *,
                  cache_path: Optional[Path] = None,
-                 interval_s: float = 300.0,
+                 interval_s: float = REFRESH_S,
                  fetch: Optional[Callable[[str], Awaitable[Any]]] = None,
                  clock: Callable[[], float] = time.time,
                  on_update: Optional[Callable[[], None]] = None,
@@ -158,6 +180,8 @@ class StationDirectory:
         self.updated_ts: Optional[float] = None
         self._nodes: Dict[str, Entry] = {}
         self._lower: Dict[str, str] = {}
+        self._by_tg: Dict[int, List[str]] = {}
+        self._cache_saved: Optional[float] = None
         self._task: Optional[asyncio.Task] = None
 
     # --- Nachschlagen ---------------------------------------------------
@@ -168,7 +192,13 @@ class StationDirectory:
         if e is None:
             key = self._lower.get(call.lower())
             e = self._nodes.get(key) if key is not None else None
-        return dict(e) if e is not None else None
+        return _public(e) if e is not None else None
+
+    def on_tg(self, tg: Any) -> List[str]:
+        """Rufzeichen aller Stationen, die laut Statusseite gerade auf ``tg`` stehen."""
+        if isinstance(tg, bool) or not isinstance(tg, int) or tg <= 0:
+            return []
+        return list(self._by_tg.get(tg, ()))
 
     def __len__(self) -> int:
         return len(self._nodes)
@@ -183,6 +213,12 @@ class StationDirectory:
     def _set(self, nodes: Dict[str, Entry], lower: Optional[Dict[str, str]] = None) -> None:
         self._nodes = nodes
         self._lower = lower if lower is not None else self._index(nodes)
+        by_tg: Dict[int, List[str]] = {}
+        for call in sorted(nodes):
+            tg = nodes[call].get("tg") or 0
+            if tg:
+                by_tg.setdefault(tg, []).append(call)
+        self._by_tg = by_tg
 
     # --- Laden ----------------------------------------------------------
     async def refresh(self) -> bool:
@@ -231,7 +267,11 @@ class StationDirectory:
             for call, e in nodes.items():
                 prev = merged.get(call)
                 if prev is None or _score(e) > _score(prev):
+                    if prev is not None and not e.get("tg") and prev.get("tg"):
+                        e = dict(e, tg=prev["tg"])
                     merged[call] = e
+                elif not prev.get("tg") and e.get("tg"):
+                    merged[call] = dict(prev, tg=e["tg"])
         if not ok:
             return None
         if ok < len(self.urls):
@@ -239,7 +279,9 @@ class StationDirectory:
             combined = dict(old)
             combined.update(merged)
             merged = combined
-        self._save_cache(merged, ts)
+        if self._cache_saved is None or ts - self._cache_saved >= CACHE_SAVE_S:
+            self._save_cache(merged, ts)
+            self._cache_saved = ts
         return merged, self._index(merged)
 
     def load_cache(self) -> None:
@@ -280,7 +322,8 @@ class StationDirectory:
         try:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.cache_path.with_name(self.cache_path.name + ".tmp")
-            tmp.write_text(json.dumps({"ts": ts, "nodes": nodes},
+            public = {c: _public(e) for c, e in nodes.items()}
+            tmp.write_text(json.dumps({"ts": ts, "nodes": public},
                                       ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.cache_path)
         except OSError as e:

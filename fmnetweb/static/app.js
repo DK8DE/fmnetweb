@@ -216,6 +216,9 @@
           render();
         }
         break;
+      case 'tg_stations':
+        renderTgStations(msg);
+        break;
       default:
         break;
     }
@@ -318,6 +321,8 @@
       $('d-op').textContent = '';
     }
     renderLine();
+    renderEye();
+    renderHistory();
 
     // Tasten
     const scanOn = !!(st && st.scan && st.scan.enabled);
@@ -334,6 +339,92 @@
       b.classList.toggle('own', Number(b.dataset.tg) === cur);
     }
     rcLeds();
+  }
+
+  // --- Auge: Stationen auf der eingestellten TG -----------------------------
+  let eyeCount = null;
+  function renderEye() {
+    const n = st && typeof st.tg_count === 'number' ? st.tg_count : null;
+    $('eye-n').textContent = n === null ? '–' : String(n);
+    const tg = st && st.tg ? st.tg : null;
+    $('eye').disabled = !tg;
+    // Fenster offen: bei geänderter Zahl oder TG neu anfordern
+    const dlg = $('st-dialog');
+    const key = tg + ':' + n;
+    if (dlg.open && eyeCount !== key) send({ cmd: 'tg_stations' });
+    eyeCount = key;
+  }
+  function openStations() {
+    const dlg = $('st-dialog');
+    $('st-title').textContent = 'Stationen auf TG ' + (st && st.tg ? st.tg : '–');
+    $('st-list').textContent = '';
+    $('st-empty').classList.add('hidden');
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    send({ cmd: 'tg_stations' });
+  }
+  function renderTgStations(msg) {
+    const items = Array.isArray(msg.items) ? msg.items : [];
+    const nm = tgName(msg.tg);
+    $('st-title').textContent = '👁 ' + items.length + ' Station' + (items.length === 1 ? '' : 'en') +
+      ' auf TG ' + msg.tg + (nm ? ' ' + nm : '');
+    const ul = $('st-list');
+    ul.textContent = '';
+    for (const it of items) {
+      const li = el('li', it.own ? 'own' : '');
+      const top = el('div', 'st-top');
+      top.appendChild(el('span', 'st-call', it.call || '?'));
+      if (it.name) top.appendChild(document.createTextNode(' ' + it.name));
+      if (it.own) top.appendChild(document.createTextNode(' (ich)'));
+      li.appendChild(top);
+      const dist = el('span', 'st-dist',
+        typeof it.distance_km === 'number' && isFinite(it.distance_km) ? fmtKm(it.distance_km) : '–');
+      li.appendChild(dist);
+      li.appendChild(el('div', 'st-sub', [it.location, it.locator].filter(Boolean).join(' · ')));
+      ul.appendChild(li);
+    }
+    $('st-empty').classList.toggle('hidden', items.length > 0);
+  }
+
+  // --- Historie: letzte 4 Durchgänge auf der eingestellten TG ---------------
+  const HIST_ROWS = 4;
+  let histKey = '';
+  function renderHistory() {
+    const items = st && Array.isArray(st.history) ? st.history.slice(0, HIST_ROWS) : [];
+    const tg = st && st.tg ? st.tg : null;
+    const key = tg + '|' + JSON.stringify(items);
+    if (key === histKey) return;
+    histKey = key;
+    $('hist-title').textContent = tg ? 'ZULETZT AUF TG ' + tg : 'ZULETZT GEHÖRT';
+    const ol = $('hist-list');
+    ol.textContent = '';
+    for (let i = 0; i < HIST_ROWS; i++) {
+      const it = items[i];
+      if (!it) {
+        const li = el('li', 'blank');
+        li.appendChild(el('span', 'h-time', ''));
+        li.appendChild(el('span', 'h-main', i === 0 && !items.length ? 'Noch nichts gehört.' : ''));
+        li.appendChild(el('span', 'h-dur', ''));
+        ol.appendChild(li);
+        continue;
+      }
+      const li = el('li', it.own ? 'own' : '');
+      li.appendChild(el('span', 'h-time', it.ts ? fmtClock(it.ts) : ''));
+      const main = el('div', 'h-main');
+      const top = el('div', 'h-top');
+      top.appendChild(el('b', '', it.call || '?'));
+      const who = (it.name ? ' ' + it.name : '') + (it.own ? ' (ich)' : '');
+      if (who) top.appendChild(document.createTextNode(who));
+      main.appendChild(top);
+      const sub = [];
+      if (it.location) sub.push(it.location);
+      if (typeof it.distance_km === 'number' && isFinite(it.distance_km)) sub.push(fmtKm(it.distance_km));
+      if (it.locator) sub.push(it.locator);
+      main.appendChild(el('div', 'h-sub', sub.join(' · ')));
+      li.appendChild(main);
+      li.appendChild(el('span', 'h-dur', fmtDur(it.duration || 0)));
+      ol.appendChild(li);
+    }
   }
 
   function renderLine() {
@@ -863,6 +954,11 @@
     $('k-scan').addEventListener('click', () =>
       send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) }));
     $('k-enter').addEventListener('click', openTgDialog);
+    $('eye').addEventListener('click', openStations);
+    $('st-close').addEventListener('click', () => $('st-dialog').close());
+    $('st-dialog').addEventListener('click', (e) => {
+      if (e.target === $('st-dialog')) $('st-dialog').close();  // Klick daneben schließt
+    });
     $('tg-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const err = selectTyped($('tg-input').value);

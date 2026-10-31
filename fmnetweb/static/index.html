@@ -19,6 +19,7 @@
 
   <div class="col col-radio">
     <section id="display" class="display" aria-live="polite">
+      <button id="eye" class="eye" type="button" title="Stationen auf dieser TG anzeigen" aria-label="Stationen auf dieser TG anzeigen"><span aria-hidden="true">👁</span> <span id="eye-n">–</span></button>
       <div class="d-label">SPRECHGRUPPE</div>
       <div id="d-tg" class="d-tg">TG –</div>
       <div id="d-name" class="d-name"></div>
@@ -26,6 +27,11 @@
       <div id="d-op" class="d-op"></div>
       <div class="d-meter"><div id="d-meter"></div></div>
       <div id="d-line" class="d-line"></div>
+    </section>
+
+    <section id="hist" class="hist" aria-label="Zuletzt auf dieser TG gehört">
+      <div id="hist-title" class="hist-title">ZULETZT AUF DIESER TG</div>
+      <ol id="hist-list" class="hist-list"></ol>
     </section>
 
     <div class="keys">
@@ -119,6 +125,15 @@
       <button class="btn primary" type="submit" value="ok">Wechseln</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="st-dialog" class="st-dialog">
+  <div class="st-head">
+    <h2 id="st-title">Stationen auf der TG</h2>
+    <button id="st-close" class="st-close" type="button" aria-label="Schließen">✕</button>
+  </div>
+  <ul id="st-list" class="st-list"></ul>
+  <div id="st-empty" class="empty hidden">Gerade keine Station auf dieser TG.</div>
 </dialog>
 
 <script src="/static/rc28.js"></script>

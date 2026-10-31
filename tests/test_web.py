@@ -176,6 +176,11 @@ class FakeStations:
     def lookup(self, call: str) -> Optional[Dict[str, Any]]:
         return self.entries.get(call)
 
+    tgs: Dict[str, int] = {}
+
+    def on_tg(self, tg: int) -> List[str]:
+        return sorted(c for c, t in self.tgs.items() if t == tg)
+
 
 def base_cfg(**over: Any) -> C.Config:
     cfg = C.Config(callsign="DL1ABC-APP", auth_key="geheim-key", default_tg=262,
@@ -1167,3 +1172,82 @@ async def test_ws_error_notices_bounded_when_client_not_reading(env):
         items.append(queues[0].get_nowait())
     assert items[-1]["type"] == "notice"
     await ws.close()
+
+
+# --- Auge-Knopf (Stationen auf der TG) und Historie ---------------------------
+
+def talk(env, tg: int, call: str, secs: float) -> None:
+    env.refl.emit("talker_start", {"tg": tg, "callsign": call})
+    env.clock.t += secs
+    env.refl.emit("talker_stop", {"tg": tg, "callsign": call})
+
+
+async def test_tg_count_in_state(env):
+    env.station.stations.tgs = {"DL3AAA": 262, "DL7QQ": 262, "DF6AX-iOS": 91}
+    assert env.station.snapshot()["tg_count"] == 2
+    env.station.command("c", {"cmd": "select_tg", "tg": 91})
+    assert env.station.snapshot()["tg_count"] == 1
+    env.station.command("c", {"cmd": "select_tg", "tg": 5})
+    assert env.station.snapshot()["tg_count"] == 0
+
+
+async def test_tg_stations_sorted_by_distance(env):
+    # eigener Standort Lamspringe (JO51ax): DL3AAA 0 km, DF6AX-iOS Berlin, DL7QQ ohne Position
+    env.station.cfg.locator = "JO51ax"
+    env.station.stations.tgs = {"DL3AAA": 262, "DL7QQ": 262, "DF6AX-iOS": 262,
+                                "DL1ABC-APP": 262, "DX0X": 91}
+    items = env.station.tg_stations(262)
+    assert [i["call"] for i in items] == ["DL3AAA", "DF6AX-iOS", "DL1ABC-APP", "DL7QQ"]
+    assert items[0]["name"] == "Anna" and items[0]["locator"] == "JO51ax"
+    assert items[0]["distance_km"] == 0
+    assert [i["own"] for i in items] == [False, False, True, False]
+
+
+async def test_tg_stations_command_answers_only_asker(env):
+    env.station.stations.tgs = {"DL3AAA": 262}
+    ws = await env.ws()
+    await ws.send_json({"cmd": "tg_stations"})
+    msg = await recv_json(ws, lambda d: d.get("type") == "tg_stations")
+    assert msg["tg"] == 262 and [i["call"] for i in msg["items"]] == ["DL3AAA"]
+    await ws.close()
+
+
+async def test_history_last_four_on_current_tg(env):
+    st = env.station
+    for i, call in enumerate(["DL1", "DL2", "DL3AAA", "DL4", "DL1ABC-APP"]):
+        talk(env, 262, call, 10 + i)
+    h = st.snapshot()["history"]
+    assert [x["call"] for x in h] == ["DL1ABC-APP", "DL4", "DL3AAA", "DL2"]  # neueste zuerst
+    assert h[0]["duration"] == 14 and h[0]["own"] is True
+    assert h[2]["name"] == "Anna" and h[2]["location"] == "Lamspringe"
+    assert h[2]["locator"] == "JO51ax" and isinstance(h[2]["ts"], float)
+
+
+async def test_history_ignores_other_tgs_and_scan(env):
+    st = env.station
+    talk(env, 9990, "DL5ECHO", 3)            # Monitor-TG, nicht eingestellt
+    st.command("c", {"cmd": "scan", "enabled": True})
+    talk(env, 262, "DL7QQ", 3)               # im Suchlauf gehört
+    st.command("c", {"cmd": "scan", "enabled": False})
+    assert st.snapshot()["history"] == []
+    talk(env, 262, "DL3AAA", 3)
+    assert [x["call"] for x in st.snapshot()["history"]] == ["DL3AAA"]
+
+
+async def test_history_is_per_tg(env):
+    st = env.station
+    talk(env, 262, "DL3AAA", 3)
+    st.command("c", {"cmd": "select_tg", "tg": 91})
+    assert st.snapshot()["history"] == []
+    talk(env, 91, "DL7QQ", 2)
+    st.command("c", {"cmd": "select_tg", "tg": 262})
+    assert [x["call"] for x in st.snapshot()["history"]] == ["DL3AAA"]
+
+
+async def test_history_drops_unfinished_on_switch(env):
+    st = env.station
+    env.refl.emit("talker_start", {"tg": 262, "callsign": "DL3AAA"})
+    st.command("c", {"cmd": "select_tg", "tg": 91})
+    env.refl.on_event("talker_stop", {"tg": 262, "callsign": "DL3AAA"})
+    st.command("c", {"cmd": "select_tg", "tg": 262})
+    assert st.snapshot()["history"] == []

@@ -340,3 +340,64 @@ async def test_http_fetch_size_limit(monkeypatch):
             await S._http_fetch(str(server.make_url("/chunked_big")))
     finally:
         await server.close()
+
+
+# --- Stationen je TG (Auge-Knopf) -------------------------------------------
+
+def _status(**nodes: Any) -> Dict[str, Any]:
+    return {"nodes": nodes}
+
+
+async def test_on_tg_lists_only_stations_on_that_tg(tmp_path):
+    f = FakeFetch({"u1": _status(
+        DL1A={"tg": 262, "monitoredTGs": [91]},
+        DL2B={"tg": 262},
+        DL3C={"tg": 91, "monitoredTGs": [262]},   # hört 262 nur mit – zählt nicht
+        DL4D={"tg": 0},
+        DL5E={"tg": "262"},
+        DL6F={"tg": True})})
+    d = StationDirectory(["u1"], cache_path=tmp_path / "s.json", fetch=f)
+    await d.refresh()
+    assert d.on_tg(262) == ["DL1A", "DL2B", "DL5E"]
+    assert d.on_tg(91) == ["DL3C"]
+    assert d.on_tg(0) == [] and d.on_tg(None) == [] and d.on_tg(True) == []
+
+
+async def test_on_tg_merges_both_pages(tmp_path):
+    f = FakeFetch({"u1": _status(DL1A={"tg": 0, "SysOp": "Anna", "Locator": "JO51ax"}),
+                   "u2": _status(DL1A={"tg": 262})})
+    d = StationDirectory(["u1", "u2"], cache_path=tmp_path / "s.json", fetch=f)
+    await d.refresh()
+    assert d.on_tg(262) == ["DL1A"]
+    assert d.lookup("DL1A")["name"] == "Anna"
+
+
+async def test_tg_not_in_lookup_or_cache(tmp_path):
+    cache = tmp_path / "s.json"
+    f = FakeFetch({"u1": _status(DL1A={"tg": 262, "SysOp": "Anna"})})
+    d = StationDirectory(["u1"], cache_path=cache, fetch=f)
+    await d.refresh()
+    assert "tg" not in d.lookup("DL1A")
+    assert "tg" not in json.loads(cache.read_text(encoding="utf-8"))["nodes"]["DL1A"]
+    # nach Neustart aus dem Cache: keine veraltete TG-Zuordnung
+    d2 = StationDirectory(["u1"], cache_path=cache, fetch=f)
+    d2.load_cache()
+    assert d2.lookup("DL1A")["name"] == "Anna" and d2.on_tg(262) == []
+
+
+async def test_refresh_every_minute_cache_every_five(tmp_path):
+    cache = tmp_path / "s.json"
+    now = [1000.0]
+    f = FakeFetch({"u1": _status(DL1A={"tg": 262})})
+    d = StationDirectory(["u1"], cache_path=cache, fetch=f, clock=lambda: now[0])
+    assert d.interval_s == 60.0
+    await d.refresh()
+    assert json.loads(cache.read_text(encoding="utf-8"))["ts"] == 1000.0
+    f.results["u1"] = _status(DL1A={"tg": 91})
+    now[0] = 1060.0
+    await d.refresh()
+    assert d.on_tg(91) == ["DL1A"]  # Zuordnung frisch …
+    assert json.loads(cache.read_text(encoding="utf-8"))["ts"] == 1000.0  # … Cache nicht
+    now[0] = 1300.0
+    await d.refresh()
+    assert json.loads(cache.read_text(encoding="utf-8"))["ts"] == 1300.0

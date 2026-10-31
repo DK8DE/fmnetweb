@@ -533,3 +533,64 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 @media (prefers-reduced-motion: reduce) {
   .display.preview .d-tg { animation: none; text-decoration: underline dotted; }
 }
+
+/* --- Auge: Stationen auf der TG ------------------------------------------ */
+.display { position: relative; }
+.eye {
+  position: absolute; top: 8px; right: 8px;
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 9px;
+  border: 1px solid var(--rx-dim); border-radius: 13px;
+  background: var(--rx-dim); color: inherit;
+  font: inherit; font-size: 14px; cursor: pointer;
+  z-index: 2;
+}
+.display.tx .eye { border-color: var(--tx-dim); background: var(--tx-dim); }
+#eye-n { min-width: 1.2em; text-align: left; }
+.st-dialog { width: min(94vw, 420px); padding: 0; }
+.st-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; background: var(--head);
+}
+.st-head h2 { margin: 0; font-size: 16px; }
+.st-close { border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; padding: 2px 6px; }
+.st-list { list-style: none; margin: 0; padding: 0; max-height: min(70vh, 520px); overflow-y: auto; }
+.st-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px;
+  padding: 6px 12px; border-top: 1px solid var(--line);
+}
+.st-list li.own { background: var(--row-own); }
+.st-top { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-call { font-family: var(--mono); font-weight: bold; }
+.st-sub { grid-column: 1; font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-dist { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--mono); font-size: 13px; }
+.st-dialog .empty { padding: 12px; }
+
+/* --- Historie: letzte 4 Durchgänge, feste Höhe, nicht scrollbar ---------- */
+.hist {
+  margin: 0 0 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); overflow: hidden;
+}
+.hist-title {
+  height: 22px; line-height: 22px; padding: 0 8px;
+  font-size: 11px; letter-spacing: .06em; color: var(--muted);
+  background: var(--head);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hist-list { list-style: none; margin: 0; padding: 0; }
+.hist-list li {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; column-gap: 8px;
+  align-items: center;
+  height: 40px; padding: 0 8px; border-top: 1px solid var(--line);
+  font-size: 12px; overflow: hidden;
+}
+.hist-list li.own { background: var(--row-own); }
+.hist-list li.blank { color: var(--muted); }
+.h-time, .h-dur { font-family: var(--mono); }
+.h-dur { text-align: right; }
+.h-main { min-width: 0; }
+.h-top, .h-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 17px; }
+.h-top b { font-family: var(--mono); font-size: 13px; }
+.h-sub { color: var(--muted); font-size: 11px; }
+.app #hist { order: 1; }

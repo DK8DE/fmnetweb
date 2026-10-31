@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -26,6 +27,7 @@ QUEUE_MAX = 25
 FRAME_BYTES = 640
 NAMES_REFRESH_S = 24 * 3600
 TG_MAX = 99_999_999
+HISTORY_LEN = 4  # Durchgänge je TG unter dem Display
 CONNECTED = "verbunden"
 RELEASED = "losgelassen"
 
@@ -52,12 +54,17 @@ class Station:
                  tgnames_factory: Callable[[Path], Any] = TgNames,
                  aprs_factory: Callable[..., Any] = AprsBeacon,
                  stations_factory: Callable[..., Any] = StationDirectory,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], float] = time.time) -> None:
         self.cfg_path = Path(cfg_path)
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.cfg: C.Config = C.load(self.cfg_path)
         self._clock = clock
+        self._wall = wall
+        # Gehörte Durchgänge je TG (nur fest eingestellte TG, nicht im Suchlauf)
+        self._history: Dict[int, deque] = {}
+        self._rx_open: Dict[int, Dict[str, Any]] = {}
         self.tgnames = tgnames_factory(self.data_dir / "tgdb.json")
         self.reflector = reflector_factory(self.cfg, self._on_reflector_event)
         self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
@@ -156,6 +163,55 @@ class Station:
         return {"name": e.get("name") or "", "location": e.get("location") or "",
                 "distance_km": dist}
 
+    def _station_full(self, call: Any) -> Dict[str, Any]:
+        """Wie _station_info, zusätzlich Locator."""
+        d = self._station_info(call)
+        e = self.stations.lookup(call) if isinstance(call, str) else None
+        d["locator"] = (e.get("locator") or "") if e else ""
+        return d
+
+    def _is_own(self, call: Any) -> bool:
+        return isinstance(call, str) and bool(call) and call == self.cfg.callsign
+
+    def _history_items(self, tg: Any) -> List[Dict[str, Any]]:
+        out = []
+        for h in reversed(self._history.get(tg, ())):
+            d = dict(h, own=self._is_own(h["call"]))
+            d.update(self._station_full(h["call"]))
+            out.append(d)
+        return out
+
+    def _tg_calls(self, tg: Any) -> List[str]:
+        return list(self.stations.on_tg(tg)) if tg else []
+
+    def tg_stations(self, tg: Any) -> List[Dict[str, Any]]:
+        """Alle Stationen auf ``tg``, nach Entfernung sortiert (ohne Angabe zuletzt)."""
+        items = []
+        for call in self._tg_calls(tg):
+            d = {"call": call, "own": self._is_own(call)}
+            d.update(self._station_full(call))
+            items.append(d)
+        items.sort(key=lambda d: (d["distance_km"] is None,
+                                  d["distance_km"] or 0, d["call"].lower()))
+        return items
+
+    def _scanning(self) -> bool:
+        return self.scanner.enabled or self.scanner.holding_tg is not None
+
+    def _history_start(self, tg: Any, call: Any) -> None:
+        if (not _is_int(tg) or not tg or tg != self.reflector.current_tg
+                or self._scanning() or not isinstance(call, str) or not call):
+            return
+        self._rx_open[tg] = {"call": call, "ts": self._wall(), "start": self._clock()}
+
+    def _history_stop(self, tg: Any) -> None:
+        o = self._rx_open.pop(tg, None)
+        if o is None:
+            return
+        dur = max(0.0, self._clock() - o["start"])
+        self._history.setdefault(tg, deque(maxlen=HISTORY_LEN)).append(
+            {"call": o["call"], "ts": o["ts"], "duration": round(dur, 1)})
+
     def snapshot(self, client_id: Optional[str] = None) -> Dict[str, Any]:
         r = self.reflector
         tg = r.current_tg
@@ -178,6 +234,8 @@ class Station:
             "favorites": list(self.cfg.favorite_tgs),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
             "aprs": self.aprs.status(),
+            "tg_count": len(self._tg_calls(tg)),
+            "history": self._history_items(tg),
         }
 
     def _aprs_info(self) -> Dict[str, Any]:
@@ -216,6 +274,11 @@ class Station:
         self._last_periodic = self._clock()
         for q, cid in list(self._subs.items()):
             put_bounded(q, dict(self.snapshot(cid), type="state"))
+
+    def _send_to(self, client_id: str, msg: Any) -> None:
+        for q, cid in list(self._subs.items()):
+            if cid == client_id:
+                put_bounded(q, msg)
 
     def notice(self, text: str, client_id: Optional[str] = None) -> None:
         msg = {"type": "notice", "text": text}
@@ -258,12 +321,16 @@ class Station:
         if name == "talker_start":
             tg = data.get("tg")
             self._talkers[tg] = data.get("callsign", "")
+            self._history_start(tg, data.get("callsign"))
             self.scanner.on_talker_start(tg, self.reflector.current_tg)
         elif name == "talker_stop":
             tg = data.get("tg")
             self._talkers.pop(tg, None)
+            self._history_stop(tg)
             self.scanner.on_talker_stop(tg)
         elif name == "state":
+            if data.get("state") != CONNECTED:
+                self._rx_open.clear()  # Abbruch: kein talker_stop mehr zu erwarten
             if data.get("state") in (CONNECTED, "fehler"):
                 waiters, self._state_waiters = self._state_waiters, []
                 for f in waiters:
@@ -287,8 +354,10 @@ class Station:
         old = self.reflector.current_tg
         self.scanner.on_manual_select()
         self.reflector.select_tg(tg)
-        if old != tg and old not in self.cfg.monitor_tgs:
-            self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
+        if old != tg:
+            self._rx_open.pop(old, None)  # nicht mehr fest eingestellt
+            if old not in self.cfg.monitor_tgs:
+                self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
         self._broadcast_state()
 
     def command(self, client_id: str, msg: Dict[str, Any]) -> Optional[str]:
@@ -312,6 +381,11 @@ class Station:
             else:
                 tg = favs[0] if d == 1 else favs[-1]
             self._select(tg)
+            return None
+        if cmd == "tg_stations":
+            tg = self.reflector.current_tg
+            self._send_to(client_id, {"type": "tg_stations", "tg": tg,
+                                      "items": self.tg_stations(tg)})
             return None
         if cmd == "scan":
             self.scanner.set_enabled(bool(msg.get("enabled")))
