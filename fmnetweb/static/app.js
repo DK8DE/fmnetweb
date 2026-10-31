@@ -790,8 +790,26 @@
     start.focus();
   }
 
+  // --- Layout --------------------------------------------------------------
+  function setupLayout() {
+    // Am PC (zwei Spalten) ist „Zuletzt gehört“ immer aufgeklappt.
+    const mq = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
+    const lh = $('lh');
+    const apply = () => { if (mq && mq.matches) lh.open = true; };
+    if (mq) {
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', apply);
+      else if (typeof mq.addListener === 'function') mq.addListener(apply);
+    }
+    lh.addEventListener('toggle', apply);
+    apply();
+    // Hinweise per Tippen schließen
+    $('notice').addEventListener('click', () => $('notice').classList.add('hidden'));
+    $('mic-error').addEventListener('click', () => showMicError(false));
+  }
+
   // --- Start -------------------------------------------------------------
   if (!micAvailable()) showMicError(true);
+  setupLayout();
   setupKeys();
   setupDevices();
   setupPtt();

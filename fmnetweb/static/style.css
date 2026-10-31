@@ -366,3 +366,81 @@ h2.section { font-size: 15px; margin: 18px 0 6px; color: var(--muted); text-tran
 details.expert { margin: 14px 0; }
 details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .login { max-width: 360px; }
+
+/* --- Stabiles Layout (F2) ---------------------------------------------- */
+:root {
+  --row-h: 40px;
+  --row-gap: 3px;
+}
+/* Display: jede Zeile mit fester Höhe, auch wenn leer */
+.d-label, .d-tg, .d-name, .d-call, .d-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.d-label { height: 15px; line-height: 15px; }
+.d-tg { height: 38px; line-height: 38px; }
+.d-name { height: 18px; line-height: 18px; min-height: 0; }
+.d-call { height: 24px; line-height: 24px; min-height: 0; }
+.d-line { height: 15px; line-height: 15px; min-height: 0; }
+.keys { height: 48px; }
+.key { height: 48px; min-height: 0; overflow: hidden; }
+.ptt-count { height: 19px; min-height: 0; }
+
+/* Jetzt aktiv: feste Höhe (4 Zeilen mobil), innen scrollbar */
+.active-card { margin-bottom: 10px; }
+.active-box {
+  height: calc(4 * var(--row-h) + 3 * var(--row-gap));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.row { height: var(--row-h); min-height: 0; }
+.active-list li + li { margin-top: var(--row-gap); }
+.active-box .empty { height: 100%; display: flex; align-items: center; justify-content: center; }
+.lh-box { max-height: 300px; overflow-y: auto; overscroll-behavior: contain; }
+
+/* Meldungen als schwebende Hinweise */
+.toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(456px, calc(100% - 24px));
+  z-index: 40;
+  pointer-events: none;
+}
+.toasts > div { pointer-events: auto; box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: pointer; }
+
+/* Mobil: eine Spalte, feste Reihenfolge */
+.app { display: flex; flex-direction: column; }
+.app > .col { display: contents; }
+.app .head { order: 0; }
+.app .display { order: 1; }
+.app .keys { order: 2; }
+.app .ptt-area { order: 3; }
+.app .active-card { order: 4; }
+.app #ton { order: 5; }
+.app #mon { order: 6; }
+.app #lh { order: 7; }
+.app details.more { border-bottom: 0; }
+.app #lh { border-bottom: 1px solid var(--line); }
+
+/* PC: zwei Spalten */
+@media (min-width: 760px) {
+  .wrap.app {
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: 420px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 24px;
+    align-items: start;
+  }
+  .app .head { grid-column: 1 / -1; margin-bottom: 8px; }
+  .app > .col { display: block; min-width: 0; }
+  .app .col-side { padding-top: 8px; }
+  .active-box { height: calc(8 * var(--row-h) + 7 * var(--row-gap)); }
+  .app #lh { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px 8px; }
+  .app #lh summary { pointer-events: none; list-style: none; color: var(--text); font-weight: bold; }
+  .app #lh summary::-webkit-details-marker { display: none; }
+  .lh-box { height: 320px; max-height: none; }
+}

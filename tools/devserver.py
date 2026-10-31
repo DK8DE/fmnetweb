@@ -99,10 +99,39 @@ class DevReflector:
     # Schnittstelle wie ReflectorClient
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
-        self._tasks = [loop.create_task(self._login()),
-                       loop.create_task(self._simulate(0, 5.0)),
-                       loop.create_task(self._simulate(1, 2.0)),
-                       loop.create_task(self._simulate(1, 4.0))]
+        self._tasks = [loop.create_task(self._login())]
+        if self.cycle:
+            self._tasks.append(loop.create_task(self._cycle()))
+        else:
+            self._tasks += [loop.create_task(self._simulate(0, 5.0)),
+                            loop.create_task(self._simulate(1, 2.0)),
+                            loop.create_task(self._simulate(1, 4.0))]
+
+    cycle = False
+
+    async def _cycle(self) -> None:
+        """Layout-Test: „Jetzt aktiv“ wächst von 0 auf 6 Einträge und leert sich wieder."""
+        tgs = [2622, 91, 9, 8, 20, 262]
+        while True:
+            await asyncio.sleep(2.0)
+            for tg, call in zip(tgs, CALLS):
+                if self.activity is not None:
+                    self.activity.talk(tg, call, True)
+                log.info("FAKE Zyklus: %s auf TG %s aktiv", call, tg)
+                await asyncio.sleep(1.0)
+            # Sprecher auch auf der gewählten TG (Display-Zeile erscheint)
+            cur = self.current_tg
+            self._talkers[cur] = "DL9QRP-LANGESRUFZEICHEN"
+            self.talker = {"tg": cur, "callsign": self._talkers[cur]}
+            self._emit("talker_start", {"tg": cur, "callsign": self._talkers[cur]})
+            await asyncio.sleep(2.0)
+            self._talkers.pop(cur, None)
+            self.talker = None
+            self._emit("talker_stop", {"tg": cur, "callsign": "DL9QRP-LANGESRUFZEICHEN"})
+            for tg, call in zip(tgs, CALLS):
+                if self.activity is not None:
+                    self.activity.talk(tg, call, False)
+            log.info("FAKE Zyklus: alle beendet")
 
     async def stop(self) -> None:
         for t in self._tasks:
@@ -292,7 +321,10 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8443)
     p.add_argument("--dir", default=str(DEV_DIR),
                    help="Verzeichnis für Zertifikat, dev.json und Daten")
+    p.add_argument("--cycle", action="store_true",
+                   help="statt Zufalls-Sprechern: „Jetzt aktiv“ zyklisch 0 → 6 → 0 (Layout-Test)")
     args = p.parse_args()
+    DevReflector.cycle = args.cycle
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
