@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FMNetWeb – Anmeldung</title>
+<style>
+body { font-family: sans-serif; max-width: 22em; margin: 3em auto; padding: 0 1em; }
+.error { color: #b00020; font-weight: bold; }
+input, button { font-size: 1.1em; width: 100%; box-sizing: border-box; margin: .4em 0; padding: .4em; }
+</style>
+</head>
+<body>
+<h1>FMNetWeb</h1>
+{{error}}
+<form method="post" action="/login">
+<label for="password">Passwort</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+<button type="submit">Anmelden</button>
+</form>
+</body>
+</html>

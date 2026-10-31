@@ -1,0 +1,346 @@
+"""HTTP-/WebSocket-Schicht: Login, Einstellungs-API, WebSocket, CA-Download."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import html
+import json
+import logging
+import os
+import plistlib
+import re
+import secrets
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from aiohttp import WSMsgType, web
+
+from . import config as C
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).parent / "static"
+COOKIE = "fmnw"
+COOKIE_MAX_AGE = 30 * 24 * 3600
+LOGIN_FREE_FAILS = 5
+TEST_TIMEOUT_S = 10.0
+
+TXT_NO_PASSWORD = "Kein Web-Passwort gesetzt – bitte install.sh erneut ausführen"
+TXT_WRONG_PASSWORD = "Falsches Passwort"
+
+_UUID_NS = uuid.uuid5(uuid.NAMESPACE_DNS, "fmnetweb.df6ax.de")
+
+
+# --- Sitzungs-Cookie ---------------------------------------------------------
+
+def load_secret(data_dir: Path) -> bytes:
+    """Liest den Cookie-Schlüssel aus data_dir/secret oder legt ihn neu an."""
+    path = Path(data_dir) / "secret"
+    try:
+        data = path.read_bytes()
+        if len(data) >= 32:
+            return data
+    except FileNotFoundError:
+        pass
+    data = secrets.token_bytes(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name("secret.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    os.replace(str(tmp), str(path))
+    return data
+
+
+def _sig(secret: bytes, expiry: int, pw_hash: str) -> str:
+    # Der Passwort-Hash fließt ein: neues Web-Passwort macht alte Cookies ungültig.
+    msg = ("%d|%s" % (expiry, pw_hash)).encode("utf-8")
+    return hmac.new(secret, msg, hashlib.sha256).hexdigest()
+
+
+def make_token(secret: bytes, pw_hash: str, now: float) -> str:
+    expiry = int(now) + COOKIE_MAX_AGE
+    return "%d.%s" % (expiry, _sig(secret, expiry, pw_hash))
+
+
+def check_token(secret: bytes, pw_hash: str, token: Optional[str], now: float) -> bool:
+    if not token or not pw_hash:
+        return False
+    try:
+        exp_s, sig = token.split(".", 1)
+        expiry = int(exp_s)
+    except ValueError:
+        return False
+    if expiry < now:
+        return False
+    return hmac.compare_digest(sig.encode("utf-8", "surrogateescape"),
+                               _sig(secret, expiry, pw_hash).encode("ascii"))
+
+
+def _default_restart() -> None:
+    log.info("Neustart des Dienstes wegen Port-Wechsel")
+    logging.shutdown()
+    os.execv(sys.executable, [sys.executable, "-m", "fmnetweb"] + sys.argv[1:])
+
+
+def _render_login(error: str, status: int = 200) -> web.Response:
+    page = (STATIC_DIR / "login.html").read_text(encoding="utf-8")
+    err = '<p class="error">%s</p>' % html.escape(error) if error else ""
+    return web.Response(text=page.replace("{{error}}", err),
+                        content_type="text/html", status=status)
+
+
+# --- Haupt-App ---------------------------------------------------------------
+
+def make_app(station: Any, cfg: C.Config, *,
+             restart: Callable[[], None] = _default_restart,
+             restart_delay: float = 1.0,
+             login_delay: float = 1.0,
+             clock: Callable[[], float] = time.time) -> web.Application:
+    secret = load_secret(station.data_dir)
+    running_ports = (cfg.web_port, cfg.ca_port)
+    fails = [0]
+    sockets: "set[web.WebSocketResponse]" = set()
+
+    def authed(request: web.Request) -> bool:
+        return check_token(secret, station.cfg.web_password_hash,
+                           request.cookies.get(COOKIE), clock())
+
+    @web.middleware
+    async def auth_mw(request: web.Request, handler: Any) -> web.StreamResponse:
+        path = request.path
+        if path == "/login" or path.startswith("/static/") or authed(request):
+            return await handler(request)
+        if path.startswith("/api/") or path == "/ws":
+            return web.json_response({"error": "Nicht angemeldet"}, status=401)
+        raise web.HTTPFound("/login")
+
+    async def login_get(request: web.Request) -> web.Response:
+        if not station.cfg.web_password_hash:
+            return _render_login(TXT_NO_PASSWORD)
+        return _render_login("")
+
+    async def login_post(request: web.Request) -> web.StreamResponse:
+        form = await request.post()
+        pw = str(form.get("password", ""))
+        pw_hash = station.cfg.web_password_hash
+        if not pw_hash:
+            return _render_login(TXT_NO_PASSWORD, status=403)
+        if fails[0] >= LOGIN_FREE_FAILS:
+            await asyncio.sleep(login_delay)
+        loop = asyncio.get_running_loop()
+        ok = await loop.run_in_executor(None, C.check_password, pw, pw_hash)
+        if not ok:
+            fails[0] += 1
+            log.warning("Fehlgeschlagene Anmeldung von %s", request.remote)
+            return _render_login(TXT_WRONG_PASSWORD, status=401)
+        fails[0] = 0
+        resp = web.HTTPFound("/")
+        resp.set_cookie(COOKIE, make_token(secret, pw_hash, clock()),
+                        max_age=COOKIE_MAX_AGE, path="/", httponly=True,
+                        secure=True, samesite="Strict")
+        raise resp
+
+    def page(name: str) -> Callable[[web.Request], Any]:
+        async def handler(request: web.Request) -> web.FileResponse:
+            return web.FileResponse(STATIC_DIR / name,
+                                    headers={"Cache-Control": "no-cache"})
+        return handler
+
+    async def settings_get(request: web.Request) -> web.Response:
+        return web.json_response(C.public_dict(station.cfg))
+
+    async def settings_post(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return web.json_response(
+                {"ok": False, "errors": {"_": "Ungültige Anfrage"}}, status=400)
+        new, errors = C.merge_form(station.cfg, data)
+        if errors or new is None:
+            return web.json_response({"ok": False, "errors": errors}, status=400)
+        try:
+            await station.apply_config(new)
+        except OSError as exc:
+            log.error("Konfiguration nicht speicherbar: %s", exc)
+            return web.json_response(
+                {"ok": False, "errors": {"_": "Speichern fehlgeschlagen: %s" % exc}},
+                status=500)
+        body: dict = {"ok": True}
+        if new.web_port != running_ports[0]:
+            host = request.url.host or "localhost"
+            if ":" in host:
+                host = "[%s]" % host
+            body["redirect"] = "https://%s:%d/settings" % (host, new.web_port)
+        if (new.web_port, new.ca_port) != running_ports:
+            asyncio.get_running_loop().call_later(restart_delay, restart)
+        return web.json_response(body)
+
+    async def api_test(request: web.Request) -> web.Response:
+        return web.json_response(await station.test_connection(TEST_TIMEOUT_S))
+
+    async def ws_handler(request: web.Request) -> web.WebSocketResponse:
+        origin = request.headers.get("Origin")
+        if origin:
+            o_host = origin.split("://", 1)[-1].rstrip("/")
+            if o_host.lower() != request.host.lower():
+                raise web.HTTPForbidden(text="Fremder Ursprung")
+        ws = web.WebSocketResponse(heartbeat=15.0, max_msg_size=64 * 1024)
+        await ws.prepare(request)
+        sockets.add(ws)
+        client_id = uuid.uuid4().hex
+        q: asyncio.Queue = asyncio.Queue()
+        station.subscribe(q, client_id)
+
+        async def writer() -> None:
+            while True:
+                item = await q.get()
+                if isinstance(item, (bytes, bytearray)):
+                    await ws.send_bytes(bytes(item))
+                else:
+                    await ws.send_str(json.dumps(item, ensure_ascii=False))
+
+        wtask = asyncio.get_running_loop().create_task(writer())
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.BINARY:
+                    station.mic_audio(client_id, msg.data)
+                elif msg.type == WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                    except ValueError:
+                        data = None
+                    if not isinstance(data, dict):
+                        err: Optional[str] = "Ungültige Nachricht"
+                    else:
+                        err = station.command(client_id, data)
+                    if err:
+                        q.put_nowait({"type": "notice", "text": err})
+        finally:
+            station.unsubscribe(q)
+            station.client_gone(client_id)
+            sockets.discard(ws)
+            wtask.cancel()
+            try:
+                await wtask
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:  # Verbindung bereits weg
+                log.debug("WebSocket-Sender beendet: %s", exc)
+        return ws
+
+    async def on_shutdown(app: web.Application) -> None:
+        for ws in list(sockets):
+            await ws.close(message=b"Dienst wird beendet")
+
+    app = web.Application(middlewares=[auth_mw])
+    app.router.add_get("/login", login_get)
+    app.router.add_post("/login", login_post)
+    app.router.add_get("/", page("index.html"))
+    app.router.add_get("/settings", page("settings.html"))
+    app.router.add_get("/api/settings", settings_get)
+    app.router.add_post("/api/settings", settings_post)
+    app.router.add_post("/api/test", api_test)
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_static("/static/", STATIC_DIR)
+    app.on_shutdown.append(on_shutdown)
+    return app
+
+
+# --- CA-Download (HTTP) ------------------------------------------------------
+
+_PEM_RE = re.compile(rb"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----",
+                     re.S)
+
+_CA_PAGE = """<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FMNetWeb – Zertifikat</title></head>
+<body style="font-family:sans-serif;max-width:40em;margin:2em auto;padding:0 1em">
+<h1>FMNetWeb – Zertifikat</h1>
+<p>Damit der Browser die Weboberfläche ohne Warnung öffnet, das Zertifikat der
+lokalen Zertifizierungsstelle installieren:</p>
+<ul>
+<li><a href="/ca">Zertifikat herunterladen (Android, Windows, Linux, macOS)</a></li>
+<li><a href="/ca.mobileconfig">Profil für iPhone/iPad installieren</a></li>
+</ul>
+</body>
+</html>
+"""
+
+
+def pem_to_der(data: bytes) -> bytes:
+    m = _PEM_RE.search(data)
+    if m is None:
+        return data  # bereits DER
+    return base64.b64decode(b"".join(m.group(1).split()))
+
+
+def mobileconfig(der: bytes) -> bytes:
+    fp = hashlib.sha256(der).hexdigest()
+
+    def uid(kind: str) -> str:
+        return str(uuid.uuid5(_UUID_NS, fp + ":" + kind)).upper()
+
+    profile = {
+        "PayloadContent": [{
+            "PayloadCertificateFileName": "fmnetweb-ca.crt",
+            "PayloadContent": der,
+            "PayloadDescription": "Zertifizierungsstelle der FMNetWeb-Weboberfläche",
+            "PayloadDisplayName": "FMNetWeb CA",
+            "PayloadIdentifier": "de.df6ax.fmnetweb.ca.root",
+            "PayloadType": "com.apple.security.root",
+            "PayloadUUID": uid("root"),
+            "PayloadVersion": 1,
+        }],
+        "PayloadDescription": "Installiert das Zertifikat für die FMNetWeb-Weboberfläche.",
+        "PayloadDisplayName": "FMNetWeb Zertifikat",
+        "PayloadIdentifier": "de.df6ax.fmnetweb.ca",
+        "PayloadOrganization": "FMNetWeb",
+        "PayloadRemovalDisallowed": False,
+        "PayloadType": "Configuration",
+        "PayloadUUID": uid("profile"),
+        "PayloadVersion": 1,
+    }
+    return plistlib.dumps(profile, fmt=plistlib.FMT_XML)
+
+
+def make_ca_app(ca_path: Path) -> web.Application:
+    ca_path = Path(ca_path)
+
+    def read_ca() -> bytes:
+        try:
+            return ca_path.read_bytes()
+        except OSError:
+            raise web.HTTPNotFound(text="Zertifikat nicht gefunden")
+
+    async def index(request: web.Request) -> web.Response:
+        return web.Response(text=_CA_PAGE, content_type="text/html")
+
+    async def ca(request: web.Request) -> web.Response:
+        return web.Response(
+            body=read_ca(), content_type="application/x-x509-ca-cert",
+            headers={"Content-Disposition": 'attachment; filename="fmnetweb-ca.crt"'})
+
+    async def ca_mobileconfig(request: web.Request) -> web.Response:
+        try:
+            der = pem_to_der(read_ca())
+        except ValueError:
+            raise web.HTTPInternalServerError(text="Zertifikat beschädigt")
+        return web.Response(
+            body=mobileconfig(der), content_type="application/x-apple-aspen-config",
+            headers={"Content-Disposition":
+                     'attachment; filename="fmnetweb-ca.mobileconfig"'})
+
+    app = web.Application()
+    app.router.add_get("/", index)
+    app.router.add_get("/ca", ca)
+    app.router.add_get("/ca.mobileconfig", ca_mobileconfig)
+    return app

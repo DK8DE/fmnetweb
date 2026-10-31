@@ -1,0 +1,706 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import plistlib
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+import aiohttp
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from fmnetweb import config as C
+from fmnetweb.app import Station
+from fmnetweb.web import make_app, make_ca_app
+
+PASSWORD = "funk123"
+PW_HASH = C.hash_password(PASSWORD)
+FRAME = b"\x01\x02" * 320  # 640 Bytes
+
+
+class Clock:
+    def __init__(self, t: float = 1000.0):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class FakeReflector:
+    def __init__(self, cfg: C.Config, on_event: Callable[[str, Dict[str, Any]], None],
+                 **_kw: Any) -> None:
+        self.cfg = cfg
+        self.on_event = on_event
+        self.state = "verbunden"
+        self.status_text = "Verbunden mit test"
+        self.server = cfg.servers[0]
+        self.current_tg = cfg.default_tg
+        self.talker: Optional[Dict[str, Any]] = None
+        self.opus_available = True
+        self.selected: List[int] = []
+        self.sent: List[bytes] = []
+        self.end_tx_calls = 0
+        self.reconfigured: List[C.Config] = []
+        self.monitor = list(cfg.monitor_tgs)
+        self.started = False
+
+    async def start(self) -> None:
+        self.started = True
+
+    async def stop(self) -> None:
+        self.started = False
+
+    def reconfigure(self, cfg: C.Config) -> None:
+        self.reconfigured.append(cfg)
+        self.cfg = cfg
+
+    def select_tg(self, tg: int) -> None:
+        self.selected.append(tg)
+        if tg != self.current_tg:
+            self.talker = None
+        self.current_tg = tg
+
+    def set_monitor(self, tgs: List[int]) -> None:
+        self.monitor = list(tgs)
+
+    def send_audio(self, pcm: bytes) -> None:
+        self.sent.append(pcm)
+
+    def end_tx(self) -> None:
+        self.end_tx_calls += 1
+
+    def emit(self, name: str, data: Dict[str, Any]) -> None:
+        if name == "talker_start" and data["tg"] == self.current_tg:
+            self.talker = dict(data)
+        if name == "talker_stop" and self.talker and self.talker["tg"] == data["tg"]:
+            self.talker = None
+        if name == "state":
+            self.state = data["state"]
+            self.status_text = data["status_text"]
+        self.on_event(name, data)
+
+
+class FakeActivity:
+    def __init__(self, on_change, on_lastheard, clock=None, **_kw):
+        self.on_change = on_change
+        self.on_lastheard = on_lastheard
+        self.items: List[dict] = []
+        self.lh: List[dict] = []
+        self.running = False
+
+    async def start(self) -> None:
+        self.running = True
+
+    async def stop(self) -> None:
+        self.running = False
+
+    def active(self) -> List[dict]:
+        return [dict(e) for e in self.items]
+
+    def lastheard(self) -> List[dict]:
+        return [dict(e) for e in self.lh]
+
+
+class FakeNames:
+    def __init__(self, cache_path: Path) -> None:
+        self.cache_path = cache_path
+        self.names = {262: "Deutschland", 91: "Weltweit", 9990: "Echotest"}
+        self.refreshed = 0
+        self.loaded = 0
+
+    def load_cache(self) -> None:
+        self.loaded += 1
+
+    def name(self, tg: int) -> str:
+        return self.names.get(tg, "")
+
+    async def refresh(self) -> bool:
+        self.refreshed += 1
+        return True
+
+
+def base_cfg(**over: Any) -> C.Config:
+    cfg = C.Config(callsign="DL1ABC-APP", auth_key="geheim-key", default_tg=262,
+                   monitor_tgs=[262, 9990], favorite_tgs=[262, 91, 9990],
+                   web_port=8443, ca_port=8080, web_password_hash=PW_HASH)
+    for k, v in over.items():
+        setattr(cfg, k, v)
+    return cfg
+
+
+class Env:
+    def __init__(self, tmp_path: Path, **cfg_over: Any) -> None:
+        self.tmp = tmp_path
+        self.cfg_path = tmp_path / "config.json"
+        self.data_dir = tmp_path / "data"
+        C.save(base_cfg(**cfg_over), self.cfg_path)
+        self.clock = Clock()
+        self.restarts: List[int] = []
+        self.client: Optional[TestClient] = None
+        self.cookie = ""
+
+    async def start(self, login_delay: float = 0.0) -> "Env":
+        self.station = Station(self.cfg_path, self.data_dir,
+                               reflector_factory=FakeReflector,
+                               activity_factory=FakeActivity,
+                               tgnames_factory=FakeNames,
+                               clock=self.clock)
+        await self.station.start()
+        self.refl: FakeReflector = self.station.reflector
+        app = make_app(self.station, self.station.cfg,
+                       restart=lambda: self.restarts.append(1),
+                       restart_delay=0.05, login_delay=login_delay)
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+        return self
+
+    async def close(self) -> None:
+        if self.client is not None:
+            await self.client.close()
+        await self.station.stop()
+
+    async def login(self) -> str:
+        r = await self.client.post("/login", data={"password": PASSWORD},
+                                   allow_redirects=False)
+        assert r.status == 302
+        self.cookie = r.cookies["fmnw"].value
+        return self.cookie
+
+    @property
+    def auth(self) -> Dict[str, str]:
+        return {"Cookie": "fmnw=" + self.cookie}
+
+    async def ws(self) -> aiohttp.ClientWebSocketResponse:
+        if not self.cookie:
+            await self.login()
+        return await self.client.ws_connect("/ws", headers=self.auth)
+
+
+@pytest.fixture
+async def env(tmp_path):
+    e = Env(tmp_path)
+    await e.start()
+    yield e
+    await e.close()
+
+
+async def recv_json(ws, pred: Callable[[dict], bool], timeout: float = 2.0) -> dict:
+    async def run() -> dict:
+        while True:
+            msg = await ws.receive()
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                d = json.loads(msg.data)
+                if pred(d):
+                    return d
+            elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
+                              aiohttp.WSMsgType.ERROR):
+                raise AssertionError("WebSocket geschlossen")
+    return await asyncio.wait_for(run(), timeout)
+
+
+async def recv_bytes(ws, timeout: float = 1.0) -> Optional[bytes]:
+    """Nächste Binärnachricht oder None bei Zeitablauf."""
+    async def run() -> bytes:
+        while True:
+            msg = await ws.receive()
+            if msg.type == aiohttp.WSMsgType.BINARY:
+                return msg.data
+            if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
+                            aiohttp.WSMsgType.ERROR):
+                raise AssertionError("WebSocket geschlossen")
+    try:
+        return await asyncio.wait_for(run(), timeout)
+    except asyncio.TimeoutError:
+        return None
+
+
+async def wait_for(cond: Callable[[], bool], timeout: float = 1.0) -> bool:
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    while loop.time() < end:
+        if cond():
+            return True
+        await asyncio.sleep(0.01)
+    return cond()
+
+
+def is_state(d: dict) -> bool:
+    return d.get("type") == "state"
+
+
+# --- Login ------------------------------------------------------------------
+
+async def test_requires_login(env):
+    r = await env.client.get("/", allow_redirects=False)
+    assert r.status == 302
+    assert r.headers["Location"] == "/login"
+    r = await env.client.get("/settings", allow_redirects=False)
+    assert r.status == 302
+    r = await env.client.get("/ws")
+    assert r.status == 401
+    r = await env.client.get("/api/settings")
+    assert r.status == 401
+    r = await env.client.get("/", headers={"Cookie": "fmnw=123.abc"},
+                             allow_redirects=False)
+    assert r.status == 302
+    r = await env.client.get("/login")
+    assert r.status == 200
+    assert 'name="password"' in await r.text()
+
+
+async def test_login_sets_cookie(env):
+    r = await env.client.post("/login", data={"password": "falsch"},
+                              allow_redirects=False)
+    assert r.status != 302
+    assert "fmnw" not in r.cookies
+    assert "Falsches Passwort" in await r.text()
+
+    r = await env.client.post("/login", data={"password": PASSWORD},
+                              allow_redirects=False)
+    assert r.status == 302
+    assert r.headers["Location"] == "/"
+    sc = r.headers["Set-Cookie"]
+    assert sc.startswith("fmnw=")
+    assert "HttpOnly" in sc
+    assert "Secure" in sc
+    assert "SameSite=Strict" in sc
+    assert "Max-Age=2592000" in sc
+    morsel = r.cookies["fmnw"]
+    token = morsel.value
+    exp, sig = token.split(".")
+    assert int(exp) > 0 and len(sig) == 64
+
+    r = await env.client.get("/", headers={"Cookie": "fmnw=" + token},
+                             allow_redirects=False)
+    assert r.status == 200
+    assert "<html" in (await r.text()).lower()
+    r = await env.client.get("/settings", headers={"Cookie": "fmnw=" + token})
+    assert r.status == 200
+    # Manipulierte Signatur wird abgewiesen
+    bad = exp + "." + ("0" * 64)
+    r = await env.client.get("/api/settings", headers={"Cookie": "fmnw=" + bad})
+    assert r.status == 401
+
+
+async def test_secret_file_created(env):
+    secret = env.data_dir / "secret"
+    assert secret.exists()
+    assert len(secret.read_bytes()) == 32
+
+
+async def test_login_refused_without_password_hash(tmp_path):
+    e = Env(tmp_path, web_password_hash="")
+    await e.start()
+    try:
+        r = await e.client.get("/login")
+        assert "Kein Web-Passwort gesetzt" in await r.text()
+        r = await e.client.post("/login", data={"password": ""},
+                                allow_redirects=False)
+        assert r.status != 302
+        assert "fmnw" not in r.cookies
+        assert "Kein Web-Passwort gesetzt" in await r.text()
+    finally:
+        await e.close()
+
+
+async def test_login_rate_limit(tmp_path):
+    e = Env(tmp_path)
+    await e.start(login_delay=0.3)
+    try:
+        loop = asyncio.get_running_loop()
+        for _ in range(5):
+            t0 = loop.time()
+            await e.client.post("/login", data={"password": "x"},
+                                allow_redirects=False)
+        t0 = loop.time()
+        r = await e.client.post("/login", data={"password": "x"},
+                                allow_redirects=False)
+        assert loop.time() - t0 >= 0.3
+        assert r.status != 302
+    finally:
+        await e.close()
+
+
+# --- Einstellungen ----------------------------------------------------------
+
+async def test_settings_validation_errors(env):
+    await env.login()
+    before = env.cfg_path.read_bytes()
+    r = await env.client.post("/api/settings", json={"default_tg": "abc"},
+                              headers=env.auth)
+    assert r.status == 400
+    d = await r.json()
+    assert d["ok"] is False
+    assert "default_tg" in d["errors"]
+    assert env.cfg_path.read_bytes() == before
+    assert env.refl.reconfigured == []
+    r = await env.client.post("/api/settings", data="kein json",
+                              headers=env.auth)
+    assert r.status == 400
+    assert env.cfg_path.read_bytes() == before
+
+
+async def test_settings_hides_auth_key(env):
+    await env.login()
+    r = await env.client.get("/api/settings", headers=env.auth)
+    assert r.status == 200
+    d = await r.json()
+    assert "auth_key" not in d
+    assert "web_password_hash" not in d
+    assert d["auth_key_set"] is True
+    assert d["callsign"] == "DL1ABC-APP"
+    assert "geheim-key" not in json.dumps(d)
+
+
+async def test_settings_save_applies(env):
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth, json={
+        "default_tg": 91, "scan_hold_s": 30, "max_tx_s": 60,
+        "monitor_tgs": "262, 91", "auth_key": ""})
+    assert r.status == 200
+    d = await r.json()
+    assert d == {"ok": True}
+    saved = C.load(env.cfg_path)
+    assert saved.default_tg == 91
+    assert saved.auth_key == "geheim-key"
+    assert saved.web_password_hash == PW_HASH
+    assert len(env.refl.reconfigured) == 1
+    assert env.station.scanner.hold_s == 30
+    assert env.station.scanner.monitor_tgs == [262, 91]
+    assert env.station.txguard.max_tx_s == 60
+    assert env.station.cfg.default_tg == 91
+    await asyncio.sleep(0.15)
+    assert env.restarts == []
+
+
+async def test_settings_port_change_redirects_and_restarts(env):
+    await env.login()
+    r = await env.client.post("/api/settings", headers=env.auth,
+                              json={"web_port": 9443})
+    assert r.status == 200
+    d = await r.json()
+    assert d["ok"] is True
+    assert d["redirect"].startswith("https://")
+    assert d["redirect"].endswith(":9443/settings")
+    assert C.load(env.cfg_path).web_port == 9443
+    assert await wait_for(lambda: env.restarts == [1], 1.0)
+
+
+async def test_api_test_connection(env):
+    await env.login()
+    r = await env.client.post("/api/test", headers=env.auth)
+    assert r.status == 200
+    assert await r.json() == {"state": "verbunden",
+                              "status_text": "Verbunden mit test"}
+
+
+async def test_api_test_waits_for_result(env):
+    await env.login()
+    env.refl.state, env.refl.status_text = "fehler", "Server nicht erreichbar"
+
+    def reconf(cfg):
+        env.refl.reconfigured.append(cfg)
+        loop = asyncio.get_running_loop()
+        loop.call_later(0.05, env.refl.emit, "state",
+                        {"state": "verbinde", "status_text": "Verbinde …",
+                         "server": "x"})
+        loop.call_later(0.1, env.refl.emit, "state",
+                        {"state": "verbunden", "status_text": "Verbunden mit x",
+                         "server": "x"})
+    env.refl.reconfigure = reconf
+    r = await env.client.post("/api/test", headers=env.auth)
+    assert await r.json() == {"state": "verbunden",
+                              "status_text": "Verbunden mit x"}
+
+
+# --- WebSocket --------------------------------------------------------------
+
+async def test_ws_initial_snapshot(env):
+    env.station.activity.items = [{"tg": 9990, "call": "DL2XYZ", "since": 5.0}]
+    ws = await env.ws()
+    st = await recv_json(ws, is_state)
+    for key in ("state", "status_text", "server", "callsign", "tg", "tg_name",
+                "talker", "tx", "scan", "monitor", "favorites", "rx_buffer_ms"):
+        assert key in st
+    assert st["tg"] == 262 and st["tg_name"] == "Deutschland"
+    assert st["callsign"] == "DL1ABC-APP"
+    assert st["tx"] == {"active": False, "owner_is_me": False,
+                        "elapsed_s": 0.0, "max_s": 180}
+    assert st["talker"] is None
+    act = await recv_json(ws, lambda d: d.get("type") == "active")
+    assert act["items"] == [{"tg": 9990, "name": "Echotest", "call": "DL2XYZ",
+                             "since": 5.0}]
+    await ws.close()
+
+
+async def test_tgnames_refreshed_at_start(env):
+    assert await wait_for(lambda: env.station.tgnames.refreshed >= 1)
+    assert env.station.tgnames.cache_path == env.data_dir / "tgdb.json"
+
+
+async def test_ws_active_and_lastheard_enriched(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    env.station.activity.on_change([{"tg": 91, "call": "DL3AAA", "since": 7.0}])
+    act = await recv_json(ws, lambda d: d.get("type") == "active"
+                          and d["items"] != [])
+    assert act["items"][0]["name"] == "Weltweit"
+    env.station.activity.on_lastheard([{"tg": 262, "call": "DL3AAA", "ts": 8.0,
+                                        "duration": 3.0}])
+    lh = await recv_json(ws, lambda d: d.get("type") == "lastheard"
+                         and d["items"] != [])
+    assert lh["items"][0]["call"] == "DL3AAA"
+    assert lh["items"][0]["name"] == "Deutschland"
+    await ws.close()
+
+
+async def test_ws_talker_in_state(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    env.refl.emit("talker_start", {"tg": 262, "callsign": "DL7QQ"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
+    assert st["talker"] == {"call": "DL7QQ", "tg": 262}
+    env.refl.emit("talker_stop", {"tg": 262, "callsign": "DL7QQ"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is None)
+    await ws.close()
+
+
+async def test_ws_select_tg_calls_reflector_and_pauses_scan(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "scan", "enabled": True})
+    st = await recv_json(ws, lambda d: is_state(d) and d["scan"]["enabled"])
+    assert env.station.scanner.enabled is True
+    await ws.send_json({"cmd": "select_tg", "tg": 91})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 91)
+    assert env.refl.selected == [91]
+    assert st["scan"]["enabled"] is False
+    assert st["tg_name"] == "Weltweit"
+    assert env.station.scanner.enabled is False
+    await ws.send_json({"cmd": "select_tg", "tg": "abc"})
+    n = await recv_json(ws, lambda d: d.get("type") == "notice")
+    assert "Talkgroup" in n["text"]
+    assert env.refl.selected == [91]
+    await ws.close()
+
+
+async def test_scanner_jumps_on_monitor_talker(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "scan", "enabled": True})
+    await recv_json(ws, lambda d: is_state(d) and d["scan"]["enabled"])
+    env.refl.emit("talker_start", {"tg": 9990, "callsign": "DL5ECHO"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 9990)
+    assert env.refl.selected == [9990]
+    assert st["scan"]["holding_tg"] == 9990
+    assert st["talker"] == {"call": "DL5ECHO", "tg": 9990}
+    await ws.close()
+
+
+async def test_tg_step_wraps_favorites(env):
+    env.refl.current_tg = 9990
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "scan", "enabled": True})
+    await recv_json(ws, lambda d: is_state(d) and d["scan"]["enabled"])
+    await ws.send_json({"cmd": "tg_step", "dir": 1})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 262)
+    assert env.refl.selected == [262]
+    assert env.station.scanner.enabled is False
+    await ws.send_json({"cmd": "tg_step", "dir": -1})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 9990)
+    await ws.send_json({"cmd": "tg_step", "dir": -1})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 91)
+    assert env.refl.selected == [262, 9990, 91]
+    await ws.close()
+
+
+async def test_second_client_ptt_rejected(env):
+    ws1 = await env.ws()
+    ws2 = await env.ws()
+    await recv_json(ws1, is_state)
+    await recv_json(ws2, is_state)
+    await ws1.send_json({"cmd": "ptt", "on": True})
+    st = await recv_json(ws1, lambda d: is_state(d) and d["tx"]["active"])
+    assert st["tx"]["owner_is_me"] is True
+    st2 = await recv_json(ws2, lambda d: is_state(d) and d["tx"]["active"])
+    assert st2["tx"]["owner_is_me"] is False
+    await ws2.send_json({"cmd": "ptt", "on": True})
+    n = await recv_json(ws2, lambda d: d.get("type") == "notice")
+    assert "Es sendet bereits ein anderes Gerät" in n["text"]
+    assert env.station.txguard.owner is not None
+    # Mikrofon-Ton nur vom Besitzer, nur 640 Bytes
+    await ws2.send_bytes(FRAME)
+    await ws1.send_bytes(b"\x00" * 100)
+    await ws1.send_bytes(FRAME)
+    assert await wait_for(lambda: len(env.refl.sent) == 1)
+    await asyncio.sleep(0.05)
+    assert env.refl.sent == [FRAME]
+    await ws1.send_json({"cmd": "ptt", "on": False})
+    await recv_json(ws1, lambda d: is_state(d) and not d["tx"]["active"])
+    assert env.refl.end_tx_calls == 1
+    await ws1.close()
+    await ws2.close()
+
+
+async def test_ws_close_stops_tx(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "ptt", "on": True})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["active"])
+    assert env.refl.end_tx_calls == 0
+    await ws.close()
+    # Uhr steht still: nur das Schließen kann die Sendung beenden
+    assert await wait_for(lambda: env.refl.end_tx_calls == 1, 1.0)
+    assert env.station.txguard.active is False
+
+
+async def test_tx_watchdog_notice(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "ptt", "on": True})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["active"])
+    env.clock.t += 1.5
+    n = await recv_json(ws, lambda d: d.get("type") == "notice")
+    assert "kein Ton" in n["text"]
+    assert env.refl.end_tx_calls == 1
+    await ws.close()
+
+
+async def test_ptt_release_no_notice(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "ptt", "on": True})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["active"])
+    await ws.send_json({"cmd": "ptt", "on": False})
+    await recv_json(ws, lambda d: is_state(d) and not d["tx"]["active"])
+    with pytest.raises(asyncio.TimeoutError):
+        await recv_json(ws, lambda d: d.get("type") == "notice", timeout=0.3)
+    await ws.close()
+
+
+async def test_ptt_rejected_when_disconnected(env):
+    env.refl.state = "fehler"
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "ptt", "on": True})
+    n = await recv_json(ws, lambda d: d.get("type") == "notice")
+    assert "nicht verbunden" in n["text"].lower()
+    assert env.station.txguard.active is False
+    await ws.close()
+
+
+async def test_rx_audio_fanout_and_muted_during_tx(env):
+    ws1 = await env.ws()
+    ws2 = await env.ws()
+    await recv_json(ws1, is_state)
+    await recv_json(ws2, is_state)
+    env.refl.emit("audio", {"pcm": FRAME})
+    assert await recv_bytes(ws1) == FRAME
+    assert await recv_bytes(ws2) == FRAME
+    await ws1.send_json({"cmd": "ptt", "on": True})
+    await recv_json(ws1, lambda d: is_state(d) and d["tx"]["active"])
+    await recv_json(ws2, lambda d: is_state(d) and d["tx"]["active"])
+    env.refl.emit("audio", {"pcm": FRAME})
+    assert await recv_bytes(ws1, 0.3) is None
+    assert await recv_bytes(ws2, 0.3) is None
+    await ws1.send_json({"cmd": "ptt", "on": False})
+    await recv_json(ws1, lambda d: is_state(d) and not d["tx"]["active"])
+    env.refl.emit("audio", {"pcm": b"\x05" * 640})
+    assert await recv_bytes(ws2) == b"\x05" * 640
+    await ws1.close()
+    await ws2.close()
+
+
+async def test_rx_queue_bounded(env):
+    q: asyncio.Queue = asyncio.Queue()
+    env.station.subscribe(q)
+    for i in range(30):
+        env.refl.emit("audio", {"pcm": bytes([i]) * 640})
+    items = []
+    while not q.empty():
+        items.append(q.get_nowait())
+    frames = [x for x in items if isinstance(x, bytes)]
+    assert len(items) <= 25
+    assert frames[-1] == bytes([29]) * 640
+    assert frames[0] != bytes([0]) * 640
+    env.station.unsubscribe(q)
+
+
+async def test_snapshot_owner_relative(env):
+    st = env.station
+    assert st.command("a", {"cmd": "ptt", "on": True}) is None
+    assert st.snapshot("a")["tx"]["owner_is_me"] is True
+    assert st.snapshot("b")["tx"]["owner_is_me"] is False
+    assert st.snapshot()["tx"]["owner_is_me"] is False
+    assert st.command("b", {"cmd": "ptt", "on": True}) == \
+        "Es sendet bereits ein anderes Gerät"
+    assert st.command("a", {"cmd": "gibtsnicht"})
+    st.client_gone("a")
+    assert st.txguard.active is False
+
+
+# --- CA ---------------------------------------------------------------------
+
+DER = b"\x30\x82\x01\x0a" + bytes(range(200))
+PEM = ("-----BEGIN CERTIFICATE-----\n"
+       + "\n".join(base64.b64encode(DER).decode()[i:i + 64]
+                   for i in range(0, len(base64.b64encode(DER)), 64))
+       + "\n-----END CERTIFICATE-----\n")
+
+
+async def test_ca_download(tmp_path):
+    ca = tmp_path / "ca.crt"
+    ca.write_text(PEM)
+    async with TestClient(TestServer(make_ca_app(ca))) as client:
+        r = await client.get("/")
+        assert r.status == 200
+        assert "/ca" in await r.text()
+        r = await client.get("/ca")
+        assert r.status == 200
+        assert r.headers["Content-Type"].startswith("application/x-x509-ca-cert")
+        assert "fmnetweb-ca.crt" in r.headers["Content-Disposition"]
+        assert await r.read() == PEM.encode()
+
+        r = await client.get("/ca.mobileconfig")
+        assert r.status == 200
+        assert r.headers["Content-Type"].startswith("application/x-apple-aspen-config")
+        p = plistlib.loads(await r.read())
+        assert p["PayloadType"] == "Configuration"
+        assert p["PayloadIdentifier"] == "de.df6ax.fmnetweb.ca"
+        inner = p["PayloadContent"][0]
+        assert inner["PayloadType"] == "com.apple.security.root"
+        assert inner["PayloadContent"] == DER
+        uuid1 = p["PayloadUUID"]
+        r = await client.get("/ca.mobileconfig")
+        p2 = plistlib.loads(await r.read())
+        assert p2["PayloadUUID"] == uuid1  # stabil
+        assert p2["PayloadContent"][0]["PayloadUUID"] != uuid1
+
+
+async def test_ca_missing(tmp_path):
+    async with TestClient(TestServer(make_ca_app(tmp_path / "fehlt.crt"))) as client:
+        r = await client.get("/ca")
+        assert r.status == 404
+
+
+def test_main_exits_without_cert(tmp_path, caplog):
+    from fmnetweb.__main__ import main
+    with pytest.raises(SystemExit) as ei:
+        main(["--config", str(tmp_path / "c.json"), "--data", str(tmp_path / "d"),
+              "--tls", str(tmp_path / "tls")])
+    assert ei.value.code == 1
+    assert "Zertifikat" in caplog.text
+
+
+def test_check_token_rejects_garbage():
+    from fmnetweb.web import check_token, make_token
+    secret = b"s" * 32
+    tok = make_token(secret, "h", 1000.0)
+    assert check_token(secret, "h", tok, 1000.0)
+    assert not check_token(secret, "anders", tok, 1000.0)
+    assert not check_token(secret, "h", tok, 1000.0 + 31 * 24 * 3600)
+    assert not check_token(secret, "h", "9999999999.äö", 1000.0)
+    assert not check_token(secret, "h", "abc", 1000.0)

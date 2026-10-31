@@ -1,0 +1,347 @@
+"""Station: verbindet Reflektor, Suchlauf, Sendeschutz und Netz-Aktivität."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from . import config as C
+from .activity import NetActivity, TgNames
+from .reflector import ReflectorClient
+from .scanner import Scanner
+from .txguard import TxGuard
+
+log = logging.getLogger(__name__)
+
+TICK_S = 0.2
+STATE_PERIOD_S = 1.0
+QUEUE_MAX = 25
+FRAME_BYTES = 640
+NAMES_REFRESH_S = 24 * 3600
+TG_MAX = 99_999_999
+CONNECTED = "verbunden"
+RELEASED = "losgelassen"
+
+# Änderungen an diesen Feldern erfordern eine neue Reflektor-Anmeldung.
+_REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
+                     "locator", "qth", "sysop", "sw", "sw_ver")
+
+
+def _is_int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+class Station:
+    def __init__(self, cfg_path: Path, data_dir: Path,
+                 reflector_factory: Callable[..., Any] = ReflectorClient, *,
+                 activity_factory: Callable[..., Any] = NetActivity,
+                 tgnames_factory: Callable[[Path], Any] = TgNames,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.cfg_path = Path(cfg_path)
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.cfg: C.Config = C.load(self.cfg_path)
+        self._clock = clock
+        self.tgnames = tgnames_factory(self.data_dir / "tgdb.json")
+        self.reflector = reflector_factory(self.cfg, self._on_reflector_event)
+        self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
+                               self._scan_select, clock)
+        self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
+        self.activity = activity_factory(self._on_active, self._on_lastheard)
+        self._subs: Dict[asyncio.Queue, Optional[str]] = {}
+        self._talkers: Dict[int, str] = {}
+        self._tasks: List[asyncio.Task] = []
+        self._state_waiters: List[asyncio.Future] = []
+        self._last_key: Optional[str] = None
+        self._last_periodic = 0.0
+
+    # --- Lebenszyklus ---------------------------------------------------
+    async def start(self) -> None:
+        loop = asyncio.get_running_loop()
+        await self.reflector.start()
+        await self.activity.start()
+        self._tasks = [loop.create_task(self._tick_loop()),
+                       loop.create_task(self._names_loop())]
+
+    async def stop(self) -> None:
+        tasks, self._tasks = self._tasks, []
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                log.exception("Station-Task mit Fehler beendet")
+        if self.txguard.owner is not None:
+            self.txguard.stop(self.txguard.owner, "Dienst beendet")
+        await self.activity.stop()
+        await self.reflector.stop()
+
+    async def _tick_loop(self) -> None:
+        while True:
+            await asyncio.sleep(TICK_S)
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Fehler im Station-Tick")
+
+    def tick(self) -> None:
+        self.txguard.tick()
+        self.scanner.tick(self.reflector.current_tg)
+        key = self._state_key()
+        now = self._clock()
+        busy = self.txguard.active or self.scanner.holding_tg is not None
+        if key != self._last_key or (busy and now - self._last_periodic >= STATE_PERIOD_S):
+            self._broadcast_state()
+
+    async def _names_loop(self) -> None:
+        self.tgnames.load_cache()
+        while True:
+            try:
+                if await self.tgnames.refresh():
+                    self._broadcast_state()
+                    self._on_active(self.activity.active())
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("TG-Namen konnten nicht aktualisiert werden")
+            await asyncio.sleep(NAMES_REFRESH_S)
+
+    # --- Zustand --------------------------------------------------------
+    def _talker(self) -> Optional[Dict[str, Any]]:
+        tg = self.reflector.current_tg
+        t = self.reflector.talker
+        if t is not None and t.get("tg") == tg:
+            return {"call": t.get("callsign"), "tg": tg}
+        if tg in self._talkers:
+            return {"call": self._talkers[tg], "tg": tg}
+        return None
+
+    def snapshot(self, client_id: Optional[str] = None) -> Dict[str, Any]:
+        r = self.reflector
+        tg = r.current_tg
+        tx = self.txguard
+        return {
+            "state": r.state,
+            "status_text": r.status_text,
+            "server": r.server,
+            "callsign": self.cfg.callsign,
+            "tg": tg,
+            "tg_name": self.tgnames.name(tg) if tg else "",
+            "talker": self._talker(),
+            "tx": {"active": tx.active,
+                   "owner_is_me": tx.active and client_id is not None
+                   and tx.owner == client_id,
+                   "elapsed_s": round(tx.elapsed_s, 1),
+                   "max_s": tx.max_tx_s},
+            "scan": self.scanner.status(),
+            "monitor": list(self.cfg.monitor_tgs),
+            "favorites": list(self.cfg.favorite_tgs),
+            "rx_buffer_ms": self.cfg.rx_buffer_ms,
+        }
+
+    def _state_key(self) -> str:
+        s = self.snapshot()
+        s["tx"].pop("elapsed_s")
+        s["scan"].pop("remaining_s", None)
+        s["owner"] = self.txguard.owner
+        return json.dumps(s, sort_keys=True, default=str)
+
+    # --- Verteilung -----------------------------------------------------
+    def subscribe(self, q: asyncio.Queue, client_id: Optional[str] = None) -> None:
+        self._subs[q] = client_id
+        _put(q, dict(self.snapshot(client_id), type="state"))
+        _put(q, {"type": "active", "items": self._named(self.activity.active())})
+        _put(q, {"type": "lastheard", "items": self._named(self.activity.lastheard())})
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        cid = self._subs.pop(q, None)
+        if cid is not None:
+            self.client_gone(cid)
+
+    def client_gone(self, client_id: str) -> None:
+        self.txguard.owner_gone(client_id)
+
+    def _send_all(self, msg: Any) -> None:
+        for q in list(self._subs):
+            _put(q, msg)
+
+    def _broadcast_state(self) -> None:
+        self._last_key = self._state_key()
+        self._last_periodic = self._clock()
+        for q, cid in list(self._subs.items()):
+            _put(q, dict(self.snapshot(cid), type="state"))
+
+    def notice(self, text: str, client_id: Optional[str] = None) -> None:
+        msg = {"type": "notice", "text": text}
+        for q, cid in list(self._subs.items()):
+            if client_id is None or cid == client_id:
+                _put(q, msg)
+
+    def _named(self, items: List[dict]) -> List[dict]:
+        out = []
+        for e in items:
+            d = dict(e)
+            d["name"] = self.tgnames.name(d.get("tg")) if _is_int(d.get("tg")) else ""
+            out.append(d)
+        return out
+
+    def _on_active(self, items: List[dict]) -> None:
+        self._send_all({"type": "active", "items": self._named(items)})
+
+    def _on_lastheard(self, items: List[dict]) -> None:
+        self._send_all({"type": "lastheard", "items": self._named(items)})
+
+    # --- Reflektor-Ereignisse ------------------------------------------
+    def _on_reflector_event(self, name: str, data: Dict[str, Any]) -> None:
+        if name == "audio":
+            if self.txguard.active:
+                return  # Halbduplex: kein Empfangston während eigener Sendung
+            pcm = data.get("pcm")
+            if pcm:
+                self._send_all(bytes(pcm))
+            return
+        if name == "talker_start":
+            tg = data.get("tg")
+            self._talkers[tg] = data.get("callsign", "")
+            self.scanner.on_talker_start(tg, self.reflector.current_tg)
+        elif name == "talker_stop":
+            tg = data.get("tg")
+            self._talkers.pop(tg, None)
+            self.scanner.on_talker_stop(tg)
+        elif name == "state":
+            if data.get("state") in (CONNECTED, "fehler"):
+                waiters, self._state_waiters = self._state_waiters, []
+                for f in waiters:
+                    if not f.done():
+                        f.set_result(None)
+        elif name == "rx_flush":
+            return
+        self._broadcast_state()
+
+    def _scan_select(self, tg: int) -> None:
+        self.reflector.select_tg(tg)
+
+    def _on_tx_stop(self, reason: str) -> None:
+        self.reflector.end_tx()
+        if reason != RELEASED:
+            self.notice("Sendung beendet: %s" % reason)
+        self._broadcast_state()
+
+    # --- Befehle --------------------------------------------------------
+    def _select(self, tg: int) -> None:
+        old = self.reflector.current_tg
+        self.scanner.on_manual_select()
+        self.reflector.select_tg(tg)
+        if old != tg and old not in self.cfg.monitor_tgs:
+            self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
+        self._broadcast_state()
+
+    def command(self, client_id: str, msg: Dict[str, Any]) -> Optional[str]:
+        cmd = msg.get("cmd")
+        if cmd == "select_tg":
+            tg = msg.get("tg")
+            if not _is_int(tg) or not 0 <= tg <= TG_MAX:
+                return "Ungültige Talkgroup"
+            self._select(tg)
+            return None
+        if cmd == "tg_step":
+            d = msg.get("dir")
+            if d not in (1, -1) or isinstance(d, bool):
+                return "Ungültige Richtung"
+            favs = list(self.cfg.favorite_tgs)
+            if not favs:
+                return "Keine Favoriten-TGs eingestellt"
+            cur = self.reflector.current_tg
+            if cur in favs:
+                tg = favs[(favs.index(cur) + d) % len(favs)]
+            else:
+                tg = favs[0] if d == 1 else favs[-1]
+            self._select(tg)
+            return None
+        if cmd == "scan":
+            self.scanner.set_enabled(bool(msg.get("enabled")))
+            self._broadcast_state()
+            return None
+        if cmd == "ptt":
+            if msg.get("on"):
+                return self._ptt_on(client_id)
+            self.txguard.stop(client_id)
+            self._broadcast_state()
+            return None
+        return "Unbekannter Befehl"
+
+    def _ptt_on(self, client_id: str) -> Optional[str]:
+        r = self.reflector
+        if self.txguard.owner == client_id:
+            return None
+        if r.state != CONNECTED:
+            return "Senden nicht möglich: nicht verbunden"
+        if not r.opus_available:
+            return "Senden nicht möglich: libopus fehlt"
+        if not r.current_tg:
+            return "Senden nicht möglich: keine Talkgroup gewählt"
+        err = self.txguard.try_start(client_id)
+        if err:
+            return err
+        self.scanner.on_own_tx()
+        talker = self._talker()
+        if talker is not None:
+            self.notice("Achtung: Auf TG %s spricht gerade %s"
+                        % (talker["tg"], talker["call"]), client_id)
+        self._broadcast_state()
+        return None
+
+    def mic_audio(self, client_id: str, pcm: bytes) -> None:
+        if len(pcm) != FRAME_BYTES or self.txguard.owner != client_id:
+            return
+        self.txguard.audio(client_id)
+        self.reflector.send_audio(bytes(pcm))
+
+    # --- Konfiguration --------------------------------------------------
+    async def apply_config(self, cfg: C.Config) -> None:
+        old = self.cfg
+        C.save(cfg, self.cfg_path)
+        self.cfg = cfg
+        if any(getattr(old, f) != getattr(cfg, f) for f in _REFLECTOR_FIELDS):
+            self.reflector.reconfigure(cfg)
+        elif old.monitor_tgs != cfg.monitor_tgs:
+            self.reflector.set_monitor(cfg.monitor_tgs)
+        self.scanner.set_monitor(cfg.monitor_tgs)
+        self.scanner.set_hold(cfg.scan_hold_s)
+        self.txguard.max_tx_s = cfg.max_tx_s
+        self._broadcast_state()
+
+    async def test_connection(self, timeout: float = 10.0) -> Dict[str, str]:
+        r = self.reflector
+        if r.state != CONNECTED:
+            fut = asyncio.get_running_loop().create_future()
+            self._state_waiters.append(fut)
+            r.reconfigure(self.cfg)  # sofort neu anmelden statt Wartezeit abwarten
+            try:
+                await asyncio.wait_for(fut, timeout)
+            except asyncio.TimeoutError:
+                pass
+            finally:
+                if fut in self._state_waiters:
+                    self._state_waiters.remove(fut)
+        return {"state": r.state, "status_text": r.status_text}
+
+
+def _put(q: asyncio.Queue, item: Any) -> None:
+    """Legt item ab; bei vollem Puffer fällt der älteste Audiorahmen weg."""
+    if q.qsize() >= QUEUE_MAX:
+        items = []
+        while not q.empty():
+            items.append(q.get_nowait())
+        idx = next((i for i, x in enumerate(items)
+                    if isinstance(x, (bytes, bytearray))), 0)
+        del items[idx]
+        for x in items:
+            q.put_nowait(x)
+    q.put_nowait(item)
