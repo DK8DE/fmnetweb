@@ -37,7 +37,7 @@ Der Installer fragt nur zwei Dinge:
 
 **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
 
-Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Wenn du das nicht möchtest, kannst du später in den Einstellungen ein Passwort setzen.
+Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
 ## 5. Erster Aufruf
 
@@ -97,7 +97,7 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 **Weboberfläche**
 
 - Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
-- Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach.
+- Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
 **Experten** (normalerweise nicht ändern): Software-Kennung, Version, Zertifikats-Port, APRS-Server.
 

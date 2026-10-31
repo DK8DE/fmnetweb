@@ -46,7 +46,7 @@ sudo bash install.sh</code></pre>
 <li>"Reflektor-Passwort (Auth-Key) für das FM-Funknetz:" (die Eingabe bleibt unsichtbar)</li>
 </ul>
 <p><strong>Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).</strong></p>
-<p>Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Wenn du das nicht möchtest, kannst du später in den Einstellungen ein Passwort setzen.</p>
+<p>Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.</p>
 <h2>5. Erster Aufruf</h2>
 <p>Öffne die vom Installer genannte Adresse, zum Beispiel <code>https://raspberrypi.local</code> oder <code>https://192.168.1.50</code>. Wenn der Dienst nicht auf dem Standard-Port 443 läuft, steht der Port dabei (zum Beispiel <code>https://raspberrypi.local:8443</code>).</p>
 <p>Die Verbindung ist verschlüsselt, das Zertifikat hat sich der Pi aber selbst ausgestellt. Das ist nötig, weil Browser das Mikrofon nur bei verschlüsselten Seiten freigeben. Beim ersten Aufruf kommt deshalb eine Zertifikatswarnung.</p>
@@ -97,7 +97,7 @@ sudo bash install.sh</code></pre>
 <p><strong>Weboberfläche</strong></p>
 <ul>
 <li>Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).</li>
-<li>Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach.</li>
+<li>Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.</li>
 </ul>
 <p><strong>Experten</strong> (normalerweise nicht ändern): Software-Kennung, Version, Zertifikats-Port, APRS-Server.</p>
 <p>Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".</p>
