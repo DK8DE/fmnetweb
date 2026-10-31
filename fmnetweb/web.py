@@ -29,6 +29,7 @@ COOKIE = "fmnw"
 COOKIE_MAX_AGE = 30 * 24 * 3600
 LOGIN_FREE_FAILS = 5
 TEST_TIMEOUT_S = 10.0
+WS_CLOSE_AUTH_CHANGED = 4001
 
 TXT_WRONG_PASSWORD = "Falsches Passwort"
 
@@ -217,6 +218,10 @@ def make_app(station: Any, cfg: C.Config, *,
         if new.web_password_hash and new.web_password_hash != old_hash:
             # Wer das Passwort setzt, bleibt angemeldet.
             set_cookie(resp, new.web_password_hash)
+            # Alle offenen WebSockets trennen: beim Wiederverbinden gilt das neue
+            # Passwort (der ändernde Browser hat sein Cookie schon).
+            for ws in list(sockets):
+                asyncio.get_running_loop().create_task(_close_ws(ws))
         return resp
 
     async def api_test(request: web.Request) -> web.Response:
@@ -271,6 +276,12 @@ def make_app(station: Any, cfg: C.Config, *,
             except Exception as exc:  # Verbindung bereits weg
                 log.debug("WebSocket-Sender beendet: %s", exc)
         return ws
+
+    async def _close_ws(ws: web.WebSocketResponse) -> None:
+        try:
+            await ws.close(code=WS_CLOSE_AUTH_CHANGED, message=b"Passwort geaendert")
+        except Exception as exc:  # Verbindung bereits weg
+            log.debug("WebSocket nicht schließbar: %s", exc)
 
     async def on_shutdown(app: web.Application) -> None:
         for ws in list(sockets):

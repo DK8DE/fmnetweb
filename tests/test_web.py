@@ -357,6 +357,57 @@ async def test_set_password_requires_login_and_keeps_setter(tmp_path):
         await e.close()
 
 
+async def test_password_change_closes_open_websockets(tmp_path):
+    e = Env(tmp_path, web_password_hash="")
+    await e.start()
+    try:
+        ws = await e.client.ws_connect("/ws")
+        await recv_json(ws, is_state)
+        ws2 = await e.client.ws_connect("/ws")
+        await recv_json(ws2, is_state)
+        r = await e.client.post("/api/settings", json={"web_password": "neu-geheim"})
+        assert r.status == 200
+        cookie = r.cookies["fmnw"].value
+
+        async def closed(sock) -> aiohttp.WSMessage:
+            while True:
+                msg = await sock.receive()
+                if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
+                                aiohttp.WSMsgType.ERROR):
+                    return msg
+        for sock in (ws, ws2):
+            await asyncio.wait_for(closed(sock), 2.0)
+            assert sock.closed
+            assert sock.close_code == 4001
+        # Wiederverbinden ohne Cookie: abgewiesen
+        r = await e.client.get("/ws")
+        assert r.status == 401
+        with pytest.raises(aiohttp.WSServerHandshakeError) as exc:
+            await e.client.ws_connect("/ws")
+        assert exc.value.status == 401
+        # mit dem neuen Cookie des ändernden Browsers: erlaubt
+        ws3 = await e.client.ws_connect("/ws", headers={"Cookie": "fmnw=" + cookie})
+        await recv_json(ws3, is_state)
+        await ws3.close()
+    finally:
+        await e.close()
+
+
+async def test_ws_rejects_foreign_origin(tmp_path):
+    e = Env(tmp_path, web_password_hash="")
+    await e.start()
+    try:
+        with pytest.raises(aiohttp.WSServerHandshakeError) as exc:
+            await e.client.ws_connect("/ws", headers={"Origin": "https://boese.example"})
+        assert exc.value.status == 403
+        ws = await e.client.ws_connect(
+            "/ws", headers={"Origin": "http://%s:%d" % (e.client.host, e.client.port)})
+        await recv_json(ws, is_state)
+        await ws.close()
+    finally:
+        await e.close()
+
+
 async def test_api_post_rejects_foreign_origin(tmp_path):
     e = Env(tmp_path, web_password_hash="")
     await e.start()
