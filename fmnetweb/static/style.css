@@ -100,6 +100,14 @@ button, input, select { font: inherit; color: inherit; }
   padding: 4px 6px;
   border-radius: 6px;
 }
+.gear { position: relative; }
+/* Update verfügbar (F7): Punkt am Zahnrad, absolut – die Kopfzeile bleibt gleich */
+.upd-dot {
+  position: absolute; top: 1px; right: 0;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--head);
+}
 .gear:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
 
 /* --- Display --- */
@@ -506,3 +514,15 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .about-facts dt { color: var(--muted); }
 .about-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .about-text { font-size: 13px; margin: 6px 0; }
+
+/* --- Update (F7) --------------------------------------------------------- */
+.update-box { margin: 4px 0 10px; }
+.update-box .status-line { margin: 0 0 6px; }
+.update-box .status-line.avail { background: #fff3c4; color: #4a3b00; font-weight: 600; }
+.update-box .btn { margin: 6px 0; }
+.update-box .field.check { margin: 10px 0 4px; }
+.update-box .about-text { margin-top: 2px; }
+dialog p { margin: 0 0 6px; font-size: 15px; }
+@media (prefers-color-scheme: dark) {
+  .update-box .status-line.avail { background: #3d3410; color: #ffe7a0; }
+}

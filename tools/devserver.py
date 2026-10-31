@@ -360,8 +360,13 @@ async def serve(host: str, port: int, dev_dir: Path = DEV_DIR,
 
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ctx.load_cert_chain(str(dev_dir / "server.crt"), str(dev_dir / "server.key"))
+    # Update-Status (F7): Datei im Dev-Verzeichnis statt /run/fmnetweb – zum
+    # Ausprobieren der Anzeige z. B. {"state": "available", "remote": "1.0.1", …}
+    # hineinschreiben. Anforderungen landen in data/update-request-*.
     runner = web.AppRunner(make_app(station, station.cfg,
-                                    restart=lambda: log.info("FAKE Neustart")))
+                                    restart=lambda: log.info("FAKE Neustart"),
+                                    update_status_path=dev_dir / "update-status.json",
+                                    build_file=dev_dir / "BUILD"))
     await runner.setup()
     await station.start()
     await web.TCPSite(runner, host, port, ssl_context=ctx).start()

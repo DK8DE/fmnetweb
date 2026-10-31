@@ -151,6 +151,7 @@
       if (!data) throw new Error('Keine Daten');
       current = data;
       if (data.version) $('about_version').textContent = String(data.version);
+      $('update_send_callsign').checked = data.update_send_callsign !== false;
       const servers = Array.isArray(data.servers) ? data.servers : [];
       $('server1').value = servers[0] || '';
       $('server2').value = servers.slice(1).join(', ');
@@ -252,6 +253,160 @@
     }
   }
 
+  // --- Update (F7) --------------------------------------------------------
+  // Geprüft wird vom Gerät (beim Start, täglich); hier nur Anzeige und Knöpfe.
+  const UPD_FAST_MS = 2000;
+  const UPD_SLOW_MS = 30000;
+  let upd = null;          // letzter Status von /api/update
+  let installing = false;  // dieser Browser hat die Installation angestoßen
+  let updTimer = null;
+
+  function verText(v, b) {
+    const parts = [];
+    if (v) parts.push(String(v));
+    if (b !== null && b !== undefined) parts.push('Build ' + b);
+    return parts.join(', ');
+  }
+
+  function updText(d) {
+    const local = verText(d.local, d.local_build);
+    switch (d.state) {
+      case 'available':
+        return 'Update verfügbar: ' + (d.remote || '?') +
+          (d.remote_build !== null && d.remote_build !== undefined ? ' (Build ' + d.remote_build + ')' : '');
+      case 'checking':
+        return installing ? 'Update: wird installiert …' : 'Update: wird geprüft …';
+      case 'updating':
+        return 'Update: wird installiert …';
+      case 'error':
+        return 'Update – Fehler: ' + (d.msg || 'unbekannt');
+      case 'current':
+      case 'updated':
+        return 'Update: aktuell' + (local ? ' (' + local + ')' : '');
+      default:
+        return 'Update: noch nicht geprüft' + (local ? ' (installiert: ' + local + ')' : '');
+    }
+  }
+
+  // Zeigt den Status; Rückgabe true = bald erneut fragen.
+  function showUpdate(d) {
+    upd = d;
+    const line = $('upd_status');
+    if (installing && d.state === 'updated') {
+      line.textContent = 'Update: installiert – Seite lädt neu';
+      line.className = 'status-line';
+      setTimeout(() => location.reload(), 2000);
+      return false;
+    }
+    if (installing && (d.state === 'error' || d.state === 'current')) installing = false;
+    const busy = d.state === 'checking' || d.state === 'updating' || installing;
+    line.textContent = updText(d);
+    line.className = 'status-line' + (d.state === 'error' ? ' bad' : '') +
+      (d.state === 'available' && !installing ? ' avail' : '');
+    if (d.local) $('about_version').textContent = verText(d.local, d.local_build);
+    const avail = d.state === 'available' && !installing;
+    $('upd_install').classList.toggle('hidden', !avail);
+    $('upd_install').disabled = !avail;
+    $('upd_check').disabled = busy;
+    return busy;
+  }
+
+  async function pollUpdate() {
+    clearTimeout(updTimer);
+    let fast = installing;
+    try {
+      const r = await fetch('/api/update', { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 401) { location.href = '/login'; return; }
+      if (r.ok) fast = showUpdate(await r.json());
+    } catch (e) {
+      // Während der Installation startet der Dienst neu – einfach weiter fragen.
+      if (!installing) $('upd_status').textContent = 'Update: Status nicht abrufbar';
+    }
+    updTimer = setTimeout(pollUpdate, fast ? UPD_FAST_MS : UPD_SLOW_MS);
+  }
+
+  async function requestUpdate(kind) {
+    const { status, data } = await api('POST', '/api/update/' + kind);
+    if (!data || !data.ok) {
+      throw new Error((data && data.error) || ('HTTP ' + status));
+    }
+    if (data.status) showUpdate(data.status);
+  }
+
+  function updFailed(e) {
+    installing = false;
+    $('upd_status').className = 'status-line bad';
+    $('upd_status').textContent = 'Update – Fehler: ' + e.message;
+    $('upd_check').disabled = false;
+  }
+
+  async function updCheck() {
+    $('upd_check').disabled = true;
+    $('upd_status').className = 'status-line';
+    $('upd_status').textContent = 'Update: wird geprüft …';
+    try {
+      await requestUpdate('check');
+    } catch (e) {
+      updFailed(e);
+      return;
+    }
+    clearTimeout(updTimer);
+    updTimer = setTimeout(pollUpdate, UPD_FAST_MS);
+  }
+
+  // Rückfrage im Seitenstil (kein window.confirm)
+  function updInstall() {
+    if (!upd || upd.state !== 'available') return;
+    const dlg = $('upd_dialog');
+    $('upd_dialog_text').textContent = 'Update auf ' + (upd.remote || 'die neue Version') +
+      ' installieren? Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt.';
+    dlg.returnValue = '';
+    dlg.showModal();
+  }
+
+  async function updInstallConfirmed() {
+    installing = true;
+    $('upd_install').disabled = true;
+    $('upd_install').classList.add('hidden');
+    $('upd_check').disabled = true;
+    $('upd_status').className = 'status-line';
+    $('upd_status').textContent = 'Update: wird installiert …';
+    try {
+      await requestUpdate('install');
+    } catch (e) {
+      updFailed(e);
+      return;
+    }
+    clearTimeout(updTimer);
+    updTimer = setTimeout(pollUpdate, UPD_FAST_MS);
+  }
+
+  async function saveSendCallsign() {
+    const box = $('update_send_callsign');
+    const msg = $('upd_saved');
+    box.disabled = true;
+    msg.textContent = '';
+    try {
+      const { status, data } = await api('POST', '/api/settings', { update_send_callsign: box.checked });
+      if (!data || !data.ok) throw new Error('HTTP ' + status);
+      msg.textContent = box.checked
+        ? 'Gespeichert: Das Rufzeichen wird bei der Update-Prüfung mitgesendet.'
+        : 'Gespeichert: Das Rufzeichen wird nicht mehr mitgesendet.';
+    } catch (e) {
+      box.checked = !box.checked;
+      msg.textContent = 'Speichern fehlgeschlagen: ' + e.message;
+    } finally {
+      box.disabled = false;
+    }
+  }
+
+  $('upd_check').addEventListener('click', updCheck);
+  $('upd_install').addEventListener('click', updInstall);
+  $('upd_dialog').addEventListener('close', () => {
+    if ($('upd_dialog').returnValue === 'ok') updInstallConfirmed();
+  });
+  $('update_send_callsign').addEventListener('change', saveSendCallsign);
+
   form.addEventListener('submit', save);
   $('test').addEventListener('click', test);
   $('echo').addEventListener('click', () => { location.href = '/?echotest=1'; });
@@ -266,4 +421,5 @@
     });
   }
   load();
+  pollUpdate();
 })();

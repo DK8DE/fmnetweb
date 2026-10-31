@@ -210,11 +210,33 @@
     <dt>Webseite</dt><dd><a href="https://df6ax.de" target="_blank" rel="noopener">df6ax.de</a> · <a href="https://df6ax.de/fmnetweb/" target="_blank" rel="noopener">Download</a></dd>
     <dt>Lizenz</dt><dd>GPL-2.0-or-later · <a href="/license" target="_blank">Lizenztext</a></dd>
   </dl>
+  <div id="update" class="update-box">
+    <div id="upd_status" class="status-line" role="status">Update: Status wird abgefragt …</div>
+    <button id="upd_check" class="btn" type="button">Nach Update suchen</button>
+    <button id="upd_install" class="btn primary hidden" type="button" disabled>Update installieren</button>
+    <div class="field check">
+      <label><input id="update_send_callsign" type="checkbox"> Rufzeichen bei der Update-Prüfung mitsenden</label>
+    </div>
+    <div id="upd_saved" class="about-text muted" role="status"></div>
+    <p class="about-text muted">Bei der Update-Prüfung übermittelt FMNetWeb an df6ax.de die Softwareversion, eine anonyme Geräte-ID und – sofern nicht abgeschaltet – das Rufzeichen. Das dient nur der Übersicht, wie viele Installationen welche Version nutzen.</p>
+    <p class="about-text muted">Geprüft wird beim Start und täglich; installiert wird nur auf Knopfdruck.</p>
+  </div>
   <p class="about-text">FMNetWeb ist freie Software. Sie darf frei kopiert, weitergegeben und verändert werden – nach den Bedingungen der GNU General Public License Version 2 oder (nach Wahl) einer späteren Version. Wer eine veränderte Fassung weitergibt, muss sie ebenfalls unter dieser Lizenz und mit Quelltext weitergeben. Die Software wird ohne jede Gewährleistung bereitgestellt.</p>
   <p class="about-text"><strong>Amateurfunk-Hinweis:</strong> Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.</p>
   <p class="about-text muted">Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). Das Protokoll orientiert sich an SvxLink (GPL).</p>
 </section>
 </main>
+
+<dialog id="upd_dialog" aria-labelledby="upd_dialog_title">
+  <form method="dialog">
+    <h2 id="upd_dialog_title">Update installieren</h2>
+    <p id="upd_dialog_text"></p>
+    <div class="dlg-buttons">
+      <button class="btn" type="submit" value="cancel">Abbrechen</button>
+      <button class="btn primary" type="submit" value="ok">Installieren</button>
+    </div>
+  </form>
+</dialog>
 <script src="/static/settings.js"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@
   const $ = (id) => document.getElementById(id);
 
   const RECONNECT_MS = 2000;
+  const UPDATE_POLL_MS = 30 * 60 * 1000;
   const TX_GRACE_MS = 1500;      // so lange senden wir ohne Bestätigung des Dienstes
   const NOTICE_MS = 6000;
   const WS_MAX_BUFFERED = 64 * 1024;
@@ -14,6 +15,7 @@
   // --- Zustand ---------------------------------------------------------
   let ws = null;
   let wsOpen = false;
+  let reconnected = false;
   let st = null;          // letzter Zustand vom Dienst
   let stAt = 0;           // performance.now() beim Empfang
   let activeItems = [];
@@ -116,6 +118,8 @@
     sock.onopen = () => {
       wsOpen = true;
       render();
+      if (reconnected) { showVersion(); checkUpdate(); }  // z. B. nach einem Update
+      reconnected = true;
     };
     sock.onmessage = (ev) => {
       if (typeof ev.data === 'string') {
@@ -142,6 +146,25 @@
     fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (d && d.version) $('foot-ver').textContent = String(d.version); })
+      .catch(() => {});
+  }
+
+  // Dezenter Hinweis an der Einstellungs-Taste, wenn ein Update bereitsteht
+  // (Punkt im Zahnrad, absolut positioniert: verschiebt nichts).
+  function checkUpdate() {
+    fetch('/api/update', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const avail = !!(d && d.state === 'available');
+        const gear = $('gear');
+        $('upd-dot').classList.toggle('hidden', !avail);
+        gear.href = avail ? '/settings#update' : '/settings';
+        const label = avail
+          ? 'Einstellungen – Update verfügbar' + (d.remote ? ': ' + d.remote : '')
+          : 'Einstellungen';
+        gear.title = label;
+        gear.setAttribute('aria-label', label);
+      })
       .catch(() => {});
   }
 
@@ -900,6 +923,8 @@
   renderLastheard();
   connect();
   showVersion();
+  checkUpdate();
+  setInterval(checkUpdate, UPDATE_POLL_MS);
   setInterval(tick, 250);
   requestAnimationFrame(animate);
 })();
