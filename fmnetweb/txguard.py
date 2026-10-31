@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 from __future__ import annotations
 
 from typing import Callable, Optional

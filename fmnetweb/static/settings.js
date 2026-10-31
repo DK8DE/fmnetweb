@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – Einstellungsseite */
 'use strict';
 (function () {
@@ -148,6 +150,7 @@
       const { data } = await api('GET', '/api/settings');
       if (!data) throw new Error('Keine Daten');
       current = data;
+      if (data.version) $('about_version').textContent = String(data.version);
       const servers = Array.isArray(data.servers) ? data.servers : [];
       $('server1').value = servers[0] || '';
       $('server2').value = servers.slice(1).join(', ');

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* Empfang: PCM 16 kHz/16 bit aus dem WebSocket in einen Ringpuffer (2 s),
  * linear auf die Abtastrate des AudioContext hochgerechnet.
  * Wiedergabe startet erst bei Zielfüllstand (rx_buffer_ms); bei Unterlauf

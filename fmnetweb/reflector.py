@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 """Client für den SvxLink-Reflektor (Protokoll V2) über TCP und UDP."""
 from __future__ import annotations
 

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* Senden: Mikrofon (sampleRate des AudioContext) -> Tiefpass -> 16 kHz,
  * Blöcke zu genau 320 Samples Int16 (20 ms) an den Hauptthread.
  * Nur aktiv, solange der Hauptthread {active:true} gemeldet hat. */

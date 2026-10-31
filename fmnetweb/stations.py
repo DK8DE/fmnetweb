@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 """Stationsverzeichnis: Name, Ort und Position anderer Stationen.
 
 Quelle sind die Statusseiten der Reflektoren (JSON mit ``{"nodes": {...}}``).

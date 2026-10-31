@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – Funkgerät-Stil, mobil zuerst, keine externen Ressourcen */
 :root {
   --bg: #f2f2f0;
@@ -480,3 +482,27 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 @media (min-width: 760px) {
   .lh-box { height: calc(8 * var(--lh-h)); max-height: none; }
 }
+
+/* --- Fußzeile und „Über FMNetWeb" (F6) ---------------------------------- */
+/* Unter allen festen Bereichen, feste Höhe: verschiebt nichts darüber. */
+.app .foot { order: 8; }
+.foot {
+  height: 28px; line-height: 28px;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap; overflow: hidden;
+}
+.foot a { color: inherit; }
+@media (min-width: 760px) {
+  .app .foot { grid-column: 1 / -1; }
+}
+.about { margin-top: 26px; padding-top: 4px; border-top: 1px solid var(--line); }
+.about-facts {
+  display: grid; grid-template-columns: max-content 1fr;
+  gap: 4px 12px; margin: 6px 0 10px; font-size: 14px;
+}
+.about-facts dt { color: var(--muted); }
+.about-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.about-text { font-size: 13px; margin: 6px 0; }

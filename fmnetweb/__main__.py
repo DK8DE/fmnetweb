@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 """Einstiegspunkt: python -m fmnetweb --config … --data … --tls …"""
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from typing import List, Optional
 
 from aiohttp import web
 
+from . import __version__
 from .app import Station
 from .web import make_app, make_ca_app
 
@@ -59,6 +62,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--config", default="/etc/fmnetweb/config.json")
     p.add_argument("--data", default="/var/lib/fmnetweb")
     p.add_argument("--tls", default="/etc/fmnetweb/tls")
+    p.add_argument("--version", action="version",
+                   version="FMNetWeb %s – Copyright (C) 2026 Frank, DF6AX – "
+                           "GPL-2.0-or-later" % __version__)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")

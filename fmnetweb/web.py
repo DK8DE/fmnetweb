@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 """HTTP-/WebSocket-Schicht: Login, Einstellungs-API, WebSocket, CA-Download."""
 from __future__ import annotations
 
@@ -20,12 +22,14 @@ from typing import Any, Callable, Optional
 
 from aiohttp import WSMsgType, web
 
+from . import __version__
 from . import config as C
 from .app import put_bounded
 
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+LICENSE_FILE = Path(__file__).resolve().parent.parent / "LICENSE"
 COOKIE = "fmnw"
 COOKIE_MAX_AGE = 30 * 24 * 3600
 LOGIN_FREE_FAILS = 5
@@ -186,7 +190,16 @@ def make_app(station: Any, cfg: C.Config, *,
     async def settings_get(request: web.Request) -> web.Response:
         body = C.public_dict(station.cfg)
         body["aprs_status"] = station.aprs.status()
+        body["version"] = __version__
         return web.json_response(body)
+
+    async def license_get(request: web.Request) -> web.Response:
+        try:
+            text = LICENSE_FILE.read_text(encoding="utf-8")
+        except OSError:
+            raise web.HTTPNotFound(text="Lizenztext nicht gefunden (LICENSE fehlt).")
+        return web.Response(text=text, content_type="text/plain", charset="utf-8",
+                            headers={"Cache-Control": "no-cache"})
 
     async def settings_post(request: web.Request) -> web.Response:
         try:
@@ -299,6 +312,7 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_post("/login", login_post)
     app.router.add_get("/", page("index.html"))
     app.router.add_get("/settings", page("settings.html"))
+    app.router.add_get("/license", license_get)
     app.router.add_get("/api/settings", settings_get)
     app.router.add_post("/api/settings", settings_post)
     app.router.add_post("/api/test", api_test)

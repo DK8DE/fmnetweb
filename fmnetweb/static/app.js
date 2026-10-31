@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – Hauptseite: WebSocket, Anzeige, Bedienung, Ton. */
 'use strict';
 (function () {
@@ -134,6 +136,13 @@
       setTimeout(connect, RECONNECT_MS);
     };
     sock.onerror = () => { /* onclose folgt */ };
+  }
+
+  function showVersion() {
+    fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && d.version) $('foot-ver').textContent = String(d.version); })
+      .catch(() => {});
   }
 
   function checkLogin() {
@@ -890,6 +899,7 @@
   renderActive();
   renderLastheard();
   connect();
+  showVersion();
   setInterval(tick, 250);
   requestAnimationFrame(animate);
 })();
