@@ -13,6 +13,7 @@ from .activity import NetActivity, TgNames
 from .aprs import AprsBeacon
 from .reflector import ReflectorClient
 from .scanner import Scanner
+from .stations import StationDirectory, distance_km
 from .txguard import TxGuard
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,8 @@ _REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
                      "sw", "sw_ver")
 # Stationsinfos: NodeInfo wird ohne Neuanmeldung erneut gesendet.
 _INFO_FIELDS = ("locator", "lat", "lon", "qth", "sysop", "website")
+# Eigene Position: Entfernungen in den Listen neu berechnen.
+_POS_FIELDS = ("locator", "lat", "lon")
 # Änderungen an diesen Feldern lassen die APRS-Bake neu bewerten und melden.
 _APRS_FIELDS = ("aprs_enabled", "aprs_callsign", "aprs_interval_min", "aprs_comment",
                 "aprs_symbol", "aprs_server", "callsign", "locator", "lat", "lon")
@@ -46,6 +49,7 @@ class Station:
                  activity_factory: Callable[..., Any] = NetActivity,
                  tgnames_factory: Callable[[Path], Any] = TgNames,
                  aprs_factory: Callable[..., Any] = AprsBeacon,
+                 stations_factory: Callable[..., Any] = StationDirectory,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.cfg_path = Path(cfg_path)
         self.data_dir = Path(data_dir)
@@ -59,6 +63,8 @@ class Station:
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
         self.activity = activity_factory(self._on_active, self._on_lastheard)
         self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
+        self.stations = stations_factory(cache_path=self.data_dir / "stations.json",
+                                         on_update=self._on_stations_update)
         self._subs: Dict[asyncio.Queue, Optional[str]] = {}
         self._talkers: Dict[int, str] = {}
         self._tasks: List[asyncio.Task] = []
@@ -72,6 +78,7 @@ class Station:
         await self.reflector.start()
         await self.activity.start()
         await self.aprs.start()
+        await self.stations.start()
         self._tasks = [loop.create_task(self._tick_loop()),
                        loop.create_task(self._names_loop())]
 
@@ -89,6 +96,7 @@ class Station:
         if self.txguard.owner is not None:
             self.txguard.stop(self.txguard.owner, "Dienst beendet")
         await self.aprs.stop()
+        await self.stations.stop()
         await self.activity.stop()
         await self.reflector.stop()
 
@@ -127,10 +135,24 @@ class Station:
         tg = self.reflector.current_tg
         t = self.reflector.talker
         if t is not None and t.get("tg") == tg:
-            return {"call": t.get("callsign"), "tg": tg}
-        if tg in self._talkers:
-            return {"call": self._talkers[tg], "tg": tg}
-        return None
+            call = t.get("callsign")
+        elif tg in self._talkers:
+            call = self._talkers[tg]
+        else:
+            return None
+        return dict({"call": call, "tg": tg}, **self._station_info(call))
+
+    def _station_info(self, call: Any) -> Dict[str, Any]:
+        """Name, Ort und Entfernung (km, ganzzahlig) aus dem Stationsverzeichnis."""
+        e = self.stations.lookup(call) if isinstance(call, str) else None
+        if not e:
+            return {"name": "", "location": "", "distance_km": None}
+        dist = None
+        own = C.position(self.cfg)
+        if own is not None and e.get("lat") is not None and e.get("lon") is not None:
+            dist = int(round(distance_km(own[0], own[1], e["lat"], e["lon"])))
+        return {"name": e.get("name") or "", "location": e.get("location") or "",
+                "distance_km": dist}
 
     def snapshot(self, client_id: Optional[str] = None) -> Dict[str, Any]:
         r = self.reflector
@@ -203,7 +225,8 @@ class Station:
         out = []
         for e in items:
             d = dict(e)
-            d["name"] = self.tgnames.name(d.get("tg")) if _is_int(d.get("tg")) else ""
+            d["tg_name"] = self.tgnames.name(d.get("tg")) if _is_int(d.get("tg")) else ""
+            d.update(self._station_info(d.get("call")))
             out.append(d)
         return out
 
@@ -212,6 +235,14 @@ class Station:
 
     def _on_lastheard(self, items: List[dict]) -> None:
         self._send_all({"type": "lastheard", "items": self._named(items)})
+
+    def _resend_lists(self) -> None:
+        self._on_active(self.activity.active())
+        self._on_lastheard(self.activity.lastheard())
+
+    def _on_stations_update(self) -> None:
+        self._resend_lists()
+        self._broadcast_state()
 
     # --- Reflektor-Ereignisse ------------------------------------------
     def _on_reflector_event(self, name: str, data: Dict[str, Any]) -> None:
@@ -340,6 +371,8 @@ class Station:
         self.scanner.set_monitor(cfg.monitor_tgs)
         self.scanner.set_hold(cfg.scan_hold_s)
         self.txguard.max_tx_s = cfg.max_tx_s
+        if changed(_POS_FIELDS):
+            self._resend_lists()
         self._broadcast_state()
 
     async def test_connection(self, timeout: float = 10.0) -> Dict[str, str]:

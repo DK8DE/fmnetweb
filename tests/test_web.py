@@ -151,6 +151,32 @@ class FakeNames:
         return True
 
 
+class FakeStations:
+    """Ersetzt StationDirectory – kein Abruf der Reflektor-Statusseiten."""
+
+    def __init__(self, cache_path: Optional[Path] = None, on_update=None, **_kw: Any) -> None:
+        self.cache_path = cache_path
+        self.on_update = on_update
+        self.running = False
+        self.entries: Dict[str, Dict[str, Any]] = {
+            "DL3AAA": {"name": "Anna", "location": "Lamspringe", "lat": 51.979167,
+                       "lon": 10.041667, "locator": "JO51ax"},
+            "DL7QQ": {"name": "Quentin", "location": "", "lat": None, "lon": None,
+                      "locator": ""},
+            "DF6AX-iOS": {"name": "Frank", "location": "Berlin", "lat": 52.52,
+                          "lon": 13.405, "locator": "JO62qm"},
+        }
+
+    async def start(self) -> None:
+        self.running = True
+
+    async def stop(self) -> None:
+        self.running = False
+
+    def lookup(self, call: str) -> Optional[Dict[str, Any]]:
+        return self.entries.get(call)
+
+
 def base_cfg(**over: Any) -> C.Config:
     cfg = C.Config(callsign="DL1ABC-APP", auth_key="geheim-key", default_tg=262,
                    monitor_tgs=[262, 9990], favorite_tgs=[262, 91, 9990],
@@ -177,6 +203,7 @@ class Env:
                                activity_factory=FakeActivity,
                                tgnames_factory=FakeNames,
                                aprs_factory=FakeAprs,
+                               stations_factory=FakeStations,
                                clock=self.clock)
         await self.station.start()
         self.refl: FakeReflector = self.station.reflector
@@ -578,8 +605,9 @@ async def test_ws_initial_snapshot(env):
                         "elapsed_s": 0.0, "max_s": 180}
     assert st["talker"] is None
     act = await recv_json(ws, lambda d: d.get("type") == "active")
-    assert act["items"] == [{"tg": 9990, "name": "Echotest", "call": "DL2XYZ",
-                             "since": 5.0}]
+    assert act["items"] == [{"tg": 9990, "tg_name": "Echotest", "call": "DL2XYZ",
+                             "since": 5.0, "name": "", "location": "",
+                             "distance_km": None}]
     await ws.close()
 
 
@@ -594,13 +622,13 @@ async def test_ws_active_and_lastheard_enriched(env):
     env.station.activity.on_change([{"tg": 91, "call": "DL3AAA", "since": 7.0}])
     act = await recv_json(ws, lambda d: d.get("type") == "active"
                           and d["items"] != [])
-    assert act["items"][0]["name"] == "Weltweit"
+    assert act["items"][0]["tg_name"] == "Weltweit"
     env.station.activity.on_lastheard([{"tg": 262, "call": "DL3AAA", "ts": 8.0,
                                         "duration": 3.0}])
     lh = await recv_json(ws, lambda d: d.get("type") == "lastheard"
                          and d["items"] != [])
     assert lh["items"][0]["call"] == "DL3AAA"
-    assert lh["items"][0]["name"] == "Deutschland"
+    assert lh["items"][0]["tg_name"] == "Deutschland"
     await ws.close()
 
 
@@ -609,7 +637,8 @@ async def test_ws_talker_in_state(env):
     await recv_json(ws, is_state)
     env.refl.emit("talker_start", {"tg": 262, "callsign": "DL7QQ"})
     st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
-    assert st["talker"] == {"call": "DL7QQ", "tg": 262}
+    assert st["talker"] == {"call": "DL7QQ", "tg": 262, "name": "Quentin",
+                            "location": "", "distance_km": None}
     env.refl.emit("talker_stop", {"tg": 262, "callsign": "DL7QQ"})
     st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is None)
     await ws.close()
@@ -643,7 +672,8 @@ async def test_scanner_jumps_on_monitor_talker(env):
     st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 9990)
     assert env.refl.selected == [9990]
     assert st["scan"]["holding_tg"] == 9990
-    assert st["talker"] == {"call": "DL5ECHO", "tg": 9990}
+    assert st["talker"] == {"call": "DL5ECHO", "tg": 9990, "name": "",
+                            "location": "", "distance_km": None}
     await ws.close()
 
 
@@ -979,3 +1009,125 @@ async def test_settings_roundtrip_keeps_callsign_case(env):
     n = len(env.refl.reconfigured)
     r = await env.client.post("/api/settings", headers=env.auth, json=d)
     assert r.status == 200 and len(env.refl.reconfigured) == n
+
+
+# --- Stationsverzeichnis (F5) -----------------------------------------------
+
+async def test_station_directory_started_and_stopped(env):
+    sd = env.station.stations
+    assert isinstance(sd, FakeStations)
+    assert sd.running is True
+    assert sd.cache_path == env.data_dir / "stations.json"
+    await env.station.stop()
+    assert sd.running is False
+    await env.station.start()
+
+
+async def test_default_stations_factory_is_directory(tmp_path):
+    from fmnetweb.stations import StationDirectory
+    C.save(base_cfg(), tmp_path / "c.json")
+    st = Station(tmp_path / "c.json", tmp_path / "d", reflector_factory=FakeReflector,
+                 activity_factory=FakeActivity, tgnames_factory=FakeNames,
+                 aprs_factory=FakeAprs)
+    assert isinstance(st.stations, StationDirectory)
+    assert st.stations.cache_path == tmp_path / "d" / "stations.json"
+
+
+async def test_ws_items_and_talker_with_station_info(tmp_path):
+    # eigene Position: Berlin (lat/lon)
+    e = Env(tmp_path, lat="52.52", lon="13.405", locator="JO62qm")
+    await e.start()
+    try:
+        ws = await e.ws()
+        await recv_json(ws, is_state)
+        e.station.activity.on_change([{"tg": 91, "call": "DL3AAA", "since": 7.0},
+                                      {"tg": 262, "call": "DL7QQ", "since": 6.0},
+                                      {"tg": 9990, "call": "DF6AX-iOS", "since": 5.0}])
+        act = await recv_json(ws, lambda d: d.get("type") == "active" and d["items"])
+        a, b, c = act["items"]
+        assert a["name"] == "Anna" and a["location"] == "Lamspringe"
+        assert isinstance(a["distance_km"], int) and abs(a["distance_km"] - 236) <= 3
+        assert b["name"] == "Quentin" and b["distance_km"] is None   # fremde Position fehlt
+        assert c["call"] == "DF6AX-iOS" and c["name"] == "Frank"
+        assert c["distance_km"] == 0
+        e.station.activity.on_lastheard([{"tg": 262, "call": "DL3AAA", "ts": 8.0,
+                                          "duration": 3.0},
+                                         {"tg": 262, "call": "DX0UNK", "ts": 7.0,
+                                          "duration": 1.0}])
+        lh = await recv_json(ws, lambda d: d.get("type") == "lastheard" and d["items"])
+        assert lh["items"][0]["name"] == "Anna"
+        assert abs(lh["items"][0]["distance_km"] - 236) <= 3
+        assert lh["items"][1] == {"tg": 262, "tg_name": "Deutschland", "call": "DX0UNK",
+                                  "ts": 7.0, "duration": 1.0, "name": "",
+                                  "location": "", "distance_km": None}
+        e.refl.emit("talker_start", {"tg": 262, "callsign": "DL3AAA"})
+        st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
+        assert st["talker"]["call"] == "DL3AAA" and st["talker"]["name"] == "Anna"
+        assert st["talker"]["location"] == "Lamspringe"
+        assert abs(st["talker"]["distance_km"] - 236) <= 3
+        await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_own_position_from_locator(tmp_path):
+    e = Env(tmp_path, lat="", lon="", locator="JO62qm")
+    await e.start()
+    try:
+        e.station.activity.items = [{"tg": 91, "call": "DL3AAA", "since": 7.0}]
+        ws = await e.ws()
+        act = await recv_json(ws, lambda d: d.get("type") == "active")
+        assert abs(act["items"][0]["distance_km"] - 236) <= 5
+        await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_no_own_position_gives_null_distance(env):
+    assert C.position(env.station.cfg) is None
+    env.station.activity.items = [{"tg": 91, "call": "DL3AAA", "since": 7.0}]
+    env.refl.emit("talker_start", {"tg": 262, "callsign": "DL3AAA"})
+    ws = await env.ws()
+    st = await recv_json(ws, is_state)
+    assert st["talker"]["name"] == "Anna" and st["talker"]["distance_km"] is None
+    act = await recv_json(ws, lambda d: d.get("type") == "active")
+    assert act["items"][0]["name"] == "Anna"
+    assert act["items"][0]["distance_km"] is None
+    await ws.close()
+
+
+async def test_callsign_case_kept_in_enriched_items(env):
+    env.station.activity.items = [{"tg": 91, "call": "DF6AX-iOS", "since": 7.0}]
+    ws = await env.ws()
+    act = await recv_json(ws, lambda d: d.get("type") == "active")
+    assert act["items"][0]["call"] == "DF6AX-iOS"
+    assert act["items"][0]["name"] == "Frank"
+    await ws.close()
+
+
+async def test_own_position_change_applies_to_distance(env):
+    env.station.activity.items = [{"tg": 91, "call": "DL3AAA", "since": 7.0}]
+    cfg = C.load(env.cfg_path)
+    cfg.lat, cfg.lon, cfg.locator = "52.52", "13.405", "JO62qm"
+    await env.station.apply_config(cfg)
+    ws = await env.ws()
+    act = await recv_json(ws, lambda d: d.get("type") == "active")
+    assert abs(act["items"][0]["distance_km"] - 236) <= 3
+    await ws.close()
+
+
+async def test_directory_update_resends_lists(env):
+    env.station.activity.items = [{"tg": 91, "call": "DL9NEW", "since": 7.0}]
+    env.station.activity.lh = [{"tg": 262, "call": "DL9NEW", "ts": 8.0, "duration": 1.0}]
+    ws = await env.ws()
+    act = await recv_json(ws, lambda d: d.get("type") == "active")
+    assert act["items"][0]["name"] == ""
+    await recv_json(ws, lambda d: d.get("type") == "lastheard")
+    env.station.stations.entries["DL9NEW"] = {"name": "Neu", "location": "Neustadt",
+                                              "lat": None, "lon": None, "locator": ""}
+    env.station.stations.on_update()
+    act = await recv_json(ws, lambda d: d.get("type") == "active")
+    assert act["items"][0]["name"] == "Neu" and act["items"][0]["location"] == "Neustadt"
+    lh = await recv_json(ws, lambda d: d.get("type") == "lastheard")
+    assert lh["items"][0]["name"] == "Neu"
+    await ws.close()

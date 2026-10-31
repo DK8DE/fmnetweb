@@ -1,0 +1,91 @@
+{
+ "nodes": {
+  "9V1QAA-L": {
+   "LAT": "1.30000",
+   "LONG": "103.80000",
+   "Locator": "OJ11AA",
+   "Location": "Singapur",
+   "nodeLocation": "Singapore East",
+   "Sysop": "433.50000 Mhz @Max,9V1QAA",
+   "SysOp": "Max 9V1QAA",
+   "tg": 0,
+   "sw": "SvxLink",
+   "swVer": "1.7.99.80"
+  },
+  "DB0QAA-L": {
+   "LAT": "",
+   "LONG": "",
+   "Locator": "JN59AA",
+   "Location": "Musterberg Bayern",
+   "nodeLocation": "Musterberg-Bayern",
+   "Sysop": "Nico-DC6QAA",
+   "SysOp": "Nico-DC6QAA",
+   "tg": 0,
+   "sw": "SvxLink",
+   "swVer": "1.8.99.11"
+  },
+  "AG0QAA-L": {
+   "tg": 0,
+   "sw": "SvxLink",
+   "swVer": "1.8.0"
+  },
+  "DA6QAA-iOS": {
+   "LAT": "50.700000",
+   "LONG": "8.900000",
+   "Locator": "JO40aa",
+   "Location": "Musterhausen",
+   "Sysop": "Theo  ",
+   "tg": 26262,
+   "sw": "JaYTrX-iOS",
+   "swVer": "0.9.0 (21)"
+  },
+  "DA0QAA": {
+   "LAT": "52.3000000",
+   "LONG": "13.40000000",
+   "Locator": "JO62aa",
+   "Location": "Musterfelde/TF - Brandenburg",
+   "nodeLocation": "Musterfelde/TF",
+   "SysOp": "Jan, DF3QAA",
+   "tg": 0,
+   "sw": "SvxLink",
+   "swVer": "1.9.99.36"
+  },
+  "DG8QAA-BS2": {
+   "LAT": "52,10000",
+   "LONG": "9,8000",
+   "Locator": "JO42AA",
+   "Location": "Musterdorf ,Niedersachsen",
+   "nodeLocation": "Deutschland",
+   "Sysop": "Tim ",
+   "SysOp": "Tim ",
+   "tg": 26235,
+   "sw": "SvxLink",
+   "swVer": "1.9.99.36"
+  },
+  "DB3QAA-DJ": {
+   "LAT": "0",
+   "LONG": "0",
+   "Locator": "X",
+   "Location": "Mobil/Portabel",
+   "nodeLocation": "Mobil ,MV",
+   "Sysop": "X, W@DB3QAA",
+   "SysOp": "DB3QAA",
+   "tg": 0,
+   "sw": "SvxLink",
+   "swVer": "1.7.99.69"
+  },
+  "DH3QAA-L": {
+   "LAT": "51.500000, ",
+   "LONG": "7.300000",
+   "Locator": "JO31AA",
+   "Location": "Musterstadt NRW",
+   "nodeLocation": "Musterstadt, NW",
+   "Sysop": "Rolf",
+   "SysOp": "Rolf",
+   "tg": 0,
+   "sw": "SvxLink",
+   "swVer": "1.9.99.36"
+  }
+ },
+ "version": "1.3.99.13+trunk.twin2@master"
+}

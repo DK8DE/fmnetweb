@@ -5,7 +5,8 @@ signierten Zertifikat (tests/devtls/, nicht im Repository), Web-Passwort
 "test" und einem Fake-Reflektor, der Sprecher simuliert, bei aktivem Sprecher
 auf der gewählten TG einen 1-kHz-Ton als Empfang schickt und alle Aufrufe
 select_tg/send_audio/end_tx protokolliert. Die „Jetzt aktiv“-Liste wird mit
-simulierten Einträgen gefüllt (kein Netzzugriff).
+simulierten Einträgen gefüllt, Namen/Orte/Positionen kommen aus einem
+Fake-Stationsverzeichnis (kein Netzzugriff).
 
 Aufruf: python tools/devserver.py [--port 8443] [--host 127.0.0.1]
 Nicht Teil des ausgelieferten Pakets.
@@ -37,6 +38,7 @@ from fmnetweb import aprs as A  # noqa: E402
 from fmnetweb import config as C  # noqa: E402
 from fmnetweb.activity import NetActivity, TgNames  # noqa: E402
 from fmnetweb.app import Station  # noqa: E402
+from fmnetweb.stations import StationDirectory  # noqa: E402
 from fmnetweb.web import make_app  # noqa: E402
 
 DEV_DIR = ROOT / "tests" / "devtls"
@@ -45,6 +47,26 @@ FRAME_SAMPLES = 320
 CALLS = ["DL1ABC", "DO7XY", "DB0ZZ", "DK2RB", "DG5MM", "DL9QRP", "DO1TST"]
 
 log = logging.getLogger("devserver")
+
+# Fake-Statusseite (Format wie die Reflektor-Statusseiten); DO1TST ohne Infos.
+FAKE_STATUS: Dict[str, Any] = {"nodes": {
+    "DL1ABC": {"SysOp": "Anna", "Location": "Lamspringe",
+               "LAT": "51.979167", "LONG": "10.041667", "Locator": "JO51ax"},
+    "DO7XY": {"Sysop": "Xaver", "nodeLocation": "München", "LAT": "", "LONG": "",
+              "Locator": "JN58td"},
+    "DB0ZZ": {"SysOp": "Relais-Team Zugspitze", "Location": "Zugspitze",
+              "LAT": "47,4211", "LONG": "10,9853"},
+    "DK2RB": {"SysOp": "Rolf", "Location": "Musterstadt NRW",
+              "LAT": "51.500000", "LONG": "7.300000"},
+    "DG5MM": {"Sysop": "433.50000 Mhz @Markus mit sehr langem Text dahinter",
+              "Location": "Teneriffa (Kanarische Inseln, Spanien)",
+              "LAT": "28.2916", "LONG": "-16.6291"},
+    "DL9QRP": {"SysOp": "Quirin", "Location": "Berlin"},
+    "DL9QRP-LANGESRUFZEICHEN": {"SysOp": "Quirin mit Langname",
+                                "Location": "Berlin-Charlottenburg-Wilmersdorf",
+                                "LAT": "52.52", "LONG": "13.405"},
+    "DO1TST": {},
+}}
 
 
 # --- Fake-Komponenten --------------------------------------------------------
@@ -89,6 +111,17 @@ class DevAprs(A.AprsBeacon):
         log.info("FAKE APRS: %s", A.build_packet(cfg, info.get("tg")).strip())
         self.last_ok_ts = time.time()
         self.last_error = ""
+
+
+class DevStations(StationDirectory):
+    """Stationsverzeichnis mit fester Fake-Statusseite statt HTTP-Abruf."""
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        async def fetch(url: str) -> Any:
+            return FAKE_STATUS
+        kw["fetch"] = fetch
+        super().__init__(["fake://status"], **{k: v for k, v in kw.items()
+                                               if k != "urls"})
 
 
 class DevTgNames(TgNames):
@@ -290,6 +323,7 @@ def write_config(path: Path, port: int, password: bool = True) -> None:
     # mit dem echten FM-Funknetz (DevReflector ist rein im Speicher).
     cfg = C.Config(servers=["fake-1.invalid", "fake-2.invalid"],
                    callsign="DF6AX", auth_key="dev", web_port=port, ca_port=8080,
+                   locator="JO51ax",
                    monitor_tgs=[262, 2622, 9990], favorite_tgs=[262, 91, 9990],
                    web_password_hash=pw_hash)
     C.save(cfg, path)
@@ -316,7 +350,7 @@ async def serve(host: str, port: int, dev_dir: Path = DEV_DIR,
 
     station = Station(cfg_path, data_dir, DevReflector,
                       activity_factory=activity_factory, tgnames_factory=DevTgNames,
-                      aprs_factory=DevAprs)
+                      aprs_factory=DevAprs, stations_factory=DevStations)
     now = time.time()
     holder["a"].handle_lastheard_json([
         {"tg": 262, "call": "DL1ABC", "ts": now - 120, "duration": 42},

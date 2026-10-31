@@ -61,8 +61,22 @@
   }
   function rememberNames(items) {
     for (const it of items) {
-      if (it && typeof it.tg === 'number' && it.name) names.set(it.tg, it.name);
+      if (it && typeof it.tg === 'number' && it.tg_name) names.set(it.tg, it.tg_name);
     }
+  }
+  // Entfernung: ganze km, ab 1000 mit Tausenderpunkt
+  function fmtKm(km) {
+    const n = Math.max(0, Math.round(Number(km)));
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' km';
+  }
+  // „Name · Ort · 23 km“ – fehlende Teile entfallen
+  function stationLine(o) {
+    if (!o) return '';
+    const parts = [];
+    if (typeof o.name === 'string' && o.name) parts.push(o.name);
+    if (typeof o.location === 'string' && o.location) parts.push(o.location);
+    if (typeof o.distance_km === 'number' && isFinite(o.distance_km)) parts.push(fmtKm(o.distance_km));
+    return parts.join(' · ');
   }
 
   let noticeTimer = 0;
@@ -229,10 +243,13 @@
     const call = st && st.callsign ? st.callsign : '';
     if (tx) {
       $('d-call').textContent = mine ? '▶ SENDE · ' + call : '▶ SENDET · anderes Gerät';
+      $('d-op').textContent = '';
     } else if (st && st.talker && st.talker.call) {
       $('d-call').textContent = '◀ ' + st.talker.call;
+      $('d-op').textContent = stationLine(st.talker);
     } else {
       $('d-call').textContent = '';
+      $('d-op').textContent = '';
     }
     renderLine();
 
@@ -287,16 +304,19 @@
       const b = el('button', 'row' + (it.tg === cur ? ' own' : ''));
       b.type = 'button';
       b.dataset.tg = String(it.tg);
+      const top = el('span', 'r-top');
       const left = el('span', 'r-left');
       left.appendChild(el('b', '', String(it.tg)));
-      const nm = it.name || tgName(it.tg);
+      const nm = it.tg_name || tgName(it.tg);
       if (nm) left.appendChild(document.createTextNode(' ' + nm));
       const right = el('span', 'r-right', '◀ ' + (it.call || '?') + ' · ');
       const t = el('span', 'since', '');
       t.dataset.since = String(it.since || 0);
       right.appendChild(t);
-      b.appendChild(left);
-      b.appendChild(right);
+      top.appendChild(left);
+      top.appendChild(right);
+      b.appendChild(top);
+      b.appendChild(el('span', 'r-sub', stationLine(it)));
       li.appendChild(b);
       ul.appendChild(li);
     }
@@ -330,11 +350,14 @@
     const ul = $('lastheard');
     ul.textContent = '';
     for (const it of lhItems) {
-      const li = el('li');
-      li.appendChild(el('span', 'mono', it.ts ? fmtClock(it.ts) : ''));
-      const nm = it.name || tgName(it.tg);
-      li.appendChild(el('span', 'grow', (it.call || '?') + ' · TG ' + it.tg + (nm ? ' ' + nm : '')));
-      li.appendChild(el('span', 'mono', fmtDur(it.duration || 0)));
+      const li = el('li', 'lh-row');
+      const top = el('div', 'lh-top');
+      top.appendChild(el('span', 'mono', it.ts ? fmtClock(it.ts) : ''));
+      const nm = it.tg_name || tgName(it.tg);
+      top.appendChild(el('span', 'grow', (it.call || '?') + ' · TG ' + it.tg + (nm ? ' ' + nm : '')));
+      top.appendChild(el('span', 'mono', fmtDur(it.duration || 0)));
+      li.appendChild(top);
+      li.appendChild(el('div', 'lh-sub', stationLine(it)));
       ul.appendChild(li);
     }
     $('lh-empty').classList.toggle('hidden', ul.children.length > 0);
