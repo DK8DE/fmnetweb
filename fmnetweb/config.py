@@ -17,8 +17,8 @@ PBKDF2_ITERATIONS = 200_000
 _CALLSIGN_RE = re.compile(r"^[A-Z0-9]{3,8}(-[A-Z0-9]{1,5})?$")
 _TG_MAX = 99_999_999
 _LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.IGNORECASE)
-_APRS_CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$")
-_APRS_SYMBOL_TABLE = re.compile(r"^[/\\A-Z0-9]$")
+_APRS_CALL_RE = APRS_CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$")
+_APRS_SYMBOL_TABLE = APRS_SYMBOL_TABLE = re.compile(r"^[/\\A-Z0-9]$")
 APRS_COMMENT_MAX = 43
 TXT_APRS_NEEDS_POS = "Für APRS wird eine Position benötigt"
 

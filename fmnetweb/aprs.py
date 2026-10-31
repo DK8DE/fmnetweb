@@ -13,12 +13,14 @@ from . import config as C
 log = logging.getLogger(__name__)
 
 FIRST_DELAY_S = 30
-RETRY_S = 300
+RETRY_S = 300  # nach Fehler; nie unter 60 s
 MIN_GAP_S = 60  # Mindestabstand bei sofortigen Meldungen (trigger)
+MIN_INTERVAL_MIN = 10
+DEFAULT_INTERVAL_MIN = 30
 CONNECT_TIMEOUT_S = 10
 LOGRESP_TIMEOUT_S = 10
 IO_TIMEOUT_S = 10
-TOCALL = "APFMNW"
+TOCALL = "APZFMN"  # APZxxx: experimenteller Bereich, ohne Registrierung erlaubt
 
 _FOLD = {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss",
          "–": "-", "—": "-", "‘": "'", "’": "'", "‚": "'", "“": '"', "”": '"',
@@ -58,18 +60,48 @@ def ascii_text(text: str) -> str:
     return "".join(ch for ch in out if 0x20 <= ord(ch) <= 0x7E)
 
 
+def interval_s(cfg: C.Config) -> int:
+    """Meldeintervall in Sekunden – auch bei beschädigter Datei nie unter 10 min."""
+    try:
+        n = int(cfg.aprs_interval_min)
+    except (TypeError, ValueError):
+        n = DEFAULT_INTERVAL_MIN
+    return max(MIN_INTERVAL_MIN, n) * 60
+
+
+def checked_callsign(cfg: C.Config) -> str:
+    """APRS-Rufzeichen; ValueError, wenn es nicht dem gültigen Format entspricht."""
+    try:
+        call = C.aprs_callsign(cfg)
+    except (AttributeError, TypeError):
+        call = ""
+    if not isinstance(call, str) or not C.APRS_CALL_RE.match(call):
+        raise ValueError("Ungültiges APRS-Rufzeichen in der Konfiguration – keine Meldung.")
+    return call
+
+
+def checked_symbol(cfg: C.Config) -> str:
+    sym = cfg.aprs_symbol
+    if (not isinstance(sym, str) or len(sym) != 2
+            or not C.APRS_SYMBOL_TABLE.match(sym[0]) or not 0x21 <= ord(sym[1]) <= 0x7E):
+        raise ValueError("Ungültiges APRS-Symbol in der Konfiguration – keine Meldung.")
+    return sym
+
+
 def build_packet(cfg: C.Config, tg: Optional[int]) -> str:
+    """Positionspaket; ValueError (deutsch) bei ungültigen Werten (Datei nicht geprüft)."""
+    call = checked_callsign(cfg)
+    symbol = checked_symbol(cfg)
     pos = C.position(cfg)
     if pos is None:
-        raise ValueError("keine Position")
-    symbol = cfg.aprs_symbol if len(cfg.aprs_symbol) == 2 else "/r"
-    comment = cfg.aprs_comment.strip()
+        raise ValueError("Keine Position eingestellt – keine Meldung.")
+    comment = str(cfg.aprs_comment or "").strip()
     if tg:
         comment = (comment + " TG %d" % tg).strip()
-    comment = ascii_text(comment)[:C.APRS_COMMENT_MAX]
+    comment = ascii_text(comment)[:C.APRS_COMMENT_MAX]  # nur 0x20–0x7E: kein CR/LF
     return "%s>%s,TCPIP*:!%s%s%s%s%s\r\n" % (
-        ascii_text(C.aprs_callsign(cfg)), TOCALL, format_lat(pos[0]), symbol[0],
-        format_lon(pos[1]), symbol[1], comment)
+        call, TOCALL, format_lat(pos[0]), symbol[0], format_lon(pos[1]), symbol[1],
+        comment)
 
 
 def _split_server(server: str) -> Tuple[str, int]:
@@ -124,6 +156,8 @@ class AprsBeacon:
     async def send_once(self) -> bool:
         """Eine Meldung senden; Fehler werden protokolliert, nie geworfen."""
         cfg = self._cfg()
+        if not C.aprs_active(cfg):
+            return False  # inzwischen abgeschaltet: nichts senden
         self._last_send = self._clock()
         writer = None
         try:
@@ -134,7 +168,7 @@ class AprsBeacon:
                 if isinstance(t, int) and not isinstance(t, bool) and t > 0:
                     tg = t
             packet = build_packet(cfg, tg)
-            call = ascii_text(C.aprs_callsign(cfg))
+            call = checked_callsign(cfg)
             host, port = _split_server(cfg.aprs_server)
             reader, writer = await asyncio.wait_for(
                 self._connect(host, port), CONNECT_TIMEOUT_S)
@@ -223,10 +257,12 @@ class AprsBeacon:
                     if gap > 0:
                         await self._sleep(gap)
                         ev.clear()
+                        if not C.aprs_active(self._cfg()):
+                            continue  # während der Pause abgeschaltet
                 ok = await self.send_once()
-                delay = self._cfg().aprs_interval_min * 60 if ok else RETRY_S
+                delay = interval_s(self._cfg()) if ok else max(60, RETRY_S)
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
                 log.exception("Fehler in der APRS-Bake")
-                delay = RETRY_S
+                delay = max(60, RETRY_S)

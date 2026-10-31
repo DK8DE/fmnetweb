@@ -98,10 +98,10 @@ def test_ascii_fold():
 def test_packet_format():
     cfg = _cfg(aprs_comment="FMNetWeb FM-Funknetz")
     pkt = A.build_packet(cfg, 262)
-    assert pkt == "DL1ABC-10>APFMNW,TCPIP*:!5100.37N/00812.64ErFMNetWeb FM-Funknetz TG 262\r\n"
+    assert pkt == "DL1ABC-10>APZFMN,TCPIP*:!5100.37N/00812.64ErFMNetWeb FM-Funknetz TG 262\r\n"
     pkt = A.build_packet(_cfg(aprs_symbol="\\k", aprs_callsign="DL1ABC-7",
                               aprs_comment="Grüße"), None)
-    assert pkt == "DL1ABC-7>APFMNW,TCPIP*:!5100.37N\\00812.64EkGruesse\r\n"
+    assert pkt == "DL1ABC-7>APZFMN,TCPIP*:!5100.37N\\00812.64EkGruesse\r\n"
 
 
 def test_packet_comment_truncated_to_43():
@@ -127,7 +127,7 @@ async def test_send_once_against_fake_server(server):
                              % (A.aprs_passcode("DL1ABC"), __version__)]
     await wait_until(lambda: server.packets)
     assert server.packets == [
-        "DL1ABC-10>APFMNW,TCPIP*:!5100.37N/00812.64ErGruesse aus Koeln TG 262\r\n"]
+        "DL1ABC-10>APZFMN,TCPIP*:!5100.37N/00812.64ErGruesse aus Koeln TG 262\r\n"]
     st = b.status()
     assert st == {"enabled": True, "last_ok_ts": 1234.5, "last_error": ""}
 
@@ -277,3 +277,92 @@ async def test_stop_cancels_cleanly_while_connecting():
     b.trigger()
     await asyncio.wait_for(started.wait(), 2)
     await asyncio.wait_for(b.stop(), 2)
+
+
+# --- Fix-Runde 1: Abschalten, beschädigte Konfiguration, Tocall --------------
+
+def test_tocall_experimental():
+    assert A.TOCALL == "APZFMN"
+    assert ">APZFMN,TCPIP*:" in A.build_packet(_cfg(), None)
+
+
+async def test_disabled_during_gap_sends_nothing(server):
+    holder = {"cfg": _cfg(server.port)}
+    t = [100.0]
+    delays: List[float] = []
+
+    async def sleep(d: float) -> None:
+        delays.append(d)
+        if d == A.MIN_GAP_S - 10.0:
+            holder["cfg"] = _cfg(server.port, aprs_enabled=False)  # während der Pause aus
+            await asyncio.sleep(0)
+            return
+        if d > 100:
+            await asyncio.Event().wait()
+        await asyncio.sleep(0)
+
+    b = A.AprsBeacon(lambda: holder["cfg"], sleep=sleep, clock=lambda: t[0])
+    await b.start()
+    try:
+        await wait_until(lambda: len(server.packets) == 1)
+        t[0] = 110.0
+        b.trigger()
+        await wait_until(lambda: A.MIN_GAP_S - 10.0 in delays)
+        for _ in range(50):
+            await asyncio.sleep(0.005)
+        assert server.connections == 1
+    finally:
+        await b.stop()
+
+
+async def test_send_once_rechecks_active(server):
+    cfg = _cfg(server.port, aprs_enabled=False)
+    b = A.AprsBeacon(lambda: cfg)
+    assert await b.send_once() is False
+    assert server.connections == 0
+
+
+@pytest.mark.parametrize("over, word", [
+    (dict(aprs_symbol="/\r"), "Symbol"),
+    (dict(aprs_symbol="/ "), "Symbol"),
+    (dict(aprs_symbol="xr"), "Symbol"),
+    (dict(aprs_symbol="/rr"), "Symbol"),
+    (dict(aprs_callsign="DL1ABC>X"), "Rufzeichen"),
+    (dict(aprs_callsign="DL1:AB"), "Rufzeichen"),
+    (dict(callsign="DL,1ABC"), "Rufzeichen"),
+])
+async def test_damaged_config_refuses_to_send(server, over, word):
+    cfg = _cfg(server.port, **over)
+    b = A.AprsBeacon(lambda: cfg)
+    assert await b.send_once() is False
+    assert server.connections == 0
+    assert word in b.status()["last_error"]
+
+
+def test_comment_control_chars_removed():
+    pkt = A.build_packet(_cfg(aprs_comment="Hallo\r\nDL9XX>APRS:!evil\x00\t"), None)
+    assert pkt.count("\r\n") == 1 and pkt.endswith("\r\n")
+    assert "\n" not in pkt[:-2] and "\r" not in pkt[:-2] and "\x00" not in pkt
+
+
+@pytest.mark.parametrize("value, expected", [
+    (0, 600), (-5, 600), (9, 600), ("x", 1800), (None, 1800), (True, 600),
+    ("15", 900), (15, 900), (120, 7200)])
+def test_interval_clamped(value, expected):
+    assert A.interval_s(_cfg(aprs_interval_min=value)) == expected
+
+
+async def test_loop_with_zero_interval_no_flood(server):
+    cfg = _cfg(server.port, aprs_interval_min=0)
+    sl = Sleeper(block_after=2)
+    b = A.AprsBeacon(lambda: cfg, sleep=sl)
+    await b.start()
+    try:
+        await wait_until(lambda: len(sl.delays) >= 2)
+        assert sl.delays[:2] == [30, 600]
+    finally:
+        await b.stop()
+
+
+def test_retry_delay_at_least_60s():
+    assert A.RETRY_S >= 60

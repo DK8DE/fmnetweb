@@ -131,10 +131,23 @@
     return { status: r.status, data };
   }
 
+  // Zuletzt geladene (vom Dienst normalisierte) Einstellungen
+  let current = null;
+  // Änderungen hieran führen zur Neuanmeldung am Reflektor (wie in app.py)
+  const REFLECTOR_KEYS = ['servers', 'port', 'callsign', 'default_tg', 'sw', 'sw_ver'];
+  // Stationsinfos: werden ohne Neuanmeldung übertragen
+  const INFO_KEYS = ['locator', 'lat', 'lon', 'qth', 'sysop', 'website'];
+
+  function differs(a, b, keys) {
+    if (!a || !b) return true;
+    return keys.some((k) => listText(a[k]) !== listText(b[k]));
+  }
+
   async function load() {
     try {
       const { data } = await api('GET', '/api/settings');
       if (!data) throw new Error('Keine Daten');
+      current = data;
       const servers = Array.isArray(data.servers) ? data.servers : [];
       $('server1').value = servers[0] || '';
       $('server2').value = servers.slice(1).join(', ');
@@ -185,7 +198,9 @@
     const btn = $('save');
     btn.disabled = true;
     try {
-      const { status, data } = await api('POST', '/api/settings', collect());
+      const payload = collect();
+      const before = current;
+      const { status, data } = await api('POST', '/api/settings', payload);
       if (data && data.ok) {
         $('auth_key').value = '';
         $('web_password').value = '';
@@ -194,8 +209,14 @@
           setTimeout(() => { location.href = data.redirect; }, 3000);
           return;
         }
-        setResult('Gespeichert. Die Verbindung wird mit den neuen Werten aufgebaut.');
         await load();
+        if (payload.auth_key || differs(before, current, REFLECTOR_KEYS)) {
+          setResult('Gespeichert. Die Verbindung wird mit den neuen Werten aufgebaut.');
+        } else if (differs(before, current, INFO_KEYS)) {
+          setResult('Gespeichert – Stationsinfos übertragen');
+        } else {
+          setResult('Gespeichert.');
+        }
       } else if (data && data.errors) {
         showErrors(data.errors);
       } else {
