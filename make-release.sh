@@ -4,9 +4,15 @@
 #   dist/latest.txt                  "<version> <sha256>"
 #   dist/install.sh                  Installer zum Herunterladen
 #   dist/anleitung.html              Anleitung (falls vorhanden)
+#
+# Das Paket entsteht nur aus eingechecktem Inhalt (git archive HEAD), nie aus
+# dem Arbeitsverzeichnis. Nicht eingecheckte Änderungen in ausgelieferten
+# Pfaden führen zum Abbruch.
 set -euo pipefail
 
 cd "$(dirname "$0")"
+
+command -v git >/dev/null 2>&1 || { echo "Fehler: git wird benötigt." >&2; exit 1; }
 
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' fmnetweb/__init__.py)"
 if [ -z "$VERSION" ]; then
@@ -30,13 +36,10 @@ for f in "${CONTENT[@]}"; do
     fi
 done
 
-# Das Paket entsteht nur aus eingecheckten Dateien (git archive HEAD), nie aus
-# dem Arbeitsverzeichnis. Nicht eingecheckte Änderungen in ausgelieferten
-# Pfaden führen zum Abbruch.
-command -v git >/dev/null 2>&1 || { echo "Fehler: git wird benötigt." >&2; exit 1; }
 SHIPPED=("${CONTENT[@]}" make-release.sh)
 if [ -f docs/anleitung.html ]; then SHIPPED+=(docs/anleitung.html); fi
-DIRTY="$(git status --porcelain --untracked-files=all -- "${SHIPPED[@]}" \n    | grep -Ev '(__pycache__/|\.pyc$|\.local\.json$|\.key$|\.crt$|\.pem$)' || true)"
+DIRTY="$(git status --porcelain --untracked-files=all -- "${SHIPPED[@]}" \
+    | grep -Ev '(__pycache__/|\.pyc$|\.local\.json$|\.key$|\.crt$|\.pem$)' || true)"
 if [ -n "$DIRTY" ]; then
     echo "Fehler: Es gibt nicht eingecheckte Änderungen in ausgelieferten Dateien:" >&2
     echo "$DIRTY" >&2
@@ -51,9 +54,13 @@ for f in "${CONTENT[@]}"; do
 done
 
 mkdir -p dist
-rm -f "dist/$NAME.tar.gz" dist/latest.txt dist/install.sh dist/anleitung.html
+rm -f "$TARBALL" dist/latest.txt dist/install.sh dist/anleitung.html
 
-git archive --format=tar --prefix="$NAME/" HEAD -- "${CONTENT[@]}" \n    ':(exclude,glob)**/__pycache__/**' ':(exclude,glob)**/*.pyc' \n    ':(exclude,glob)**/*.local.json' ':(exclude,glob)**/*.key' \n    ':(exclude,glob)**/*.crt' ':(exclude,glob)**/*.pem' \n    | gzip -n -9 > "$TARBALL"
+git archive --format=tar --prefix="$NAME/" HEAD -- "${CONTENT[@]}" \
+    ':(exclude,glob)**/__pycache__/**' ':(exclude,glob)**/*.pyc' \
+    ':(exclude,glob)**/*.local.json' ':(exclude,glob)**/*.key' \
+    ':(exclude,glob)**/*.crt' ':(exclude,glob)**/*.pem' \
+    | gzip -n -9 > "$TARBALL"
 
 SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
 printf '%s %s\n' "$VERSION" "$SHA" > dist/latest.txt
