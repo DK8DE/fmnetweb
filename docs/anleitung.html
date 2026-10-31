@@ -150,11 +150,14 @@ Als APRS-Rufzeichen eines mit gültiger SSID (-1 bis -15) verwenden, nicht den A
 <pre><code>journalctl -u fmnetweb -f</code></pre>
 <p>Dienst neu starten: <code>sudo systemctl restart fmnetweb</code></p>
 <h2>9. Update und Deinstallation</h2>
-<p><strong>Update:</strong> Den Installer einfach noch einmal ausführen:</p>
+<p><strong>Update-Prüfung:</strong> FMNetWeb fragt beim Start des Geräts und danach einmal täglich bei df6ax.de nach, ob es eine neue Version gibt. Installiert wird dabei nichts.</p>
+<p><strong>Update installieren:</strong> Ist eine neue Version da, zeigt die Hauptseite einen kleinen Punkt am Zahnrad. Unter <strong>Einstellungen → Über FMNetWeb</strong> steht dann „Update verfügbar: …“. Ein Klick auf <strong>Update installieren</strong> und die Bestätigung im Dialog laden das Paket, prüfen seine Prüfsumme und installieren es. Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt; danach lädt die Seite von selbst neu. Mit <strong>Nach Update suchen</strong> lässt sich jederzeit sofort prüfen.</p>
+<p>Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in <code>/var/log/fmnetweb-update.log</code>.</p>
+<p><strong>Was übertragen wird:</strong> Bei der Update-Prüfung übermittelt FMNetWeb an df6ax.de die Softwareversion, eine anonyme Geräte-ID (ein Prüfwert, aus dem sich das Gerät nicht ablesen lässt) und – sofern nicht abgeschaltet – das Rufzeichen. Das dient nur der Übersicht, wie viele Installationen welche Version nutzen. Das Rufzeichen lässt sich unter <strong>Einstellungen → Über FMNetWeb</strong> mit „Rufzeichen bei der Update-Prüfung mitsenden“ abschalten.</p>
+<p><strong>Update von Hand:</strong> Alternativ den Installer noch einmal ausführen – er holt ebenfalls die neueste Version:</p>
 <pre><code>wget https://df6ax.de/fmnetweb/install.sh
 sudo bash install.sh</code></pre>
-<p>Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl, läuft die alte Version weiter.</p>
-<p><strong>Deinstallation:</strong> Entfernt Dienst, Programm, Einstellungen und Zertifikate:</p>
+<p><strong>Deinstallation:</strong> Entfernt Dienst, Update-Prüfung, Programm, Einstellungen und Zertifikate:</p>
 <pre><code>sudo bash install.sh --uninstall</code></pre>
 <p>Installierte Systempakete bleiben erhalten.</p>
 <h2>10. Lizenz und Autor</h2>

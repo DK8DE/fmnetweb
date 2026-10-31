@@ -170,16 +170,22 @@ Dienst neu starten: `sudo systemctl restart fmnetweb`
 
 ## 9. Update und Deinstallation
 
-**Update:** Den Installer einfach noch einmal ausführen:
+**Update-Prüfung:** FMNetWeb fragt beim Start des Geräts und danach einmal täglich bei df6ax.de nach, ob es eine neue Version gibt. Installiert wird dabei nichts.
+
+**Update installieren:** Ist eine neue Version da, zeigt die Hauptseite einen kleinen Punkt am Zahnrad. Unter **Einstellungen → Über FMNetWeb** steht dann „Update verfügbar: …“. Ein Klick auf **Update installieren** und die Bestätigung im Dialog laden das Paket, prüfen seine Prüfsumme und installieren es. Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt; danach lädt die Seite von selbst neu. Mit **Nach Update suchen** lässt sich jederzeit sofort prüfen.
+
+Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in `/var/log/fmnetweb-update.log`.
+
+**Was übertragen wird:** Bei der Update-Prüfung übermittelt FMNetWeb an df6ax.de die Softwareversion, eine anonyme Geräte-ID (ein Prüfwert, aus dem sich das Gerät nicht ablesen lässt) und – sofern nicht abgeschaltet – das Rufzeichen. Das dient nur der Übersicht, wie viele Installationen welche Version nutzen. Das Rufzeichen lässt sich unter **Einstellungen → Über FMNetWeb** mit „Rufzeichen bei der Update-Prüfung mitsenden“ abschalten.
+
+**Update von Hand:** Alternativ den Installer noch einmal ausführen – er holt ebenfalls die neueste Version:
 
 ```
 wget https://df6ax.de/fmnetweb/install.sh
 sudo bash install.sh
 ```
 
-Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl, läuft die alte Version weiter.
-
-**Deinstallation:** Entfernt Dienst, Programm, Einstellungen und Zertifikate:
+**Deinstallation:** Entfernt Dienst, Update-Prüfung, Programm, Einstellungen und Zertifikate:
 
 ```
 sudo bash install.sh --uninstall
