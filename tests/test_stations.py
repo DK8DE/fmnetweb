@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from pathlib import Path
 from typing import Any, Dict, List
 
 import pytest
 
 from fmnetweb import config as C
-from fmnetweb.stations import DEFAULT_URLS, StationDirectory, distance_km
+from fmnetweb.stations import DEFAULT_URLS, StationDirectory, distance_km, parse_status
 
 SAMPLE = Path(__file__).parent / "data" / "status.sample.json"
 
@@ -137,9 +138,63 @@ async def test_merges_both_urls_and_tolerates_one_failure(tmp_path):
     assert d.lookup("DL1A")["name"] == "A"
     assert d.lookup("DL2B")["name"] == "B"      # Eintrag mit Infos gewinnt
     assert d.lookup("DL3C")["name"] == "C"
+    # u2 fällt aus: u1 wird aktualisiert, Einträge von u2 bleiben erhalten
+    f.results["u1"] = {"nodes": {"DL1A": {"SysOp": "A neu"}}}
     f.results["u2"] = OSError("weg")
-    assert await d.refresh() is True             # u1 allein reicht
-    assert d.lookup("DL3C") is None
+    assert await d.refresh() is True
+    assert d.lookup("DL1A")["name"] == "A neu"
+    assert d.lookup("DL3C")["name"] == "C"
+    assert d.lookup("DL2B")["name"] == "B"
+    # u2 liefert Unbrauchbares: zählt ebenfalls als Ausfall
+    f.results["u2"] = {"nodes": "kaputt"}
+    assert await d.refresh() is True
+    assert d.lookup("DL3C")["name"] == "C"
+    # beide erfolgreich: veraltete Einträge verschwinden
+    f.results["u2"] = {"nodes": {"DL3C": {"SysOp": "C"}}}
+    assert await d.refresh() is True
+    assert d.lookup("DL2B") is None
+    assert d.lookup("DL3C")["name"] == "C"
+
+
+async def test_partial_failure_keeps_cache_complete(tmp_path):
+    cache = tmp_path / "stations.json"
+    f = FakeFetch({"u1": {"nodes": {"DL1A": {"SysOp": "A"}}},
+                   "u2": {"nodes": {"DL3C": {"SysOp": "C"}}}})
+    d = StationDirectory(["u1", "u2"], cache_path=cache, fetch=f)
+    assert await d.refresh() is True
+    f.results["u2"] = OSError("weg")
+    assert await d.refresh() is True
+    cached = json.loads(cache.read_text(encoding="utf-8"))["nodes"]
+    assert set(cached) == {"DL1A", "DL3C"}
+
+
+async def test_parse_and_cache_write_run_off_the_event_loop(tmp_path):
+    loop_thread = threading.get_ident()
+    seen: List[int] = []
+
+    def parse(raw: Any) -> Dict[str, Any]:
+        seen.append(threading.get_ident())
+        return parse_status(raw)
+
+    raw = json.dumps(sample()).encode("utf-8")     # wie vom HTTP-Abruf: Bytes
+    d = StationDirectory(["u1", "u2"], cache_path=tmp_path / "stations.json",
+                         fetch=FakeFetch({"u1": raw, "u2": raw.decode("utf-8")}),
+                         parse=parse)
+    import fmnetweb.stations as S
+    writes: List[int] = []
+    orig = S.os.replace
+
+    def spy_replace(a: Any, b: Any) -> None:
+        writes.append(threading.get_ident())
+        orig(a, b)
+    S.os.replace = spy_replace
+    try:
+        assert await d.refresh() is True
+    finally:
+        S.os.replace = orig
+    assert len(seen) == 2 and all(t != loop_thread for t in seen)
+    assert writes and all(t != loop_thread for t in writes)
+    assert d.lookup("9V1QAA-L")["name"] == "Max 9V1QAA"
 
 
 async def test_failure_keeps_old_state(tmp_path):

@@ -69,14 +69,17 @@
     const n = Math.max(0, Math.round(Number(km)));
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' km';
   }
-  // „Name · Ort · 23 km“ – fehlende Teile entfallen
-  function stationLine(o) {
-    if (!o) return '';
+  // „Name · Ort · 23 km“ – fehlende Teile entfallen. Name/Ort werden bei
+  // Platzmangel gekürzt (…), die Entfernung steht in eigenem Span und bleibt sichtbar.
+  function fillStation(box, o) {
+    box.textContent = '';
+    if (!o) return;
     const parts = [];
     if (typeof o.name === 'string' && o.name) parts.push(o.name);
     if (typeof o.location === 'string' && o.location) parts.push(o.location);
-    if (typeof o.distance_km === 'number' && isFinite(o.distance_km)) parts.push(fmtKm(o.distance_km));
-    return parts.join(' · ');
+    const hasKm = typeof o.distance_km === 'number' && isFinite(o.distance_km);
+    if (parts.length) box.appendChild(el('span', 'st-text', parts.join(' · ')));
+    if (hasKm) box.appendChild(el('span', 'st-km', fmtKm(o.distance_km)));
   }
 
   let noticeTimer = 0;
@@ -246,7 +249,7 @@
       $('d-op').textContent = '';
     } else if (st && st.talker && st.talker.call) {
       $('d-call').textContent = '◀ ' + st.talker.call;
-      $('d-op').textContent = stationLine(st.talker);
+      fillStation($('d-op'), st.talker);
     } else {
       $('d-call').textContent = '';
       $('d-op').textContent = '';
@@ -316,7 +319,9 @@
       top.appendChild(left);
       top.appendChild(right);
       b.appendChild(top);
-      b.appendChild(el('span', 'r-sub', stationLine(it)));
+      const sub = el('span', 'r-sub');
+      fillStation(sub, it);
+      b.appendChild(sub);
       li.appendChild(b);
       ul.appendChild(li);
     }
@@ -357,7 +362,9 @@
       top.appendChild(el('span', 'grow', (it.call || '?') + ' · TG ' + it.tg + (nm ? ' ' + nm : '')));
       top.appendChild(el('span', 'mono', fmtDur(it.duration || 0)));
       li.appendChild(top);
-      li.appendChild(el('div', 'lh-sub', stationLine(it)));
+      const sub = el('div', 'lh-sub');
+      fillStation(sub, it);
+      li.appendChild(sub);
       ul.appendChild(li);
     }
     $('lh-empty').classList.toggle('hidden', ul.children.length > 0);

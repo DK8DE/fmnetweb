@@ -95,7 +95,14 @@ def _score(e: Entry) -> int:
 
 
 def parse_status(data: Any) -> Dict[str, Entry]:
-    """Alle Nodes einer Statusseite; ValueError bei unbekanntem Format."""
+    """Alle Nodes einer Statusseite; ValueError bei unbekanntem Format.
+
+    ``data`` darf bereits dekodiert sein oder als JSON-Text/-Bytes vorliegen.
+    """
+    if isinstance(data, (bytes, bytearray)):
+        data = json.loads(bytes(data).decode("utf-8", errors="replace"))
+    elif isinstance(data, str):
+        data = json.loads(data)
     if not isinstance(data, dict) or not isinstance(data.get("nodes"), dict):
         raise ValueError("Statusseite ohne nodes-Objekt")
     out: Dict[str, Entry] = {}
@@ -111,7 +118,8 @@ async def _http_fetch(url: str) -> Any:
     async with aiohttp.ClientSession(timeout=timeout) as s:
         async with s.get(url) as r:
             r.raise_for_status()
-            return await r.json(content_type=None)
+            # nur die Rohdaten; JSON-Dekodierung läuft im Thread-Pool
+            return await r.read()
 
 
 class StationDirectory:
@@ -122,11 +130,13 @@ class StationDirectory:
                  interval_s: float = 300.0,
                  fetch: Optional[Callable[[str], Awaitable[Any]]] = None,
                  clock: Callable[[], float] = time.time,
-                 on_update: Optional[Callable[[], None]] = None) -> None:
+                 on_update: Optional[Callable[[], None]] = None,
+                 parse: Callable[[Any], Dict[str, Entry]] = parse_status) -> None:
         self.urls = list(DEFAULT_URLS if urls is None else urls)
         self.cache_path = Path(cache_path) if cache_path is not None else None
         self.interval_s = interval_s
         self._fetch = fetch or _http_fetch
+        self._parse = parse
         self._clock = clock
         self.on_update = on_update
         self.updated_ts: Optional[float] = None
@@ -147,39 +157,84 @@ class StationDirectory:
     def __len__(self) -> int:
         return len(self._nodes)
 
-    def _set(self, nodes: Dict[str, Entry]) -> None:
+    @staticmethod
+    def _index(nodes: Dict[str, Entry]) -> Dict[str, str]:
         lower: Dict[str, str] = {}
         for call in nodes:
             lower.setdefault(call.lower(), call)
+        return lower
+
+    def _set(self, nodes: Dict[str, Entry], lower: Optional[Dict[str, str]] = None) -> None:
         self._nodes = nodes
-        self._lower = lower
+        self._lower = lower if lower is not None else self._index(nodes)
 
     # --- Laden ----------------------------------------------------------
     async def refresh(self) -> bool:
-        """Lädt alle Statusseiten; ersetzt das Verzeichnis nur bei Erfolg."""
-        merged: Dict[str, Entry] = {}
+        """Lädt alle Statusseiten und aktualisiert das Verzeichnis.
+
+        Nur der HTTP-Abruf läuft im Event-Loop; Dekodieren, Zusammenführen und
+        Cache schreiben laufen im Thread-Pool, damit der Audiotakt nicht stockt.
+        Fällt eine Seite aus, bleiben deren Einträge aus dem alten Stand erhalten;
+        nur wenn alle Seiten geliefert haben, verschwinden veraltete Einträge.
+        """
+        raws: List[Tuple[str, Any]] = []
         for url in self.urls:
             try:
-                nodes = parse_status(await self._fetch(url))
+                raws.append((url, await self._fetch(url)))
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # Netz, JSON, Format – alter Stand bleibt
+            except Exception as e:  # Netz – alter Stand bleibt
                 log.warning("Statusseite %s nicht abrufbar: %s", url, e)
-                continue
-            for call, e in nodes.items():
-                old = merged.get(call)
-                if old is None or _score(e) > _score(old):
-                    merged[call] = e
-        if not merged:
+        if not raws:
             return False
-        self._set(merged)
-        self.updated_ts = self._clock()
-        self._save_cache()
+        loop = asyncio.get_running_loop()
+        ts = self._clock()
+        result = await loop.run_in_executor(None, self._build, raws, self._nodes, ts)
+        if result is None:
+            return False
+        nodes, lower = result
+        self._set(nodes, lower)
+        self.updated_ts = ts
         return True
 
+    def _build(self, raws: List[Tuple[str, Any]], old: Dict[str, Entry],
+               ts: float) -> Optional[Tuple[Dict[str, Entry], Dict[str, str]]]:
+        """Thread-Pool: dekodieren, zusammenführen, Cache schreiben."""
+        merged: Dict[str, Entry] = {}
+        ok = 0
+        for url, raw in raws:
+            try:
+                nodes = self._parse(raw)
+            except Exception as e:  # JSON, Format – Quelle gilt als ausgefallen
+                log.warning("Statusseite %s unbrauchbar: %s", url, e)
+                continue
+            if not nodes:
+                log.warning("Statusseite %s ohne Einträge", url)
+                continue
+            ok += 1
+            for call, e in nodes.items():
+                prev = merged.get(call)
+                if prev is None or _score(e) > _score(prev):
+                    merged[call] = e
+        if not ok:
+            return None
+        if ok < len(self.urls):
+            # Teilerfolg: Einträge der ausgefallenen Seite(n) behalten
+            combined = dict(old)
+            combined.update(merged)
+            merged = combined
+        self._save_cache(merged, ts)
+        return merged, self._index(merged)
+
     def load_cache(self) -> None:
+        loaded = self._read_cache()
+        if loaded:
+            self._set(*loaded)
+
+    def _read_cache(self) -> Optional[Tuple[Dict[str, Entry], Dict[str, str]]]:
+        """Liest den Cache (auch im Thread-Pool aufrufbar, ändert nichts)."""
         if self.cache_path is None:
-            return
+            return None
         try:
             data = json.loads(self.cache_path.read_text(encoding="utf-8"))
             raw = data.get("nodes") if isinstance(data, dict) else None
@@ -197,20 +252,19 @@ class StationDirectory:
                                "lat": lat, "lon": lon,
                                "locator": _text(e.get("locator"))}
         except FileNotFoundError:
-            return
+            return None
         except (OSError, ValueError, AttributeError) as e:
             log.warning("Stations-Cache unlesbar: %s", e)
-            return
-        if nodes:
-            self._set(nodes)
+            return None
+        return (nodes, self._index(nodes)) if nodes else None
 
-    def _save_cache(self) -> None:
+    def _save_cache(self, nodes: Dict[str, Entry], ts: Optional[float]) -> None:
         if self.cache_path is None:
             return
         try:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.cache_path.with_name(self.cache_path.name + ".tmp")
-            tmp.write_text(json.dumps({"ts": self.updated_ts, "nodes": self._nodes},
+            tmp.write_text(json.dumps({"ts": ts, "nodes": nodes},
                                       ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.cache_path)
         except OSError as e:
@@ -220,7 +274,9 @@ class StationDirectory:
     async def start(self) -> None:
         if self._task is not None:
             return
-        self.load_cache()
+        loaded = await asyncio.get_running_loop().run_in_executor(None, self._read_cache)
+        if loaded and not self._nodes:
+            self._set(*loaded)
         self._task = asyncio.get_running_loop().create_task(self._loop())
 
     async def stop(self) -> None:

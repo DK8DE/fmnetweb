@@ -450,18 +450,25 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 :root { --row-h: 50px; --lh-h: 44px; }
 /* Display: eigene Zeile unter dem Rufzeichen, feste Höhe auch wenn leer */
 .d-op {
+  display: flex; justify-content: center;
   height: 16px; line-height: 16px;
   font-size: 12px; opacity: .85;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; overflow: hidden;
 }
 /* Jetzt aktiv: zweizeilige Zeile mit fester Höhe */
 .row { flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; }
 .row .r-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; line-height: 19px; }
 .row .r-sub, .lh-sub {
+  display: flex; min-width: 0;
   height: 15px; line-height: 15px;
   font-size: 12px; color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; overflow: hidden;
 }
+/* Name · Ort wird gekürzt, die Entfernung nie */
+.st-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.st-km { flex: none; white-space: pre; }
+.r-sub .st-km, .lh-sub .st-km { margin-left: auto; padding-left: 8px; }
+.d-op .st-text + .st-km::before { content: " · "; }
 /* Zuletzt gehört: zweizeilige Einträge mit fester Höhe */
 .plain li.lh-row {
   display: flex; flex-direction: column; justify-content: center; gap: 1px;
