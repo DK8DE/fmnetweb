@@ -352,6 +352,19 @@ for point in vor_stopp nach_stopp; do
 done
 [ "$(sha256sum /etc/fmnetweb/config.json | cut -d' ' -f1)" = "$SUM_BEFORE" ] || fail "Konfiguration nach Fehlertests verändert"
 
+echo "== Fehler bei den Nacharbeiten (neue Version läuft schon)"
+rc=0
+FMNW_TEST_FAIL=nach_start bash "$ROOT/install/install.sh" --noninteractive >"$LOG" 2>&1 || rc=$?
+[ "$rc" -eq 3 ] || { cat "$LOG"; fail "nach_start: Exit-Code $rc statt 3"; }
+grep -q "Neue Version .* läuft, Nacharbeiten fehlgeschlagen: Testabbruch an Stelle 'nach_start'" "$LOG" \
+    || { cat "$LOG"; fail "nach_start: Meldung fehlt"; }
+if grep -q "alte Version läuft weiter\|bisherige Version" "$LOG"; then
+    cat "$LOG"; fail "nach_start: meldet fälschlich die alte Version"
+fi
+[ "$(systemctl is-active fmnetweb)" = "active" ] || fail "nach_start: Dienst nicht aktiv"
+wait_for 20 is_200 -k -L "https://localhost:$WEB_PORT/login" || fail "nach_start: Dienst nicht erreichbar"
+ok "Abbruch 'nach_start': Exit-Code 3, Meldung 'Neue Version … läuft, Nacharbeiten fehlgeschlagen'"
+
 # set_bad_sha – Prüfsumme in version.json verfälschen (Original in version.json.bak)
 set_bad_sha() {
     cp "$WWW/version.json" "$WWW/version.json.bak"
@@ -381,6 +394,22 @@ st_is current || fail "Prüfung: Status $(cat "$STATUS")"
 grep -q "^/version.json FMNetWeb/[^ ]* (build $BUILD1; id=[0-9a-f]\{12\}; call=N0CALL-T)$" "$UA_LOG" \
     || { cat "$UA_LOG"; fail "User-Agent unerwartet"; }
 ok "Status 'current', User-Agent mit Build, Geräte-ID und Rufzeichen N0CALL-T (Schreibweise exakt)"
+
+echo "== Viele Anforderungen hintereinander sperren die Prüfung nicht (Startlimit)"
+for u in fmnetweb-update-check.service fmnetweb-update-install.service; do
+    [ "$(systemctl show -p StartLimitIntervalUSec --value "$u")" = "0" ] || fail "$u: Startlimit aktiv"
+done
+for _ in $(seq 1 15); do
+    request_as_service check
+    sleep 0.2
+done
+wait_for 60 test ! -e /var/lib/fmnetweb/update-request-check || fail "Anforderung bleibt liegen"
+wait_for 60 bash -c '! systemctl is-active --quiet fmnetweb-update-check.service' || fail "Prüfung endet nicht"
+[ "$(systemctl is-active fmnetweb-update-check.path)" = "active" ] \
+    || { systemctl status fmnetweb-update-check.path --no-pager; fail "check.path nach vielen Anforderungen nicht aktiv"; }
+run_via_path check 90 current error || fail "Prüfung nach vielen Anforderungen endet nicht"
+st_is current || fail "Prüfung nach vielen Anforderungen: $(cat "$STATUS")"
+ok "15 Anforderungen in 3 s: .path-Unit bleibt aktiv, nächste Prüfung läuft"
 
 BUILD2=$((BUILD1 + 1))
 echo "== Neuer Build $BUILD2 auf dem Update-Server"

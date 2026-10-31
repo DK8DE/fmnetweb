@@ -64,8 +64,12 @@ WEB_PORT=""
 SVC_WAS_ACTIVE=0   # Dienst lief vor dem Update
 SVC_STOPPED=0      # Installer hat den Dienst angehalten und noch nicht wieder gestartet
 APP_SWAPPED=0      # neues Programm liegt in app/, altes in app.old/
+NEW_RUNNING=0      # neue Version läuft bereits (nur Nacharbeiten fehlen noch)
+LAST_ERR=""
+# Exit-Code, wenn die neue Version läuft, aber Nacharbeiten (Update-Units) fehlschlugen
+RC_NEW_RUNNING=3
 
-die() { echo "Fehler: $*" >&2; exit 1; }
+die() { LAST_ERR="$*"; echo "Fehler: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
 warn() { echo "Warnung: $*" >&2; }
 
@@ -141,7 +145,12 @@ recover() {
 cleanup() {
     local rc=$?
     trap - EXIT
-    if [ "$rc" -ne 0 ] && [ "$MODE" = install ]; then
+    if [ "$rc" -ne 0 ] && [ "$MODE" = install ] && [ "$NEW_RUNNING" -eq 1 ]; then
+        # Kein Rollback mehr: die neue Version läuft – das auch so melden.
+        echo "Neue Version $VERSION (Build $BUILD) läuft, Nacharbeiten fehlgeschlagen: ${LAST_ERR:-siehe Meldungen oben}" >&2
+        echo "Zum Nachholen den Installer erneut ausführen: sudo bash install.sh" >&2
+        rc=$RC_NEW_RUNNING
+    elif [ "$rc" -ne 0 ] && [ "$MODE" = install ]; then
         if [ "$SVC_STOPPED" -eq 1 ]; then
             recover
         elif [ "$SVC_WAS_ACTIVE" -eq 1 ]; then
@@ -589,6 +598,7 @@ install_service() {
     systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
     wait_active || die "Der Dienst startet nicht. Details: journalctl -u $SVC -n 50"
     SVC_STOPPED=0
+    NEW_RUNNING=1
     rm -rf "$APP_DIR/app.old"
 }
 
@@ -610,6 +620,7 @@ install_update_tools() {
     info "Update-Prüfung einrichten (beim Start und täglich; Installation per Knopf)"
     write_small "$APP_DIR/VERSION" "$VERSION"
     write_small "$APP_DIR/BUILD" "$BUILD"
+    fail_point nach_start
     install_file "$APP_DIR/app/install/update.sh" "$APP_DIR/update.sh" 755
     local u
     for u in "${UPDATE_UNITS[@]}"; do

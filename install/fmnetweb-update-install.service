@@ -3,6 +3,8 @@ Description=FMNetWeb – Update installieren
 Documentation=https://df6ax.de/fmnetweb/
 Wants=network-online.target
 After=network-online.target
+# Wiederholte Anforderungen dürfen die Unit nie dauerhaft sperren (Startlimit)
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

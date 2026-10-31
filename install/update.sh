@@ -125,6 +125,14 @@ if ! flock -w 1800 9; then
 fi
 read_local
 
+# Gerade erst geprüft (z. B. Knopf mehrfach gedrückt): Ergebnis stehen lassen.
+if [ "$MODE" = check ] && [ -f "$ST" ] \
+        && [ $(($(date +%s) - $(stat -c %Y "$ST"))) -lt 30 ] \
+        && grep -qE '"state": "(current|available)"' "$ST"; then
+    log "[skip] Letzte Prüfung liegt unter 30 s zurück"
+    exit 0
+fi
+
 # Versuche: beim Systemstart 6 × alle 10 s (Netz evtl. noch nicht da), sonst 2.
 TRIES=${FMNW_UPDATE_TRIES:-}
 if ! [[ $TRIES =~ ^[1-9]$ ]]; then
@@ -208,12 +216,16 @@ if [ "${#TOP[@]}" -ne 1 ] || [ ! -d "${TOP[0]}" ] || [ -L "${TOP[0]}" ] \
     exit 0
 fi
 log "Starte Installation aus ${TOP[0]##*/}"
-if FMNW_LOCAL_PACKAGE="$T/p.tar.gz" bash "${TOP[0]}/install/install.sh" --update --noninteractive \
-        >>"$LOG" 2>&1; then
-    read_local
+RC=0
+FMNW_LOCAL_PACKAGE="$T/p.tar.gz" bash "${TOP[0]}/install/install.sh" --update --noninteractive \
+    >>"$LOG" 2>&1 || RC=$?
+read_local
+if [ "$RC" -eq 0 ]; then
     status updated "Version $LOCAL_VER (Build $LOCAL_BUILD) installiert"
+elif [ "$RC" -eq 3 ]; then
+    # install.sh: neue Version läuft, nur Nacharbeiten (Update-Units) fehlgeschlagen
+    status updated "Version $LOCAL_VER (Build $LOCAL_BUILD) läuft, Nacharbeiten fehlgeschlagen (Details: $LOG)"
 else
-    read_local
     status error "Installation fehlgeschlagen – bisherige Version läuft weiter (Details: $LOG)"
 fi
 exit 0
