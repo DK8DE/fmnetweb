@@ -24,9 +24,9 @@ class Config:
     port: int = 5308
     callsign: str = ""
     auth_key: str = ""
-    default_tg: int = 262
-    monitor_tgs: List[int] = field(default_factory=lambda: [262, 9990])
-    favorite_tgs: List[int] = field(default_factory=lambda: [262, 91, 9990])
+    default_tg: int = 31061
+    monitor_tgs: List[int] = field(default_factory=lambda: [262, 31061])
+    favorite_tgs: List[int] = field(default_factory=lambda: [31061, 262, 20, 9990])
     scan_hold_s: int = 20
     max_tx_s: int = 180
     rx_buffer_ms: int = 120
