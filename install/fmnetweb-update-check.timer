@@ -1,6 +1,8 @@
 [Unit]
 Description=FMNetWeb – tägliche Update-Prüfung
 Documentation=https://df6ax.de/fmnetweb/
+# Startlimit der Service-Unit erreicht -> nach Ablauf wieder scharf schalten
+OnFailure=fmnetweb-update-rearm.service
 
 [Timer]
 OnCalendar=daily

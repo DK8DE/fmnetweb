@@ -24,7 +24,8 @@ HTTP_PID=""
 UNIT_DIR=/etc/systemd/system
 UPDATE_UNITS=(fmnetweb-update-check.service fmnetweb-update-check.timer
               fmnetweb-update-check.path fmnetweb-update-install.service
-              fmnetweb-update-install.path)
+              fmnetweb-update-install.path fmnetweb-update-rearm.service)
+MIN_INTERVAL=5      # Drosselung von update.sh im Test (Vorgabe 30 s)
 STATUS=/run/fmnetweb/update-status.json
 BUILD1=900001
 DONE=0
@@ -107,9 +108,13 @@ request_as_service() {
     runuser -u fmnetweb -- sh -c "echo x > /var/lib/fmnetweb/update-request-$1"
 }
 # run_via_path NAME SEKUNDEN ZUSTAND… – Knopf-Weg über die .path-Unit, warten auf Endzustand
+# wait_throttle MODUS – warten, bis update.sh den Modus wieder ausführt
+stamp_old() { [ ! -e "$1" ] || [ $(($(date +%s) - $(stat -c %Y "$1"))) -gt "$MIN_INTERVAL" ]; }
+wait_throttle() { wait_for 30 stamp_old "/run/fmnetweb/last-$1" || fail "Drosselung $1 endet nicht"; }
 run_via_path() {
     local name=$1 secs=$2 st want
     shift 2
+    wait_throttle "$name"
     rm -f "$STATUS"
     request_as_service "$name"
     for _ in $(seq 1 "$secs"); do
@@ -167,8 +172,8 @@ export FMNW_BASE_URL="http://127.0.0.1:$HTTP_PORT"
 # Update-Units nie gegen df6ax.de: Adresse per Drop-in, bevor die Units existieren
 for u in fmnetweb-update-check.service fmnetweb-update-install.service; do
     mkdir -p "$UNIT_DIR/$u.d"
-    printf '[Service]\nEnvironment=FMNW_UPDATE_URL=%s\nEnvironment=FMNW_UPDATE_TRIES=2\n' \
-        "$FMNW_BASE_URL" >"$UNIT_DIR/$u.d/test.conf"
+    printf '[Service]\nEnvironment=FMNW_UPDATE_URL=%s\nEnvironment=FMNW_UPDATE_TRIES=2\nEnvironment=FMNW_UPDATE_MIN_INTERVAL=%s\n' \
+        "$FMNW_BASE_URL" "$MIN_INTERVAL" >"$UNIT_DIR/$u.d/test.conf"
 done
 systemctl daemon-reload
 export FMNW_SERVERS=127.0.0.1 FMNW_CALL=N0CALL-T FMNW_KEY=dummy
@@ -395,22 +400,6 @@ grep -q "^/version.json FMNetWeb/[^ ]* (build $BUILD1; id=[0-9a-f]\{12\}; call=N
     || { cat "$UA_LOG"; fail "User-Agent unerwartet"; }
 ok "Status 'current', User-Agent mit Build, Geräte-ID und Rufzeichen N0CALL-T (Schreibweise exakt)"
 
-echo "== Viele Anforderungen hintereinander sperren die Prüfung nicht (Startlimit)"
-for u in fmnetweb-update-check.service fmnetweb-update-install.service; do
-    [ "$(systemctl show -p StartLimitIntervalUSec --value "$u")" = "0" ] || fail "$u: Startlimit aktiv"
-done
-for _ in $(seq 1 15); do
-    request_as_service check
-    sleep 0.2
-done
-wait_for 60 test ! -e /var/lib/fmnetweb/update-request-check || fail "Anforderung bleibt liegen"
-wait_for 60 bash -c '! systemctl is-active --quiet fmnetweb-update-check.service' || fail "Prüfung endet nicht"
-[ "$(systemctl is-active fmnetweb-update-check.path)" = "active" ] \
-    || { systemctl status fmnetweb-update-check.path --no-pager; fail "check.path nach vielen Anforderungen nicht aktiv"; }
-run_via_path check 90 current error || fail "Prüfung nach vielen Anforderungen endet nicht"
-st_is current || fail "Prüfung nach vielen Anforderungen: $(cat "$STATUS")"
-ok "15 Anforderungen in 3 s: .path-Unit bleibt aktiv, nächste Prüfung läuft"
-
 BUILD2=$((BUILD1 + 1))
 echo "== Neuer Build $BUILD2 auf dem Update-Server"
 bash "$ROOT/make-release.sh" --build "$BUILD2" --dist "$WWW" >/dev/null
@@ -454,6 +443,62 @@ st_field msg | grep -q "Prüfsumme" || fail "Meldung zur Prüfsumme fehlt: $(cat
 [ "$(svc_pid)" = "$PID_NOW" ] || fail "Dienst wurde trotz verworfenem Update neu gestartet"
 mv "$WWW/version.json.bak" "$WWW/version.json"
 ok "Status 'error' (Prüfsumme), alte Version (Build $BUILD2) läuft weiter"
+
+echo "== Drosselung: 15 Installations- und 15 Prüf-Anforderungen im Fehlerzustand"
+st_is error || fail "Fehlerzustand erwartet: $(cat "$STATUS")"
+for u in fmnetweb-update-check.service fmnetweb-update-install.service; do
+    [ "$(systemctl show -p StartLimitBurst --value "$u")" = "20" ] \
+        && [ "$(systemctl show -p StartLimitIntervalUSec --value "$u")" = "5min" ] \
+        || fail "$u: Startlimit (300 s / 20) fehlt"
+done
+wait_throttle check
+: >"$UA_LOG"
+T0=$(date +%s)
+for _ in $(seq 1 15); do
+    request_as_service install
+    request_as_service check
+    sleep 0.1
+done
+echo "  30 Anforderungen in $(($(date +%s) - T0)) s"
+wait_for 60 test ! -e /var/lib/fmnetweb/update-request-check -a ! -e /var/lib/fmnetweb/update-request-install \
+    || fail "Anforderungen bleiben liegen"
+wait_for 60 bash -c '! systemctl is-active --quiet fmnetweb-update-check.service fmnetweb-update-install.service' \
+    || fail "Läufe enden nicht"
+n_meta="$(grep -c '^/version.json ' "$UA_LOG" || true)"
+n_pkg="$(grep -c '^/fmnetweb-update' "$UA_LOG" || true)"
+echo "  Abrufe beim Update-Server: version.json $n_meta, Paket $n_pkg"
+[ "$n_meta" -le 2 ] || { cat "$UA_LOG"; fail "zu viele Abrufe ($n_meta)"; }
+[ "$n_pkg" -eq 0 ] || fail "Paket trotz fehlgeschlagenem Versuch < 5 min erneut geladen"
+[ "$(cat /opt/fmnetweb/BUILD)" = "$BUILD2" ] || fail "BUILD verändert"
+for u in fmnetweb-update-check.path fmnetweb-update-install.path; do
+    [ "$(systemctl is-active "$u")" = "active" ] || fail "$u nach vielen Anforderungen nicht aktiv"
+done
+ok "höchstens $n_meta Abruf(e) von version.json, kein Paket-Download, .path-Units aktiv"
+
+echo "== Startlimit erreicht: Units werden danach wieder scharf geschaltet"
+mkdir -p "$UNIT_DIR/fmnetweb-update-check.service.d" "$UNIT_DIR/fmnetweb-update-rearm.service.d"
+printf '[Unit]\nStartLimitIntervalSec=15\nStartLimitBurst=3\n' \
+    >"$UNIT_DIR/fmnetweb-update-check.service.d/limit.conf"
+printf '[Service]\nEnvironment=FMNW_REARM_DELAY=16\n' >"$UNIT_DIR/fmnetweb-update-rearm.service.d/test.conf"
+systemctl daemon-reload
+path_failed() { [ "$(systemctl is-active fmnetweb-update-check.path)" = "failed" ]; }
+for _ in $(seq 1 12); do
+    if path_failed; then break; fi
+    request_as_service check
+    sleep 0.5
+done
+wait_for 10 path_failed || fail "Startlimit im Test nicht erreicht"
+ok "check.path nach Startlimit 'failed'"
+rm -f "$UNIT_DIR/fmnetweb-update-check.service.d/limit.conf" "$UNIT_DIR/fmnetweb-update-rearm.service.d/test.conf"
+rmdir "$UNIT_DIR/fmnetweb-update-rearm.service.d"
+path_active() { [ "$(systemctl is-active fmnetweb-update-check.path)" = active ]; }
+wait_for 60 path_active \
+    || { systemctl status fmnetweb-update-rearm.service --no-pager; fail "check.path wird nicht wieder aktiv"; }
+systemctl daemon-reload
+wait_for 30 test ! -e /var/lib/fmnetweb/update-request-check || fail "liegengebliebene Anforderung nicht abgeholt"
+run_via_path check 90 available current error || fail "Prüfung nach Startlimit endet nicht"
+st_is available || fail "Prüfung nach Startlimit: $(cat "$STATUS")"
+ok "fmnetweb-update-rearm.service schaltet check.path wieder scharf, nächste Prüfung läuft"
 
 echo "== Rufzeichen abschaltbar (update_send_callsign=false)"
 resp="$(curl -sk -b "$JAR" -H 'Content-Type: application/json' \

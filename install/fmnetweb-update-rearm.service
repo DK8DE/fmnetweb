@@ -1,0 +1,12 @@
+[Unit]
+Description=FMNetWeb – Update-Auslöser nach Startlimit wieder aktivieren
+Documentation=https://df6ax.de/fmnetweb/
+
+[Service]
+Type=oneshot
+# Wartezeit = StartLimitIntervalSec der Update-Services
+Environment=FMNW_REARM_DELAY=300
+ExecStartPre=/bin/sleep ${FMNW_REARM_DELAY}
+ExecStart=-/bin/systemctl reset-failed fmnetweb-update-check.service fmnetweb-update-install.service fmnetweb-update-check.path fmnetweb-update-install.path fmnetweb-update-check.timer
+ExecStart=/bin/systemctl start fmnetweb-update-check.path fmnetweb-update-install.path fmnetweb-update-check.timer
+TimeoutStartSec=30min

@@ -1,6 +1,8 @@
 [Unit]
 Description=FMNetWeb – Update-Installation auf Anforderung der Weboberfläche
 Documentation=https://df6ax.de/fmnetweb/
+# Startlimit der Service-Unit erreicht -> nach Ablauf wieder scharf schalten
+OnFailure=fmnetweb-update-rearm.service
 
 [Path]
 # Die Datei legt der Dienst fmnetweb an; ihr Inhalt wird nie ausgewertet.

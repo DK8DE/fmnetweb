@@ -3,8 +3,10 @@ Description=FMNetWeb – Update installieren
 Documentation=https://df6ax.de/fmnetweb/
 Wants=network-online.target
 After=network-online.target
-# Wiederholte Anforderungen dürfen die Unit nie dauerhaft sperren (Startlimit)
-StartLimitIntervalSec=0
+# Grobe Sperre gegen Dauerschleifen (update.sh drosselt selbst auf 1 Lauf/30 s).
+# Wird sie erreicht, belebt fmnetweb-update-rearm.service die Units wieder.
+StartLimitIntervalSec=300
+StartLimitBurst=20
 
 [Service]
 Type=oneshot

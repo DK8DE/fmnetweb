@@ -125,13 +125,30 @@ if ! flock -w 1800 9; then
 fi
 read_local
 
-# Gerade erst geprüft (z. B. Knopf mehrfach gedrückt): Ergebnis stehen lassen.
-if [ "$MODE" = check ] && [ -f "$ST" ] \
-        && [ $(($(date +%s) - $(stat -c %Y "$ST"))) -lt 30 ] \
-        && grep -qE '"state": "(current|available)"' "$ST"; then
-    log "[skip] Letzte Prüfung liegt unter 30 s zurück"
+# --- Drosselung --------------------------------------------------------------
+# Anforderungen kann der Dienstbenutzer beliebig oft stellen. Deshalb höchstens
+# ein Netzlauf je Modus alle MIN_INTERVAL Sekunden (Zeitstempel root-eigen in
+# /run/fmnetweb) und nach einem fehlgeschlagenen Installationsversuch 5 min
+# Pause. Übergangene Läufe ändern den Status nicht.
+MIN_INTERVAL=${FMNW_UPDATE_MIN_INTERVAL:-30}
+[[ $MIN_INTERVAL =~ ^[0-9]{1,4}$ ]] || MIN_INTERVAL=30
+INSTALL_RETRY_S=300
+RUN_STAMP="$ST_DIR/last-$MODE"
+FAIL_STAMP="$ST_DIR/last-install-failed"
+age_of() {  # Sekunden seit der letzten Änderung, sehr groß wenn nicht vorhanden
+    local m
+    m="$(stat -c %Y "$1" 2>/dev/null)" || { echo 999999; return; }
+    echo $(($(date +%s) - m))
+}
+if [ "$(age_of "$RUN_STAMP")" -lt "$MIN_INTERVAL" ]; then
+    log "[skip] $MODE: letzter Lauf liegt unter $MIN_INTERVAL s zurück"
     exit 0
 fi
+if [ "$MODE" = install ] && [ "$(age_of "$FAIL_STAMP")" -lt "$INSTALL_RETRY_S" ]; then
+    log "[skip] install: letzter Installationsversuch fehlgeschlagen, neuer Versuch frühestens nach $INSTALL_RETRY_S s"
+    exit 0
+fi
+: >"$RUN_STAMP"
 
 # Versuche: beim Systemstart 6 × alle 10 s (Netz evtl. noch nicht da), sonst 2.
 TRIES=${FMNW_UPDATE_TRIES:-}
@@ -193,6 +210,8 @@ if [ "${SHA:-"-"}" = "-" ]; then
     exit 0
 fi
 status updating "Installiere $REMOTE_VER (Build $REMOTE_BUILD)"
+# gilt als fehlgeschlagen, bis die Installation durchgelaufen ist
+: >"$FAIL_STAMP"
 T="$(mktemp -d /tmp/fmnetweb-update.XXXXXX)" || { status error "Kein Platz für das Update"; exit 0; }
 chmod 700 "$T"
 if ! curl -fsS --proto '=https,http' --max-filesize "$PKG_MAX" --max-time 600 \
@@ -220,6 +239,7 @@ RC=0
 FMNW_LOCAL_PACKAGE="$T/p.tar.gz" bash "${TOP[0]}/install/install.sh" --update --noninteractive \
     >>"$LOG" 2>&1 || RC=$?
 read_local
+if [ "$RC" -eq 0 ] || [ "$RC" -eq 3 ]; then rm -f "$FAIL_STAMP"; fi
 if [ "$RC" -eq 0 ]; then
     status updated "Version $LOCAL_VER (Build $LOCAL_BUILD) installiert"
 elif [ "$RC" -eq 3 ]; then

@@ -44,7 +44,7 @@ UNIT_DIR=/etc/systemd/system
 # Update-Mechanismus (update.sh + systemd-Units, siehe install/update.sh)
 UPDATE_UNITS=(fmnetweb-update-check.service fmnetweb-update-check.timer
               fmnetweb-update-check.path fmnetweb-update-install.service
-              fmnetweb-update-install.path)
+              fmnetweb-update-install.path fmnetweb-update-rearm.service)
 UPDATE_ENABLE=(fmnetweb-update-check.service fmnetweb-update-check.timer
                fmnetweb-update-check.path fmnetweb-update-install.path)
 TMPFILES_CONF=/etc/tmpfiles.d/fmnetweb.conf
