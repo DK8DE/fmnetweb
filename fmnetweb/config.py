@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import re
@@ -12,6 +13,8 @@ import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+log = logging.getLogger(__name__)
 
 PBKDF2_ITERATIONS = 200_000
 # Reflektor-Rufzeichen: Schreibweise bleibt exakt erhalten (Auth-Key gehört zum
@@ -61,14 +64,74 @@ _FIELDS = [f.name for f in dataclasses.fields(Config)]
 
 
 def load(path: Path) -> Config:
+    """Lädt die Datei und prüft sie wie das Formular.
+
+    Ungültige Felder fallen mit Warnung auf die Vorgabe zurück; eine beschädigte
+    Datei ergibt die Vorgaben (kein Absturz). Das Rufzeichen bleibt exakt erhalten.
+    """
     path = Path(path)
     if not path.exists():
         return Config()
-    with open(path, "r", encoding="utf-8") as fh:
-        raw = json.load(fh)
-    if not isinstance(raw, dict):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (ValueError, RecursionError) as exc:  # JSON/UTF-8 kaputt, zu tief verschachtelt
+        log.warning("Konfiguration %s ist beschädigt (%s) – verwende Vorgaben.",
+                    path, str(exc)[:200])
         return Config()
-    return Config(**{k: v for k, v in raw.items() if k in _FIELDS})
+    if not isinstance(raw, dict):
+        log.warning("Konfiguration %s ist beschädigt (kein JSON-Objekt) – verwende Vorgaben.",
+                    path)
+        return Config()
+    return _from_file(raw, path)
+
+
+# Wenn ein Fehler an einem Feld hängt, das schon auf der Vorgabe steht, liegt die
+# Ursache beim Partnerfeld (z. B. Breitengrad ohne Längengrad, gleiche Ports).
+_LOAD_PARTNERS = {"lat": ("lat", "lon"), "lon": ("lat", "lon"),
+                  "locator": ("locator", "lat", "lon"),
+                  "web_port": ("web_port", "ca_port"),
+                  "aprs_callsign": ("aprs_callsign", "aprs_enabled"),
+                  "aprs_enabled": ("aprs_enabled",)}
+
+
+def _from_file(raw: Dict[str, Any], path: Path) -> Config:
+    callsign = raw.get("callsign", "")
+    if not isinstance(callsign, str):
+        log.warning("Konfiguration %s: Rufzeichen ist kein Text – bitte in den "
+                    "Einstellungen eintragen.", path)
+        callsign = ""
+    pw_hash = raw.get("web_password_hash", "")
+    if not isinstance(pw_hash, str):
+        # Lieber gesperrt als offen: ein unbrauchbarer Hash bleibt ein (falscher) Hash.
+        log.warning("Konfiguration %s: Web-Passwort-Hash ist ungültig – Anmeldung nicht "
+                    "möglich, bitte Passwort mit dem Installer neu setzen.", path)
+        pw_hash = str(pw_hash) if pw_hash else ""
+    data = {k: v for k, v in raw.items()
+            if k in _FIELDS and k not in ("callsign", "web_password_hash")}
+    defaults = Config()
+    for _ in range(len(_FIELDS) + 1):
+        try:
+            cfg, errors = _build(dict(data, callsign=callsign), pw_hash, loading=True)
+        except Exception:  # letzte Sicherung: Datei darf den Dienst nie stoppen
+            log.exception("Konfiguration %s nicht prüfbar – verwende Vorgaben.", path)
+            break
+        if cfg is not None:
+            return cfg
+        progress = False
+        for name, msg in errors.items():
+            targets = (name,) if name in data else _LOAD_PARTNERS.get(name, ())
+            for t in targets:
+                if t in data:
+                    log.warning("Konfiguration %s: Feld %s ungültig (%s) – verwende "
+                                "Vorgabe %r.", path, t, msg, getattr(defaults, t))
+                    del data[t]
+                    progress = True
+        if not progress:
+            log.warning("Konfiguration %s: nicht behebbare Fehler (%s) – verwende Vorgaben.",
+                        path, "; ".join(errors.values()))
+            break
+    return Config(callsign=callsign, web_password_hash=pw_hash)
 
 
 def save(cfg: Config, path: Path) -> None:
@@ -103,7 +166,7 @@ def _to_int(value: Any, lo: int, hi: int, label: str) -> int:
         value = value.strip()
     try:
         n = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # auch NaN/Infinity aus JSON
         raise ValueError("%s muss eine ganze Zahl sein." % label)
     if not lo <= n <= hi:
         raise ValueError("%s muss zwischen %d und %d liegen." % (label, lo, hi))
@@ -268,7 +331,10 @@ def _derive_position(vals: Dict[str, Any]) -> None:
         vals["lat"], vals["lon"] = "%.6f" % la, "%.6f" % lo
 
 
-def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], Dict[str, str]]:
+def _build(data: Dict[str, Any], password_hash: str,
+           loading: bool = False) -> Tuple[Optional[Config], Dict[str, str]]:
+    """Prüft alle Felder. loading=True (Datei laden): Rufzeichen exakt übernehmen,
+    Position nicht ableiten – nur prüfen, nichts ergänzen."""
     d = Config()
     errors: Dict[str, str] = {}
     vals: Dict[str, Any] = {}
@@ -308,13 +374,16 @@ def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], 
     run("sw", lambda v: _to_str(v, 64, "Software-Name", required=True))
     run("sw_ver", lambda v: _to_str(v, 64, "Software-Version", required=True))
 
-    try:
-        cs = _to_str(get("callsign"), 64, "Rufzeichen", required=True)  # nur strip
-        if not _CALLSIGN_RE.match(cs):
-            raise ValueError("Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-R).")
-        vals["callsign"] = cs
-    except ValueError as exc:
-        errors["callsign"] = str(exc)
+    if loading:  # Laden: Rufzeichen exakt wie gespeichert übernehmen
+        vals["callsign"] = get("callsign")
+    else:
+        try:
+            cs = _to_str(get("callsign"), 64, "Rufzeichen", required=True)  # nur strip
+            if not _CALLSIGN_RE.match(cs):
+                raise ValueError("Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-R).")
+            vals["callsign"] = cs
+        except ValueError as exc:
+            errors["callsign"] = str(exc)
 
     pos_errors = {"lat", "lon", "locator"} & set(errors)
     if not pos_errors:
@@ -322,10 +391,11 @@ def _build(data: Dict[str, Any], password_hash: str) -> Tuple[Optional[Config], 
             errors["lon"] = "Längengrad fehlt (Breiten- und Längengrad gehören zusammen)."
         elif vals["lon"] and not vals["lat"]:
             errors["lat"] = "Breitengrad fehlt (Breiten- und Längengrad gehören zusammen)."
-        else:
+        elif not loading:
             _derive_position(vals)
     if vals.get("aprs_enabled"):
-        if not pos_errors and not (vals["lat"] and vals["lon"]):
+        if not pos_errors and not (vals["lat"] and vals["lon"]
+                                   or loading and vals["locator"]):
             errors["aprs_enabled"] = TXT_APRS_NEEDS_POS
         if ("aprs_callsign" not in errors and "callsign" not in errors
                 and not vals["aprs_callsign"]

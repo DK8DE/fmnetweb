@@ -310,3 +310,91 @@ def test_aprs_callsign_still_uppercase():
     cfg = _ok(callsign="df6ax-iOS", aprs_enabled=True, locator="JO41")
     assert cfg.callsign == "df6ax-iOS"
     assert aprs_callsign(cfg) == "DF6AX-10"
+
+
+# --- Laden: beschädigte/handbearbeitete Datei --------------------------------
+
+import json as _json  # noqa: E402
+import logging as _logging  # noqa: E402
+
+
+def _write(tmp_path, text: str):
+    p = tmp_path / "c.json"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def test_load_converts_numeric_strings(tmp_path):
+    p = _write(tmp_path, '{"callsign": "DL1ABC", "max_tx_s": "180", "scan_hold_s": " 30 "}')
+    cfg = load(p)
+    assert cfg.max_tx_s == 180 and isinstance(cfg.max_tx_s, int)
+    assert cfg.scan_hold_s == 30
+
+
+def test_load_invalid_fields_fall_back_to_defaults_with_warning(tmp_path, caplog):
+    p = _write(tmp_path, '{"callsign": "DF6AX-iOS", "max_tx_s": "abc", "scan_hold_s": 0,'
+                         ' "rx_buffer_ms": null, "aprs_interval_min": Infinity,'
+                         ' "monitor_tgs": "x", "aprs_symbol": 5, "qth": "Berlin",'
+                         ' "default_tg": 262}')
+    with caplog.at_level(_logging.WARNING):
+        cfg = load(p)
+    d = Config()
+    assert cfg.callsign == "DF6AX-iOS"
+    assert cfg.max_tx_s == d.max_tx_s and cfg.scan_hold_s == d.scan_hold_s
+    assert cfg.rx_buffer_ms == d.rx_buffer_ms
+    assert cfg.aprs_interval_min == d.aprs_interval_min
+    assert cfg.monitor_tgs == d.monitor_tgs and cfg.aprs_symbol == d.aprs_symbol
+    assert cfg.qth == "Berlin" and cfg.default_tg == 262
+    text = caplog.text
+    for name in ("max_tx_s", "scan_hold_s", "rx_buffer_ms", "aprs_interval_min",
+                 "monitor_tgs", "aprs_symbol"):
+        assert name in text
+    assert "Vorgabe" in text
+
+
+def test_load_keeps_callsign_exactly_even_if_unusual(tmp_path):
+    p = _write(tmp_path, '{"callsign": "dl1abc-App", "max_tx_s": "kaputt"}')
+    assert load(p).callsign == "dl1abc-App"
+    p = _write(tmp_path, '{"callsign": "x!", "port": 5308}')
+    assert load(p).callsign == "x!"
+
+
+@pytest.mark.parametrize("text", ["", "{kaputt", "[]", "null", "42", "\xff\xfe",
+                                  "[" * 100000])
+def test_load_damaged_file_never_crashes(tmp_path, caplog, text):
+    p = tmp_path / "c.json"
+    p.write_bytes(text.encode("latin-1"))
+    with caplog.at_level(_logging.WARNING):
+        cfg = load(p)
+    assert cfg == Config()
+    assert "Konfiguration" in caplog.text
+
+
+def test_load_cross_field_errors_resolved(tmp_path):
+    p = _write(tmp_path, _json.dumps({
+        "callsign": "DL1ABC", "lat": "51.0", "web_port": 8080, "ca_port": 8080,
+        "aprs_enabled": True}))
+    cfg = load(p)
+    assert cfg.lat == "" and cfg.lon == ""
+    assert cfg.web_port != cfg.ca_port
+    assert cfg.aprs_enabled is False
+
+
+def test_load_keeps_password_hash(tmp_path):
+    h = hash_password("geheim")
+    p = _write(tmp_path, _json.dumps({"callsign": "DL1ABC", "web_password_hash": h,
+                                      "max_tx_s": []}))
+    cfg = load(p)
+    assert cfg.web_password_hash == h and cfg.max_tx_s == 180
+
+
+def test_validate_infinite_number_is_error_not_crash():
+    cfg, errors = validate({"callsign": "DL1ABC", "max_tx_s": float("inf"),
+                            "port": float("nan")})
+    assert cfg is None and {"max_tx_s", "port"} <= set(errors)
+
+
+def test_load_does_not_derive_and_keeps_aprs_with_locator_only(tmp_path):
+    p = _write(tmp_path, '{"callsign": "DL1ABC", "locator": "JO62qm", "aprs_enabled": true}')
+    cfg = load(p)
+    assert cfg.locator == "JO62qm" and cfg.lat == "" and cfg.aprs_enabled is True
