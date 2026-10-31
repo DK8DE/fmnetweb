@@ -1,0 +1,615 @@
+/* FMNetWeb – Hauptseite: WebSocket, Anzeige, Bedienung, Ton. */
+'use strict';
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  const RECONNECT_MS = 2000;
+  const TX_GRACE_MS = 1500;      // so lange senden wir ohne Bestätigung des Dienstes
+  const NOTICE_MS = 6000;
+  const WS_MAX_BUFFERED = 64 * 1024;
+  const ECHO_TG = 9990;
+
+  // --- Zustand ---------------------------------------------------------
+  let ws = null;
+  let wsOpen = false;
+  let st = null;          // letzter Zustand vom Dienst
+  let stAt = 0;           // performance.now() beim Empfang
+  let activeItems = [];
+  let lhItems = [];
+  const names = new Map();
+  let echotest = new URLSearchParams(location.search).has('echotest');
+
+  // Ton
+  let ctx = null;
+  let gain = null;
+  let rxNode = null;
+  let txNode = null;
+  let audioStarted = false;
+  let startPromise = null;
+  let micPromise = null;
+  let rxBufferMs = null;
+  let rxLevel = 0;
+  let micLevel = 0;
+
+  // Sende-Taste
+  let pttDown = false;
+  let pttSource = '';
+  let pttSent = false;
+  let pttSentAt = 0;
+
+  // --- Hilfen ------------------------------------------------------------
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function fmtClock(ts) {
+    const d = new Date(ts * 1000);
+    const p = (n) => (n < 10 ? '0' : '') + n;
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function tgName(tg) {
+    if (st && st.tg === tg && st.tg_name) return st.tg_name;
+    return names.get(tg) || '';
+  }
+  function rememberNames(items) {
+    for (const it of items) {
+      if (it && typeof it.tg === 'number' && it.name) names.set(it.tg, it.name);
+    }
+  }
+
+  let noticeTimer = 0;
+  function showNotice(text) {
+    const n = $('notice');
+    n.textContent = text;
+    n.classList.remove('hidden');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => n.classList.add('hidden'), NOTICE_MS);
+  }
+  function showMicError(on) {
+    $('mic-error').classList.toggle('hidden', !on);
+  }
+
+  // --- WebSocket ---------------------------------------------------------
+  function send(obj) {
+    if (ws && wsOpen) ws.send(JSON.stringify(obj));
+  }
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let sock;
+    try {
+      sock = new WebSocket(proto + '//' + location.host + '/ws');
+    } catch (e) {
+      setTimeout(connect, RECONNECT_MS);
+      return;
+    }
+    ws = sock;
+    sock.binaryType = 'arraybuffer';
+    sock.onopen = () => {
+      wsOpen = true;
+      render();
+    };
+    sock.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        onMessage(msg);
+      } else {
+        onAudio(ev.data);
+      }
+    };
+    sock.onclose = () => {
+      if (ws !== sock) return;
+      ws = null;
+      wsOpen = false;
+      if (pttDown) releasePtt();
+      render();
+      checkLogin();
+      setTimeout(connect, RECONNECT_MS);
+    };
+    sock.onerror = () => { /* onclose folgt */ };
+  }
+
+  function checkLogin() {
+    fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => { if (r.status === 401) location.href = '/login'; })
+      .catch(() => {});
+  }
+
+  function onMessage(msg) {
+    switch (msg.type) {
+      case 'state':
+        st = msg;
+        stAt = performance.now();
+        if (st.tg_name) names.set(st.tg, st.tg_name);
+        configureRx();
+        if (echotest) {
+          echotest = false;
+          history.replaceState(null, '', '/');
+          send({ cmd: 'select_tg', tg: ECHO_TG });
+          showNotice('Echotest: TG ' + ECHO_TG + ' – kurz sprechen, danach hörst du dich selbst.');
+        }
+        render();
+        break;
+      case 'active':
+        activeItems = Array.isArray(msg.items) ? msg.items : [];
+        rememberNames(activeItems);
+        renderActive();
+        renderMonitor();
+        break;
+      case 'lastheard':
+        lhItems = Array.isArray(msg.items) ? msg.items : [];
+        rememberNames(lhItems);
+        renderLastheard();
+        renderMonitor();
+        break;
+      case 'notice':
+        if (msg.text) showNotice(String(msg.text));
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onAudio(buf) {
+    if (!(buf instanceof ArrayBuffer) || buf.byteLength < 2) return;
+    const pcm = new Int16Array(buf, 0, buf.byteLength >> 1);
+    let sum = 0;
+    for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
+    const rms = Math.sqrt(sum / pcm.length) / 32768;
+    rxLevel = Math.max(rxLevel, rms);
+    if (audioStarted && rxNode) rxNode.port.postMessage(buf, [buf]);
+  }
+
+  // --- Anzeige -------------------------------------------------------------
+  function txElapsed() {
+    if (!st || !st.tx || !st.tx.active) return 0;
+    return st.tx.elapsed_s + (performance.now() - stAt) / 1000;
+  }
+  function txConfirmed() {
+    return !!(st && st.tx && st.tx.active && st.tx.owner_is_me);
+  }
+  function txView() {
+    if (st && st.tx && st.tx.active) return true;
+    return pttDown && pttSent && performance.now() - pttSentAt < TX_GRACE_MS;
+  }
+
+  function scanLine(scan) {
+    if (!scan || !scan.enabled) return 'SUCHLAUF AUS';
+    if (scan.holding_tg !== null && scan.holding_tg !== undefined) {
+      if (scan.remaining_s !== null && scan.remaining_s !== undefined) {
+        return 'SUCHLAUF AN · TG ' + scan.holding_tg + ' · weiter in ' + Math.ceil(scan.remaining_s) + ' s';
+      }
+      return 'SUCHLAUF AN · hält TG ' + scan.holding_tg;
+    }
+    return 'SUCHLAUF AN · Haltezeit ' + scan.hold_s + ' s';
+  }
+
+  function render() {
+    // Kopfzeile
+    const head = $('head');
+    const dot = $('dot');
+    const status = $('status');
+    if (!wsOpen) {
+      head.classList.add('offline');
+      dot.className = 'dot warn';
+      status.textContent = 'Keine Verbindung zum Dienst – neuer Versuch …';
+    } else {
+      head.classList.remove('offline');
+      const s = st ? st.state : '';
+      const call = st && st.callsign ? st.callsign : '';
+      if (s === 'verbunden') {
+        dot.className = 'dot ok';
+        status.textContent = 'verbunden' + (call ? ' · ' + call : '');
+      } else if (s === 'verbinde') {
+        dot.className = 'dot warn';
+        status.textContent = (st && st.status_text) || 'Verbinde …';
+      } else {
+        dot.className = 'dot bad';
+        status.textContent = (st && st.status_text) || 'getrennt';
+      }
+      head.title = st && st.server ? 'Server: ' + st.server : '';
+    }
+
+    // Display
+    const tx = txView();
+    $('display').classList.toggle('tx', tx);
+    $('d-tg').textContent = st && st.tg ? 'TG ' + st.tg : 'TG –';
+    $('d-name').textContent = st ? (st.tg_name || '') : '';
+    const mine = pttDown || txConfirmed();
+    const call = st && st.callsign ? st.callsign : '';
+    if (tx) {
+      $('d-call').textContent = mine ? '▶ SENDE · ' + call : '▶ SENDET · anderes Gerät';
+    } else if (st && st.talker && st.talker.call) {
+      $('d-call').textContent = '◀ ' + st.talker.call;
+    } else {
+      $('d-call').textContent = '';
+    }
+    renderLine();
+
+    // Tasten
+    const scanOn = !!(st && st.scan && st.scan.enabled);
+    $('k-scan').setAttribute('aria-pressed', scanOn ? 'true' : 'false');
+    $('k-scan').textContent = scanOn ? 'Suchlauf an' : 'Suchlauf';
+    const ptt = $('ptt');
+    ptt.disabled = !wsOpen;
+    ptt.classList.toggle('on', pttDown);
+    ptt.textContent = pttDown && tx ? 'SENDET' : 'SENDEN';
+
+    // eigene TG in „Jetzt aktiv“ hervorheben
+    const cur = st ? st.tg : null;
+    for (const b of $('active').querySelectorAll('button[data-tg]')) {
+      b.classList.toggle('own', Number(b.dataset.tg) === cur);
+    }
+  }
+
+  function renderLine() {
+    const tx = txView();
+    const line = $('d-line');
+    const count = $('ptt-count');
+    const maxS = st && st.tx ? st.tx.max_s : 0;
+    if (tx) {
+      const el_ = txElapsed();
+      const rest = Math.max(0, maxS - el_);
+      const mine = pttDown || txConfirmed();
+      line.textContent = (mine ? 'Mikrofonpegel · ' : 'Fremdsendung · ') + fmtDur(el_) +
+        (maxS ? ' · noch ' + fmtDur(rest) : '');
+      if (mine && maxS) {
+        count.textContent = 'noch ' + fmtDur(rest) + ' Sendezeit';
+        count.classList.toggle('warn', rest <= 10);
+      } else {
+        count.textContent = '';
+        count.classList.remove('warn');
+      }
+    } else {
+      line.textContent = st ? scanLine(st.scan) : '';
+      count.textContent = '';
+      count.classList.remove('warn');
+    }
+  }
+
+  function renderActive() {
+    const ul = $('active');
+    ul.textContent = '';
+    const cur = st ? st.tg : null;
+    for (const it of activeItems) {
+      if (typeof it.tg !== 'number') continue;
+      const li = el('li');
+      const b = el('button', 'row' + (it.tg === cur ? ' own' : ''));
+      b.type = 'button';
+      b.dataset.tg = String(it.tg);
+      const left = el('span', 'r-left');
+      left.appendChild(el('b', '', String(it.tg)));
+      const nm = it.name || tgName(it.tg);
+      if (nm) left.appendChild(document.createTextNode(' ' + nm));
+      const right = el('span', 'r-right', '◀ ' + (it.call || '?') + ' · ');
+      const t = el('span', 'since', '');
+      t.dataset.since = String(it.since || 0);
+      right.appendChild(t);
+      b.appendChild(left);
+      b.appendChild(right);
+      li.appendChild(b);
+      ul.appendChild(li);
+    }
+    $('active-empty').classList.toggle('hidden', ul.children.length > 0);
+    updateTimes();
+  }
+
+  function updateTimes() {
+    const now = Date.now() / 1000;
+    for (const t of $('active').querySelectorAll('.since')) {
+      t.textContent = fmtDur(now - Number(t.dataset.since));
+    }
+  }
+
+  function renderMonitor() {
+    const mon = st && Array.isArray(st.monitor) ? st.monitor : [];
+    $('mon-sum').textContent = mon.length ? 'Monitor: ' + mon.join(' · ') : 'Monitor: –';
+    const ul = $('monitor');
+    ul.textContent = '';
+    for (const tg of mon) {
+      const li = el('li');
+      li.appendChild(el('span', 'mono', 'TG ' + tg));
+      li.appendChild(el('span', 'grow', tgName(tg)));
+      ul.appendChild(li);
+    }
+    const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
+    $('favs').textContent = favs.length ? 'Favoriten (◀ TG ▶): ' + favs.join(' · ') : 'Keine Favoriten eingestellt.';
+  }
+
+  function renderLastheard() {
+    const ul = $('lastheard');
+    ul.textContent = '';
+    for (const it of lhItems) {
+      const li = el('li');
+      li.appendChild(el('span', 'mono', it.ts ? fmtClock(it.ts) : ''));
+      const nm = it.name || tgName(it.tg);
+      li.appendChild(el('span', 'grow', (it.call || '?') + ' · TG ' + it.tg + (nm ? ' ' + nm : '')));
+      li.appendChild(el('span', 'mono', fmtDur(it.duration || 0)));
+      ul.appendChild(li);
+    }
+    $('lh-empty').classList.toggle('hidden', ul.children.length > 0);
+  }
+
+  let lastStatic = '';
+  function tick() {
+    renderLine();
+    updateTimes();
+    // Grünes Display zurück, wenn der Dienst die Sendung nicht bestätigt hat
+    const tx = txView();
+    if ($('display').classList.contains('tx') !== tx) render();
+    const key = st ? JSON.stringify([st.monitor, st.favorites, st.tg, st.tg_name]) : '';
+    if (key !== lastStatic) {
+      lastStatic = key;
+      renderMonitor();
+    }
+  }
+
+  // Pegelbalken
+  function meterPct(rms) {
+    if (rms <= 0.0001) return 0;
+    const db = 20 * Math.log10(rms);
+    return Math.max(0, Math.min(100, (db + 50) * 2));
+  }
+  function animate() {
+    const level = txView() ? micLevel : rxLevel;
+    $('d-meter').style.width = meterPct(level).toFixed(1) + '%';
+    rxLevel *= 0.88;
+    micLevel *= 0.88;
+    requestAnimationFrame(animate);
+  }
+
+  // --- Ton ---------------------------------------------------------------
+  function configureRx() {
+    if (!rxNode || !st) return;
+    if (st.rx_buffer_ms !== rxBufferMs) {
+      rxBufferMs = st.rx_buffer_ms;
+      rxNode.port.postMessage({ type: 'config', bufferMs: rxBufferMs });
+    }
+  }
+
+  function startAudio() {
+    if (startPromise) return startPromise;
+    $('start').classList.add('hidden');
+    startPromise = (async () => {
+      try {
+        try {
+          ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+        } catch (e) {
+          ctx = new AudioContext();
+        }
+        if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
+        await ctx.audioWorklet.addModule('/static/rx-worklet.js');
+        await ctx.audioWorklet.addModule('/static/tx-worklet.js');
+        gain = ctx.createGain();
+        gain.gain.value = Number($('vol').value) / 100;
+        gain.connect(ctx.destination);
+        rxNode = new AudioWorkletNode(ctx, 'rx-player', {
+          numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+        });
+        rxNode.connect(gain);
+        rxBufferMs = null;
+        configureRx();
+        await ctx.resume();
+        audioStarted = true;
+      } catch (e) {
+        showNotice('Ton konnte nicht gestartet werden: ' + (e && e.message ? e.message : e));
+      }
+    })();
+    return startPromise;
+  }
+
+  function micAvailable() {
+    return window.isSecureContext && navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === 'function';
+  }
+
+  function ensureMic() {
+    if (txNode) return Promise.resolve(true);
+    if (!micAvailable()) {
+      showMicError(true);
+      return Promise.resolve(false);
+    }
+    if (micPromise) return micPromise;
+    micPromise = (async () => {
+      try {
+        await startAudio();
+        if (!audioStarted) return false;
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        const src = ctx.createMediaStreamSource(stream);
+        const node = new AudioWorkletNode(ctx, 'tx-capture', {
+          numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+          channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+        });
+        node.port.onmessage = (ev) => onMicBlock(ev.data);
+        src.connect(node);
+        const mute = ctx.createGain();
+        mute.gain.value = 0;      // hält den Knoten aktiv, ohne Mithören
+        node.connect(mute);
+        mute.connect(ctx.destination);
+        txNode = node;
+        showMicError(false);
+        return true;
+      } catch (e) {
+        showMicError(true);
+        return false;
+      } finally {
+        micPromise = null;
+      }
+    })();
+    return micPromise;
+  }
+
+  function onMicBlock(data) {
+    if (!data || !data.pcm) return;
+    micLevel = Math.max(micLevel, data.level || 0);
+    if (!pttDown || !pttSent || !ws || !wsOpen) return;
+    if (!txConfirmed() && performance.now() - pttSentAt >= TX_GRACE_MS) return;
+    if (ws.bufferedAmount > WS_MAX_BUFFERED) return;
+    ws.send(data.pcm);
+  }
+
+  // --- Sende-Taste -------------------------------------------------------
+  async function pressPtt(source) {
+    if (pttDown || !wsOpen) return;
+    pttDown = true;
+    pttSource = source;
+    pttSent = false;
+    render();
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    const ok = await ensureMic();
+    if (!pttDown || pttSource !== source) return;   // inzwischen losgelassen
+    if (!ok || !wsOpen) {
+      pttDown = false;
+      render();
+      return;
+    }
+    send({ cmd: 'ptt', on: true });
+    pttSent = true;
+    pttSentAt = performance.now();
+    txNode.port.postMessage({ active: true });
+    render();
+  }
+
+  function releasePtt() {
+    if (!pttDown) return;
+    pttDown = false;
+    pttSource = '';
+    if (txNode) txNode.port.postMessage({ active: false });
+    if (pttSent) send({ cmd: 'ptt', on: false });
+    pttSent = false;
+    render();
+  }
+
+  function isTyping(t) {
+    if ($('tg-dialog').open) return true;
+    if (!t || !t.tagName) return false;
+    const tag = t.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+  }
+  function isSpace(e) {
+    return e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+  }
+
+  function setupPtt() {
+    const ptt = $('ptt');
+    ptt.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      try { ptt.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
+      pressPtt('pointer');
+    });
+    const up = () => { if (pttSource === 'pointer') releasePtt(); };
+    ptt.addEventListener('pointerup', up);
+    ptt.addEventListener('pointercancel', up);
+    ptt.addEventListener('lostpointercapture', up);
+    ptt.addEventListener('pointerleave', (e) => {
+      // Mit Pointer-Capture kommt pointerleave erst nach dem Loslassen;
+      // ohne Capture beendet das Wegrutschen des Fingers die Sendung.
+      if (!ptt.hasPointerCapture || !ptt.hasPointerCapture(e.pointerId)) up();
+    });
+    ptt.addEventListener('contextmenu', (e) => e.preventDefault());
+    ptt.addEventListener('click', (e) => e.preventDefault());
+
+    document.addEventListener('keydown', (e) => {
+      if (!isSpace(e) || isTyping(e.target) || !audioStarted) return;
+      e.preventDefault();
+      if (!e.repeat) pressPtt('key');
+    });
+    document.addEventListener('keyup', (e) => {
+      if (!isSpace(e) || isTyping(e.target)) return;
+      e.preventDefault();
+      if (pttSource === 'key') releasePtt();
+    });
+    window.addEventListener('blur', releasePtt);
+    window.addEventListener('pagehide', releasePtt);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        releasePtt();
+      } else if (ctx && ctx.state !== 'running') {
+        ctx.resume().catch(() => {});
+      }
+    });
+  }
+
+  // --- Tasten und Dialog ---------------------------------------------------
+  function openTgDialog() {
+    const dlg = $('tg-dialog');
+    if (typeof dlg.showModal !== 'function') {
+      const v = window.prompt('TG eingeben');
+      if (v !== null) selectTyped(v);
+      return;
+    }
+    $('tg-input').value = '';
+    $('tg-error').textContent = '';
+    dlg.showModal();
+    $('tg-input').focus();
+  }
+  function selectTyped(v) {
+    v = String(v).trim();
+    if (!/^[0-9]{1,8}$/.test(v)) return 'Bitte eine Zahl mit höchstens 8 Ziffern eingeben.';
+    send({ cmd: 'select_tg', tg: Number(v) });
+    return '';
+  }
+
+  function setupKeys() {
+    $('k-prev').addEventListener('click', () => send({ cmd: 'tg_step', dir: -1 }));
+    $('k-next').addEventListener('click', () => send({ cmd: 'tg_step', dir: 1 }));
+    $('k-scan').addEventListener('click', () =>
+      send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) }));
+    $('k-enter').addEventListener('click', openTgDialog);
+    $('tg-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const err = selectTyped($('tg-input').value);
+      if (err) {
+        $('tg-error').textContent = err;
+        return;
+      }
+      $('tg-dialog').close();
+    });
+    $('tg-cancel').addEventListener('click', () => $('tg-dialog').close());
+    $('active').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tg]');
+      if (b) send({ cmd: 'select_tg', tg: Number(b.dataset.tg) });
+    });
+
+    const vol = $('vol');
+    try {
+      const saved = localStorage.getItem('fmnw-vol');
+      if (saved !== null && saved !== '') vol.value = saved;
+    } catch (e) { /* ohne Speicher */ }
+    const applyVol = () => {
+      const v = Number(vol.value);
+      $('vol-out').textContent = v + ' %';
+      if (gain && ctx) gain.gain.setTargetAtTime(v / 100, ctx.currentTime, 0.02);
+      try { localStorage.setItem('fmnw-vol', String(v)); } catch (e) { /* egal */ }
+    };
+    vol.addEventListener('input', applyVol);
+    applyVol();
+
+    const start = $('start');
+    start.addEventListener('click', startAudio);
+    start.focus();
+  }
+
+  // --- Start -------------------------------------------------------------
+  if (!micAvailable()) showMicError(true);
+  setupKeys();
+  setupPtt();
+  render();
+  renderActive();
+  renderLastheard();
+  connect();
+  setInterval(tick, 250);
+  requestAnimationFrame(animate);
+})();

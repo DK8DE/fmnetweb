@@ -3,11 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>FMNetWeb – Einstellungen</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<main class="wrap">
+<a class="back" href="/">◀ Zurück zum Funkgerät</a>
 <h1>Einstellungen</h1>
-<p>Die Einstellungsseite folgt.</p>
-<p><a href="/">Zurück</a></p>
+<div id="general" class="result bad" role="alert"></div>
+
+<form id="form" novalidate autocomplete="off">
+  <h2 class="section">Reflektor</h2>
+  <div class="field">
+    <label for="server1">Server 1</label>
+    <input id="server1" name="server1" type="text" autocapitalize="off" spellcheck="false">
+    <div class="field-error" data-for="servers"></div>
+  </div>
+  <div class="field">
+    <label for="server2">Server 2</label>
+    <input id="server2" name="server2" type="text" autocapitalize="off" spellcheck="false">
+  </div>
+  <div class="field">
+    <label for="port">Port</label>
+    <input id="port" name="port" type="text" inputmode="numeric">
+    <div class="field-error" data-for="port"></div>
+  </div>
+  <div class="field">
+    <label for="callsign">Rufzeichen (inkl. Zusatz)</label>
+    <input id="callsign" name="callsign" type="text" autocapitalize="characters" spellcheck="false" placeholder="z. B. DL1ABC-W">
+    <div class="field-error" data-for="callsign"></div>
+  </div>
+  <div class="field">
+    <label for="auth_key">Reflektor-Passwort (AUTH_KEY)</label>
+    <input id="auth_key" name="auth_key" type="password" autocomplete="new-password" placeholder="unverändert">
+    <div class="help" id="auth_help">Wird nie angezeigt. Leer lassen, um es nicht zu ändern.</div>
+    <div class="field-error" data-for="auth_key"></div>
+  </div>
+
+  <h2 class="section">Sprechgruppen</h2>
+  <div class="field">
+    <label for="default_tg">Standard-TG</label>
+    <input id="default_tg" name="default_tg" type="text" inputmode="numeric">
+    <div class="field-error" data-for="default_tg"></div>
+  </div>
+  <div class="field">
+    <label for="monitor_tgs">Monitor-TGs</label>
+    <input id="monitor_tgs" name="monitor_tgs" type="text" inputmode="numeric" placeholder="262, 9990">
+    <div class="help">Mit Komma trennen. Diese TGs erscheinen im Suchlauf.</div>
+    <div class="field-error" data-for="monitor_tgs"></div>
+  </div>
+  <div class="field">
+    <label for="favorite_tgs">Favoriten-TGs (Blättern)</label>
+    <input id="favorite_tgs" name="favorite_tgs" type="text" inputmode="numeric" placeholder="262, 91, 9990">
+    <div class="help">Reihenfolge für die Tasten ◀ TG und TG ▶.</div>
+    <div class="field-error" data-for="favorite_tgs"></div>
+  </div>
+
+  <h2 class="section">Betrieb</h2>
+  <div class="row2">
+    <div class="field">
+      <label for="scan_hold_s">Suchlauf-Haltezeit (s)</label>
+      <input id="scan_hold_s" name="scan_hold_s" type="text" inputmode="numeric">
+      <div class="field-error" data-for="scan_hold_s"></div>
+    </div>
+    <div class="field">
+      <label for="max_tx_s">Max. Sendezeit (s)</label>
+      <input id="max_tx_s" name="max_tx_s" type="text" inputmode="numeric">
+      <div class="field-error" data-for="max_tx_s"></div>
+    </div>
+  </div>
+  <div class="field">
+    <label for="rx_buffer_ms">Empfangspuffer (ms)</label>
+    <input id="rx_buffer_ms" name="rx_buffer_ms" type="text" inputmode="numeric">
+    <div class="help">Mehr Puffer = weniger Aussetzer, aber mehr Verzögerung.</div>
+    <div class="field-error" data-for="rx_buffer_ms"></div>
+  </div>
+
+  <h2 class="section">Für das Dashboard (optional)</h2>
+  <div class="field">
+    <label for="locator">Locator</label>
+    <input id="locator" name="locator" type="text" autocapitalize="characters" spellcheck="false">
+    <div class="field-error" data-for="locator"></div>
+  </div>
+  <div class="field">
+    <label for="qth">QTH</label>
+    <input id="qth" name="qth" type="text">
+    <div class="field-error" data-for="qth"></div>
+  </div>
+  <div class="field">
+    <label for="sysop">Sysop</label>
+    <input id="sysop" name="sysop" type="text">
+    <div class="field-error" data-for="sysop"></div>
+  </div>
+
+  <h2 class="section">Weboberfläche</h2>
+  <div class="field">
+    <label for="web_port">Web-Port (HTTPS)</label>
+    <input id="web_port" name="web_port" type="text" inputmode="numeric">
+    <div class="help">Nach einer Änderung startet der Dienst neu und die Seite lädt unter dem neuen Port.</div>
+    <div class="field-error" data-for="web_port"></div>
+  </div>
+  <div class="field">
+    <label>Passwort der Weboberfläche</label>
+    <div class="help">Wird bei der Installation gesetzt (install.sh erneut ausführen, um es zu ändern).</div>
+  </div>
+
+  <details class="expert">
+    <summary>Experten</summary>
+    <div class="row2">
+      <div class="field">
+        <label for="sw">Software-Kennung (sw)</label>
+        <input id="sw" name="sw" type="text" spellcheck="false">
+        <div class="field-error" data-for="sw"></div>
+      </div>
+      <div class="field">
+        <label for="sw_ver">Version (swVer)</label>
+        <input id="sw_ver" name="sw_ver" type="text" spellcheck="false">
+        <div class="field-error" data-for="sw_ver"></div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="ca_port">Zertifikats-Port (HTTP)</label>
+      <input id="ca_port" name="ca_port" type="text" inputmode="numeric">
+      <div class="field-error" data-for="ca_port"></div>
+    </div>
+  </details>
+
+  <div id="result" class="result" role="status"></div>
+  <button id="save" class="btn primary" type="submit">Speichern</button>
+  <button id="test" class="btn" type="button">Verbindung testen</button>
+  <button id="echo" class="btn" type="button">Echotest (TG 9990)</button>
+</form>
+</main>
+<script src="/static/settings.js"></script>
 </body>
 </html>

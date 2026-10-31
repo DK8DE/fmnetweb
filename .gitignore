@@ -6,3 +6,5 @@ __pycache__/
 .venv-wsl/
 *.pyc
 echo.wav
+tests/devtls/
+.playwright-mcp/

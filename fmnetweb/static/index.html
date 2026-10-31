@@ -2,12 +2,85 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>FMNetWeb</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<h1>FMNetWeb</h1>
-<p>Die Bedienoberfläche folgt.</p>
-<p><a href="/settings">Einstellungen</a></p>
+<button id="start" class="overlay" type="button">
+  <div><strong>Tippen zum Starten</strong><span>Der Browser gibt Ton erst nach einer Berührung frei.</span></div>
+</button>
+
+<main class="wrap">
+  <header id="head" class="head offline">
+    <div class="status"><span id="dot" class="dot warn"></span><span id="status" class="status-text">Verbinde …</span></div>
+    <a class="gear" href="/settings" title="Einstellungen" aria-label="Einstellungen">⚙</a>
+  </header>
+
+  <section id="display" class="display" aria-live="polite">
+    <div class="d-label">SPRECHGRUPPE</div>
+    <div id="d-tg" class="d-tg">TG –</div>
+    <div id="d-name" class="d-name"></div>
+    <div id="d-call" class="d-call"></div>
+    <div class="d-meter"><div id="d-meter"></div></div>
+    <div id="d-line" class="d-line"></div>
+  </section>
+
+  <div id="mic-error" class="mic-error hidden" role="alert">Mikrofon nicht freigegeben – Seite über https:// öffnen und Mikrofon erlauben (siehe Anleitung).</div>
+  <div id="notice" class="notice hidden" role="status"></div>
+
+  <section class="card">
+    <div class="card-title">📡 Jetzt aktiv <small>(antippen = wechseln)</small></div>
+    <ul id="active" class="active-list"></ul>
+    <div id="active-empty" class="empty">Gerade spricht niemand im Netz.</div>
+  </section>
+
+  <div class="keys">
+    <button id="k-prev" class="key" type="button" title="Vorherige Favoriten-TG">◀ TG</button>
+    <button id="k-enter" class="key" type="button">TG eingeben</button>
+    <button id="k-scan" class="key" type="button" aria-pressed="false">Suchlauf</button>
+    <button id="k-next" class="key" type="button" title="Nächste Favoriten-TG">TG ▶</button>
+  </div>
+
+  <div class="ptt-area">
+    <button id="ptt" class="ptt" type="button">SENDEN</button>
+    <div class="ptt-hint">gedrückt halten · am PC: Leertaste</div>
+    <div id="ptt-count" class="ptt-count"></div>
+  </div>
+
+  <details class="more">
+    <summary>🔊 Lautstärke</summary>
+    <div class="vol">
+      <input id="vol" type="range" min="0" max="200" step="5" value="100" aria-label="Lautstärke in Prozent">
+      <output id="vol-out" for="vol">100 %</output>
+    </div>
+  </details>
+  <details class="more">
+    <summary id="mon-sum">Monitor</summary>
+    <ul id="monitor" class="plain"></ul>
+    <div class="muted" id="favs"></div>
+  </details>
+  <details class="more">
+    <summary>Zuletzt gehört</summary>
+    <ul id="lastheard" class="plain"></ul>
+    <div id="lh-empty" class="empty">Noch keine Einträge.</div>
+  </details>
+</main>
+
+<dialog id="tg-dialog">
+  <form id="tg-form" method="dialog" novalidate>
+    <h2>TG eingeben</h2>
+    <input id="tg-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-label="Talkgroup-Nummer">
+    <div id="tg-error" class="field-error"></div>
+    <div class="dlg-buttons">
+      <button class="btn" type="button" id="tg-cancel">Abbrechen</button>
+      <button class="btn primary" type="submit" value="ok">Wechseln</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/app.js"></script>
 </body>
 </html>

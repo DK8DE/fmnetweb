@@ -1,0 +1,165 @@
+/* FMNetWeb – Einstellungsseite */
+'use strict';
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const form = $('form');
+
+  const TEXT = ['port', 'callsign', 'default_tg', 'monitor_tgs', 'favorite_tgs',
+    'scan_hold_s', 'max_tx_s', 'rx_buffer_ms', 'locator', 'qth', 'sysop',
+    'web_port', 'ca_port', 'sw', 'sw_ver'];
+  // Fehlerschlüssel des Dienstes -> Eingabefeld
+  const FIELD_OF = { servers: 'server1' };
+
+  function setResult(text, bad) {
+    const r = $('result');
+    r.textContent = text || '';
+    r.classList.toggle('bad', !!bad);
+  }
+  function setGeneral(text) {
+    $('general').textContent = text || '';
+  }
+
+  function clearErrors() {
+    for (const e of form.querySelectorAll('.field-error[data-for]')) e.textContent = '';
+    for (const i of form.querySelectorAll('input[aria-invalid]')) i.removeAttribute('aria-invalid');
+    setGeneral('');
+  }
+
+  function showErrors(errors) {
+    let first = null;
+    const rest = [];
+    for (const key of Object.keys(errors || {})) {
+      const msg = String(errors[key]);
+      const box = form.querySelector('.field-error[data-for="' + key + '"]');
+      const input = $(FIELD_OF[key] || key);
+      if (box) {
+        box.textContent = msg;
+        if (input) {
+          input.setAttribute('aria-invalid', 'true');
+          if (!first) first = input;
+        }
+      } else {
+        rest.push(msg);
+      }
+    }
+    if (first) {
+      const details = first.closest('details');
+      if (details) details.open = true;
+      first.focus();
+    }
+    if (rest.length) setGeneral(rest.join(' '));
+    else if (first) setGeneral('Bitte die markierten Felder prüfen.');
+  }
+
+  function listText(v) {
+    return Array.isArray(v) ? v.join(', ') : (v === undefined || v === null ? '' : String(v));
+  }
+
+  async function api(method, url, body) {
+    const opt = { method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (body !== undefined) {
+      opt.headers['Content-Type'] = 'application/json';
+      opt.body = JSON.stringify(body);
+    }
+    const r = await fetch(url, opt);
+    if (r.status === 401) {
+      location.href = '/login';
+      throw new Error('Nicht angemeldet');
+    }
+    let data = null;
+    try { data = await r.json(); } catch (e) { data = null; }
+    return { status: r.status, data };
+  }
+
+  async function load() {
+    try {
+      const { data } = await api('GET', '/api/settings');
+      if (!data) throw new Error('Keine Daten');
+      const servers = Array.isArray(data.servers) ? data.servers : [];
+      $('server1').value = servers[0] || '';
+      $('server2').value = servers.slice(1).join(', ');
+      for (const k of TEXT) $(k).value = listText(data[k]);
+      $('auth_key').value = '';
+      if (data.auth_key_set) {
+        $('auth_key').placeholder = 'unverändert';
+        $('auth_help').textContent = 'Wird nie angezeigt. Leer lassen, um es nicht zu ändern.';
+      } else {
+        $('auth_key').placeholder = 'noch nicht gesetzt';
+        $('auth_help').textContent = 'Pflichtfeld: das Passwort für den Reflektor eintragen.';
+      }
+    } catch (e) {
+      setGeneral('Einstellungen konnten nicht geladen werden: ' + e.message);
+    }
+  }
+
+  function collect() {
+    const data = {};
+    data.servers = [$('server1').value.trim(), $('server2').value.trim()].filter((s) => s);
+    for (const k of TEXT) data[k] = $(k).value.trim();
+    const key = $('auth_key').value;
+    if (key.trim()) data.auth_key = key;
+    return data;
+  }
+
+  async function save(ev) {
+    ev.preventDefault();
+    clearErrors();
+    setResult('');
+    const btn = $('save');
+    btn.disabled = true;
+    try {
+      const { status, data } = await api('POST', '/api/settings', collect());
+      if (data && data.ok) {
+        $('auth_key').value = '';
+        if (data.redirect) {
+          setResult('Gespeichert. Der Dienst startet neu – weiter in 3 s …');
+          setTimeout(() => { location.href = data.redirect; }, 3000);
+          return;
+        }
+        setResult('Gespeichert. Die Verbindung wird mit den neuen Werten aufgebaut.');
+        await load();
+      } else if (data && data.errors) {
+        showErrors(data.errors);
+      } else {
+        setGeneral('Speichern fehlgeschlagen (HTTP ' + status + ').');
+      }
+    } catch (e) {
+      setGeneral('Speichern fehlgeschlagen: ' + e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function test() {
+    const btn = $('test');
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = 'Teste Verbindung …';
+    setResult('');
+    try {
+      const { data } = await api('POST', '/api/test');
+      if (!data) throw new Error('keine Antwort');
+      const ok = data.state === 'verbunden';
+      setResult((ok ? 'Verbindung erfolgreich: ' : 'Keine Verbindung: ') +
+        (data.status_text || data.state), !ok);
+    } catch (e) {
+      setResult('Test fehlgeschlagen: ' + e.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  form.addEventListener('submit', save);
+  $('test').addEventListener('click', test);
+  $('echo').addEventListener('click', () => { location.href = '/?echotest=1'; });
+  for (const i of form.querySelectorAll('input')) {
+    i.addEventListener('input', () => {
+      i.removeAttribute('aria-invalid');
+      const key = Object.keys(FIELD_OF).find((k) => FIELD_OF[k] === i.id) || i.id;
+      const box = form.querySelector('.field-error[data-for="' + key + '"]');
+      if (box) box.textContent = '';
+    });
+  }
+  load();
+})();

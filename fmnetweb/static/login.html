@@ -3,20 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>FMNetWeb – Anmeldung</title>
-<style>
-body { font-family: sans-serif; max-width: 22em; margin: 3em auto; padding: 0 1em; }
-.error { color: #b00020; font-weight: bold; }
-input, button { font-size: 1.1em; width: 100%; box-sizing: border-box; margin: .4em 0; padding: .4em; }
-</style>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<h1>FMNetWeb</h1>
+<main class="wrap login">
+<h1>📻 FMNetWeb</h1>
+<p class="muted">FM-Funknetz im Browser. Bitte mit dem Passwort der Weboberfläche anmelden.</p>
 {{error}}
 <form method="post" action="/login">
+<div class="field">
 <label for="password">Passwort</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
-<button type="submit">Anmelden</button>
+</div>
+<button class="btn primary" type="submit">Anmelden</button>
 </form>
+</main>
 </body>
 </html>

@@ -1,0 +1,303 @@
+"""Entwicklungs-Server für die Weboberfläche – ohne echtes Funknetz.
+
+Startet Station + Web-App auf https://127.0.0.1:8443 mit einem selbst
+signierten Zertifikat (tests/devtls/, nicht im Repository), Web-Passwort
+"test" und einem Fake-Reflektor, der Sprecher simuliert, bei aktivem Sprecher
+auf der gewählten TG einen 1-kHz-Ton als Empfang schickt und alle Aufrufe
+select_tg/send_audio/end_tx protokolliert. Die „Jetzt aktiv“-Liste wird mit
+simulierten Einträgen gefüllt (kein Netzzugriff).
+
+Aufruf: python tools/devserver.py [--port 8443] [--host 127.0.0.1]
+Nicht Teil des ausgelieferten Pakets.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import datetime
+import ipaddress
+import json
+import logging
+import math
+import random
+import shutil
+import ssl
+import struct
+import sys
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from aiohttp import web  # noqa: E402
+
+from fmnetweb import config as C  # noqa: E402
+from fmnetweb.activity import NetActivity, TgNames  # noqa: E402
+from fmnetweb.app import Station  # noqa: E402
+from fmnetweb.web import make_app  # noqa: E402
+
+DEV_DIR = ROOT / "tests" / "devtls"
+RATE = 16000
+FRAME_SAMPLES = 320
+CALLS = ["DL1ABC", "DO7XY", "DB0ZZ", "DK2RB", "DG5MM", "DL9QRP", "DO1TST"]
+
+log = logging.getLogger("devserver")
+
+
+# --- Fake-Komponenten --------------------------------------------------------
+
+def tone_frame(n: int, freq: float = 1000.0, amp: float = 0.3) -> bytes:
+    base = n * FRAME_SAMPLES
+    a = 32767 * amp
+    return struct.pack("<%dh" % FRAME_SAMPLES, *(
+        int(round(a * math.sin(2 * math.pi * freq * (base + k) / RATE)))
+        for k in range(FRAME_SAMPLES)))
+
+
+class DevActivity(NetActivity):
+    """NetActivity ohne MQTT/HTTP; Einträge kommen aus der Simulation."""
+
+    async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
+
+    async def stop(self) -> None:
+        pass
+
+    def talk(self, tg: int, call: str, start: bool) -> None:
+        payload = json.dumps({"talk": "start" if start else "stop",
+                              "call": call, "tg": tg}).encode()
+        self.handle_mqtt("/server/statethr/1", payload)
+
+
+class DevTgNames(TgNames):
+    async def refresh(self) -> bool:
+        return False
+
+
+class DevReflector:
+    """Ersetzt ReflectorClient: simuliert Sprecher und 1-kHz-Empfangston."""
+
+    activity: Optional[DevActivity] = None
+
+    def __init__(self, cfg: C.Config, on_event: Callable[[str, Dict[str, Any]], None],
+                 **_kw: Any) -> None:
+        self.cfg = cfg
+        self._on_event = on_event
+        self.state = "getrennt"
+        self.status_text = "Getrennt"
+        self.server = cfg.servers[0] if cfg.servers else ""
+        self.current_tg = cfg.default_tg
+        self.talker: Optional[Dict[str, Any]] = None
+        self.opus_available = True
+        self._monitor = list(cfg.monitor_tgs)
+        self._talkers: Dict[int, str] = {}
+        self._tasks: List[asyncio.Task] = []
+        self._sent = 0
+
+    # Schnittstelle wie ReflectorClient
+    async def start(self) -> None:
+        loop = asyncio.get_running_loop()
+        self._tasks = [loop.create_task(self._login()),
+                       loop.create_task(self._simulate(0, 5.0)),
+                       loop.create_task(self._simulate(1, 2.0)),
+                       loop.create_task(self._simulate(1, 4.0))]
+
+    async def stop(self) -> None:
+        for t in self._tasks:
+            t.cancel()
+        self._set_state("getrennt", "Getrennt")
+
+    def reconfigure(self, cfg: C.Config) -> None:
+        log.info("FAKE reconfigure: callsign=%s servers=%s", cfg.callsign, cfg.servers)
+        self.cfg = cfg
+        self._monitor = list(cfg.monitor_tgs)
+        self.server = cfg.servers[0] if cfg.servers else ""
+        self._tasks.append(asyncio.get_running_loop().create_task(self._login()))
+
+    def select_tg(self, tg: int) -> None:
+        log.info("FAKE select_tg(%s)", tg)
+        if tg != self.current_tg:
+            self.talker = None
+        self.current_tg = tg
+        if tg in self._talkers:
+            self.talker = {"tg": tg, "callsign": self._talkers[tg]}
+
+    def set_monitor(self, tgs: List[int]) -> None:
+        log.info("FAKE set_monitor(%s)", tgs)
+        self._monitor = list(tgs)
+
+    def send_audio(self, pcm20ms: bytes) -> None:
+        self._sent += 1
+        if self._sent == 1 or self._sent % 50 == 0:
+            log.info("FAKE send_audio: %d Bytes (Rahmen Nr. %d)", len(pcm20ms), self._sent)
+
+    def end_tx(self) -> None:
+        log.info("FAKE end_tx (insgesamt %d Rahmen)", self._sent)
+        self._sent = 0
+
+    # Simulation
+    def _emit(self, name: str, data: Dict[str, Any]) -> None:
+        try:
+            self._on_event(name, data)
+        except Exception:
+            log.exception("Ereignis %s fehlgeschlagen", name)
+
+    def _set_state(self, state: str, text: str) -> None:
+        self.state = state
+        self.status_text = text
+        self._emit("state", {"state": state, "text": text})
+
+    async def _login(self) -> None:
+        self._set_state("verbinde", "Verbinde mit %s …" % self.server)
+        await asyncio.sleep(0.8)
+        self._set_state("verbunden", "Verbunden mit %s (Fake)" % self.server)
+
+    async def _simulate(self, idx: int, first_delay: float) -> None:
+        pools = [lambda: list(dict.fromkeys(self._monitor + [self.current_tg])),
+                 lambda: [2622, 91, 9, 262, 8, 20]]
+        await asyncio.sleep(first_delay)
+        while True:
+            tg = random.choice(pools[idx]())
+            if tg in self._talkers:
+                await asyncio.sleep(1.0)
+                continue
+            call = random.choice(CALLS)
+            dur = random.uniform(3.0, 7.0)
+            await self._talk(tg, call, dur)
+            await asyncio.sleep(random.uniform(2.0, 6.0))
+
+    async def _talk(self, tg: int, call: str, dur: float) -> None:
+        heard = tg in self._monitor or tg == self.current_tg
+        self._talkers[tg] = call
+        if self.activity is not None:
+            self.activity.talk(tg, call, True)
+        if heard:
+            if tg == self.current_tg:
+                self.talker = {"tg": tg, "callsign": call}
+            self._emit("talker_start", {"tg": tg, "callsign": call})
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        n = 0
+        try:
+            while loop.time() - t0 < dur:
+                # wie der echte Reflektor: Ton nur für die gewählte TG
+                if tg == self.current_tg and self.state == "verbunden":
+                    self._emit("audio", {"pcm": tone_frame(n)})
+                n += 1
+                await asyncio.sleep(max(0.0, t0 + n * 0.02 - loop.time()))
+        finally:
+            self._talkers.pop(tg, None)
+            if self.talker is not None and self.talker.get("tg") == tg:
+                self.talker = None
+            if self.activity is not None:
+                self.activity.talk(tg, call, False)
+            if heard:
+                self._emit("talker_stop", {"tg": tg, "callsign": call})
+
+
+# --- Einrichtung -------------------------------------------------------------
+
+def make_cert(tls_dir: Path) -> None:
+    crt, key = tls_dir / "server.crt", tls_dir / "server.key"
+    if crt.exists() and key.exists():
+        return
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    k = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "FMNetWeb Dev")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder()
+            .subject_name(name).issuer_name(name)
+            .public_key(k.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=365))
+            .add_extension(x509.SubjectAlternativeName([
+                x509.DNSName("localhost"),
+                x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(k, hashes.SHA256()))
+    tls_dir.mkdir(parents=True, exist_ok=True)
+    crt.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (tls_dir / "ca.crt").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key.write_bytes(k.private_bytes(serialization.Encoding.PEM,
+                                    serialization.PrivateFormat.PKCS8,
+                                    serialization.NoEncryption()))
+
+
+def write_config(path: Path, port: int) -> None:
+    # Vorhandenen Hash behalten, damit Browser-Sitzungen einen Neustart überleben.
+    pw_hash = C.load(path).web_password_hash if path.exists() else ""
+    if not C.check_password("test", pw_hash):
+        pw_hash = C.hash_password("test")
+    # Absichtlich nicht auflösbare Servernamen: der Dev-Server verbindet sich nie
+    # mit dem echten FM-Funknetz (DevReflector ist rein im Speicher).
+    cfg = C.Config(servers=["fake-1.invalid", "fake-2.invalid"],
+                   callsign="DF6AX", auth_key="dev", web_port=port, ca_port=8080,
+                   monitor_tgs=[262, 2622, 9990], favorite_tgs=[262, 91, 9990],
+                   web_password_hash=pw_hash)
+    C.save(cfg, path)
+
+
+async def serve(host: str, port: int) -> None:
+    data_dir = DEV_DIR / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tgdb = data_dir / "tgdb.json"
+    if not tgdb.exists():
+        shutil.copy(ROOT / "tests" / "data" / "tgdb.sample.json", tgdb)
+    cfg_path = DEV_DIR / "dev.json"
+    write_config(cfg_path, port)
+    make_cert(DEV_DIR)
+
+    holder: Dict[str, DevActivity] = {}
+
+    def activity_factory(on_change: Any, on_lh: Any) -> DevActivity:
+        a = DevActivity(on_change, on_lh)
+        holder["a"] = a
+        DevReflector.activity = a
+        return a
+
+    station = Station(cfg_path, data_dir, DevReflector,
+                      activity_factory=activity_factory, tgnames_factory=DevTgNames)
+    now = time.time()
+    holder["a"].handle_lastheard_json([
+        {"tg": 262, "call": "DL1ABC", "ts": now - 120, "duration": 42},
+        {"tg": 2622, "call": "DO7XY", "ts": now - 300, "duration": 8},
+        {"tg": 9, "call": "DB0ZZ", "ts": now - 900, "duration": 75},
+    ])
+
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.load_cert_chain(str(DEV_DIR / "server.crt"), str(DEV_DIR / "server.key"))
+    runner = web.AppRunner(make_app(station, station.cfg,
+                                    restart=lambda: log.info("FAKE Neustart")))
+    await runner.setup()
+    await station.start()
+    await web.TCPSite(runner, host, port, ssl_context=ctx).start()
+    log.info("Dev-Server: https://%s:%d  (Passwort: test)", host, port)
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
+        await station.stop()
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8443)
+    args = p.parse_args()
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        asyncio.run(serve(args.host, args.port))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
