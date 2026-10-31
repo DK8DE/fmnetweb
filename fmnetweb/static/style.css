@@ -256,6 +256,21 @@ details.more[open] summary { color: var(--text); }
 .vol { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
 .vol input { flex: 1; min-width: 0; }
 .vol output { width: 3.5em; text-align: right; font-family: var(--mono); }
+.dev { padding: 4px 0 8px; }
+.dev label { display: block; font-weight: 600; margin-bottom: 3px; }
+.dev select {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.dev select:disabled { opacity: .6; }
+.dev .help { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.mic-test { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; }
+.mini-meter { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.mini-meter > div { height: 100%; width: 0; background: var(--ok); transition: width .08s linear; }
 .plain { list-style: none; margin: 0 0 6px; padding: 0; }
 .plain li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 2px; border-bottom: 1px dashed var(--line); }
 .plain li:last-child { border-bottom: 0; }

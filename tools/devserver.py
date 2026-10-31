@@ -244,15 +244,15 @@ def write_config(path: Path, port: int) -> None:
     C.save(cfg, path)
 
 
-async def serve(host: str, port: int) -> None:
-    data_dir = DEV_DIR / "data"
+async def serve(host: str, port: int, dev_dir: Path = DEV_DIR) -> None:
+    data_dir = dev_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     tgdb = data_dir / "tgdb.json"
     if not tgdb.exists():
         shutil.copy(ROOT / "tests" / "data" / "tgdb.sample.json", tgdb)
-    cfg_path = DEV_DIR / "dev.json"
+    cfg_path = dev_dir / "dev.json"
     write_config(cfg_path, port)
-    make_cert(DEV_DIR)
+    make_cert(dev_dir)
 
     holder: Dict[str, DevActivity] = {}
 
@@ -272,7 +272,7 @@ async def serve(host: str, port: int) -> None:
     ])
 
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    ctx.load_cert_chain(str(DEV_DIR / "server.crt"), str(DEV_DIR / "server.key"))
+    ctx.load_cert_chain(str(dev_dir / "server.crt"), str(dev_dir / "server.key"))
     runner = web.AppRunner(make_app(station, station.cfg,
                                     restart=lambda: log.info("FAKE Neustart")))
     await runner.setup()
@@ -290,11 +290,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8443)
+    p.add_argument("--dir", default=str(DEV_DIR),
+                   help="Verzeichnis für Zertifikat, dev.json und Daten")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        asyncio.run(serve(args.host, args.port))
+        asyncio.run(serve(args.host, args.port, Path(args.dir)))
     except KeyboardInterrupt:
         pass
 

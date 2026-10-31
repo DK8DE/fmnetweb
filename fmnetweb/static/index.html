@@ -50,12 +50,25 @@
     <div id="ptt-count" class="ptt-count"></div>
   </div>
 
-  <details class="more">
-    <summary>🔊 Lautstärke</summary>
+  <details class="more" id="ton">
+    <summary>🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)</summary>
     <div class="vol">
       <input id="vol" type="range" min="0" max="200" step="5" value="100" aria-label="Lautstärke in Prozent">
       <output id="vol-out" for="vol">100 %</output>
     </div>
+    <div class="dev">
+      <label for="mic-sel">Mikrofon</label>
+      <select id="mic-sel"><option value="">Standard</option></select>
+      <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
+        <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
+      </div>
+    </div>
+    <div class="dev">
+      <label for="spk-sel">Lautsprecher</label>
+      <select id="spk-sel"><option value="">Standard</option></select>
+      <div id="spk-note" class="help hidden"></div>
+    </div>
+    <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
   </details>
   <details class="more">
     <summary id="mon-sum">Monitor</summary>

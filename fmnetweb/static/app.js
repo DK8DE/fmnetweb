@@ -363,6 +363,7 @@
   function animate() {
     const level = txView() ? micLevel : rxLevel;
     $('d-meter').style.width = meterPct(level).toFixed(1) + '%';
+    $('mic-test-bar').style.width = meterPct(micTestLevel()).toFixed(1) + '%';
     rxLevel *= 0.88;
     micLevel *= 0.88;
     requestAnimationFrame(animate);
@@ -382,6 +383,133 @@
     if (rxNode) rxNode.port.postMessage({ type: 'flush' });
   }
 
+  // --- Gerätewahl (Mikrofon/Lautsprecher) --------------------------------
+  const LS_MIC = 'fmnw-mic';
+  const LS_SPK = 'fmnw-spk';
+  const TXT_NO_SINK = 'Lautsprecher-Auswahl wird von diesem Browser nicht unterstützt – Ausgabe über das Systemgerät.';
+  let micStream = null;
+  let micSource = null;
+  let micAnalyser = null;
+  let micBuf = null;
+  let sinkMode = '';        // 'context' | 'element' | ''
+  let sinkAudio = null;     // <audio> bei sinkMode 'element'
+  let devLabelled = false;  // Gerätenamen sichtbar = Mikrofon bereits erlaubt
+
+  function lsGet(k) {
+    try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
+  }
+  function lsSet(k, v) {
+    try {
+      if (v) localStorage.setItem(k, v); else localStorage.removeItem(k);
+    } catch (e) { /* ohne Speicher */ }
+  }
+
+  function detectSinkMode() {
+    if (typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype) return 'context';
+    if (typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype) return 'element';
+    return '';
+  }
+
+  function fillSelect(sel, devices, saved, fallbackName) {
+    const keep = sel.value;
+    sel.textContent = '';
+    const def = el('option', '', 'Standard');
+    def.value = '';
+    sel.appendChild(def);
+    let n = 0;
+    for (const d of devices) {
+      if (d.deviceId === 'default' || !d.deviceId) continue;
+      n++;
+      const o = el('option', '', d.label || (fallbackName + ' ' + n));
+      o.value = d.deviceId;
+      sel.appendChild(o);
+    }
+    const want = saved || keep;
+    sel.value = [...sel.options].some((o) => o.value === want) ? want : '';
+  }
+
+  async function refreshDevices() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') return;
+    let list = [];
+    try { list = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
+    const ins = list.filter((d) => d.kind === 'audioinput');
+    const outs = list.filter((d) => d.kind === 'audiooutput');
+    const labelled = ins.some((d) => d.label);
+    devLabelled = labelled;
+    const savedMic = lsGet(LS_MIC);
+    const savedSpk = lsGet(LS_SPK);
+    fillSelect($('mic-sel'), ins, savedMic, 'Mikrofon');
+    fillSelect($('spk-sel'), outs, savedSpk, 'Lautsprecher');
+    $('dev-perm').classList.toggle('hidden', labelled);
+    // Verschwundene Geräte nur nach der Freigabe erkennbar (vorher keine IDs/Namen)
+    if (labelled && savedMic && $('mic-sel').value !== savedMic) {
+      lsSet(LS_MIC, '');
+      showNotice('Gespeichertes Mikrofon nicht gefunden – Standard wird verwendet.');
+      if (micStream) openMic('').catch(() => showMicError(true));
+    }
+    if (labelled && savedSpk && sinkMode && $('spk-sel').value !== savedSpk) {
+      lsSet(LS_SPK, '');
+      showNotice('Gespeicherter Lautsprecher nicht gefunden – Standard wird verwendet.');
+      if (audioStarted) applySink('');
+    }
+  }
+
+  async function applySink(id) {
+    try {
+      if (sinkMode === 'context' && ctx) await ctx.setSinkId(id);
+      else if (sinkMode === 'element' && sinkAudio) await sinkAudio.setSinkId(id);
+      return true;
+    } catch (e) {
+      if (id) {
+        lsSet(LS_SPK, '');
+        $('spk-sel').value = '';
+        showNotice('Lautsprecher nicht verfügbar – Standard wird verwendet.');
+        return applySink('');
+      }
+      return false;
+    }
+  }
+
+  // Öffnet das Mikrofon (id '' = Standard) und ersetzt die bisherige Quelle.
+  async function openMic(id) {
+    const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: id ? Object.assign({ deviceId: { exact: id } }, base) : base,
+      });
+    } catch (e) {
+      if (!id || e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
+      lsSet(LS_MIC, '');
+      $('mic-sel').value = '';
+      showNotice('Gespeichertes Mikrofon nicht gefunden – Standard wird verwendet.');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: base });
+    }
+    if (!txNode) {
+      const node = new AudioWorkletNode(ctx, 'tx-capture', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+        channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+      });
+      node.port.onmessage = (ev) => onMicBlock(ev.data);
+      const mute = ctx.createGain();
+      mute.gain.value = 0;      // hält den Knoten aktiv, ohne Mithören
+      node.connect(mute);
+      mute.connect(ctx.destination);
+      micAnalyser = ctx.createAnalyser();
+      micAnalyser.fftSize = 1024;
+      micBuf = new Float32Array(micAnalyser.fftSize);
+      txNode = node;
+    }
+    if (micSource) micSource.disconnect();
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+    micStream = stream;
+    micSource = ctx.createMediaStreamSource(stream);
+    micSource.connect(txNode);
+    micSource.connect(micAnalyser);
+    showMicError(false);
+    return true;
+  }
+
   function startAudio() {
     if (startPromise) return startPromise;
     $('start').classList.add('hidden');
@@ -397,7 +525,17 @@
         await ctx.audioWorklet.addModule('/static/tx-worklet.js');
         gain = ctx.createGain();
         gain.gain.value = Number($('vol').value) / 100;
-        gain.connect(ctx.destination);
+        if (sinkMode === 'element') {
+          // Ausgabe über ein <audio>-Element, dessen Ausgabegerät wählbar ist
+          const dest = ctx.createMediaStreamDestination();
+          gain.connect(dest);
+          sinkAudio = new Audio();
+          sinkAudio.autoplay = true;
+          sinkAudio.srcObject = dest.stream;
+          sinkAudio.play().catch(() => {});
+        } else {
+          gain.connect(ctx.destination);
+        }
         rxNode = new AudioWorkletNode(ctx, 'rx-player', {
           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
         });
@@ -406,6 +544,9 @@
         configureRx();
         await ctx.resume();
         audioStarted = true;
+        const spk = lsGet(LS_SPK);
+        if (spk && sinkMode) await applySink(spk);
+        if ($('ton').open && devLabelled) ensureMic();
       } catch (e) {
         showNotice('Ton konnte nicht gestartet werden: ' + (e && e.message ? e.message : e));
       }
@@ -419,7 +560,7 @@
   }
 
   function ensureMic() {
-    if (txNode) return Promise.resolve(true);
+    if (txNode && micStream) return Promise.resolve(true);
     if (!micAvailable()) {
       showMicError(true);
       return Promise.resolve(false);
@@ -429,22 +570,8 @@
       try {
         await startAudio();
         if (!audioStarted) return false;
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        });
-        const src = ctx.createMediaStreamSource(stream);
-        const node = new AudioWorkletNode(ctx, 'tx-capture', {
-          numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-          channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-        });
-        node.port.onmessage = (ev) => onMicBlock(ev.data);
-        src.connect(node);
-        const mute = ctx.createGain();
-        mute.gain.value = 0;      // hält den Knoten aktiv, ohne Mithören
-        node.connect(mute);
-        mute.connect(ctx.destination);
-        txNode = node;
-        showMicError(false);
+        await openMic(lsGet(LS_MIC));
+        refreshDevices();
         return true;
       } catch (e) {
         showMicError(true);
@@ -454,6 +581,54 @@
       }
     })();
     return micPromise;
+  }
+
+  // Mikrofon-Test im Ton-Bereich (nur solange er geöffnet ist)
+  function micTestLevel() {
+    if (!micAnalyser || !$('ton').open) return 0;
+    micAnalyser.getFloatTimeDomainData(micBuf);
+    let s = 0;
+    for (let i = 0; i < micBuf.length; i++) s += micBuf[i] * micBuf[i];
+    return Math.sqrt(s / micBuf.length);
+  }
+
+  function setupDevices() {
+    sinkMode = detectSinkMode();
+    const spk = $('spk-sel');
+    if (!sinkMode) {
+      spk.disabled = true;
+      $('spk-note').textContent = TXT_NO_SINK;
+      $('spk-note').classList.remove('hidden');
+    }
+    $('mic-sel').addEventListener('change', async () => {
+      const id = $('mic-sel').value;
+      lsSet(LS_MIC, id);
+      if (!audioStarted || !micStream) {
+        if ($('ton').open && audioStarted && devLabelled) ensureMic();
+        return;
+      }
+      try {
+        await openMic(id);
+      } catch (e) {
+        showMicError(true);
+      }
+    });
+    spk.addEventListener('change', () => {
+      lsSet(LS_SPK, spk.value);
+      if (audioStarted) applySink(spk.value);
+    });
+    $('dev-perm').addEventListener('click', async () => {
+      if (await ensureMic()) refreshDevices();
+    });
+    // Mikrofon-Test beim Öffnen nur, wenn das Mikrofon schon erlaubt ist;
+    // sonst fragt erst der Knopf „Geräte anzeigen“ nach.
+    $('ton').addEventListener('toggle', () => {
+      if ($('ton').open && audioStarted && devLabelled) ensureMic();
+    });
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+      navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+    }
+    refreshDevices();
   }
 
   function onMicBlock(data) {
@@ -618,6 +793,7 @@
   // --- Start -------------------------------------------------------------
   if (!micAvailable()) showMicError(true);
   setupKeys();
+  setupDevices();
   setupPtt();
   render();
   renderActive();
