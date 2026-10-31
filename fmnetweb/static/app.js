@@ -42,6 +42,12 @@
   let pttSentAt = 0;
   let pttRefused = false;   // Dienst hat „ptt on“ abgelehnt (notice.ptt_refused)
 
+  // RC-28: Drehknopf wählt eine Favoriten-TG vor, F-1 wechselt dorthin
+  const RC_PREVIEW_MS = 4000;
+  const LS_RC_SENS = 'fmnw-rc28-steps';
+  let rc = null;
+  let rcPreview = null;     // {tg, until} solange eine TG vorgewählt ist
+
   // --- Hilfen ------------------------------------------------------------
   function fmtDur(sec) {
     sec = Math.max(0, Math.floor(sec));
@@ -286,8 +292,16 @@
     const pending = txPending();
     $('display').classList.toggle('tx', tx);
     $('display').classList.toggle('pending', pending);
-    $('d-tg').textContent = st && st.tg ? 'TG ' + st.tg : 'TG –';
-    $('d-name').textContent = st ? (st.tg_name || '') : '';
+    const pre = rcPreview && !tx && !pending ? rcPreview : null;
+    $('display').classList.toggle('preview', !!pre);
+    if (pre) {
+      const nm = tgName(pre.tg);
+      $('d-tg').textContent = 'TG ' + pre.tg + ' ?';
+      $('d-name').textContent = (nm ? nm + ' · ' : '') + 'F-1 = wechseln';
+    } else {
+      $('d-tg').textContent = st && st.tg ? 'TG ' + st.tg : 'TG –';
+      $('d-name').textContent = st ? (st.tg_name || '') : '';
+    }
     const mine = txConfirmed();
     const call = st && st.callsign ? st.callsign : '';
     if (tx) {
@@ -319,6 +333,7 @@
     for (const b of $('active').querySelectorAll('button[data-tg]')) {
       b.classList.toggle('own', Number(b.dataset.tg) === cur);
     }
+    rcLeds();
   }
 
   function renderLine() {
@@ -425,6 +440,10 @@
     updateTimes();
     // Wartezustand endet ohne Bestätigung nach TX_GRACE_MS: zurück auf Empfang
     const d = $('display');
+    if (rcPreview && performance.now() > rcPreview.until) {
+      rcPreview = null;
+      render();
+    }
     if (d.classList.contains('tx') !== txView()
         || d.classList.contains('pending') !== txPending()) render();
     const key = st ? JSON.stringify([st.monitor, st.favorites, st.tg, st.tg_name]) : '';
@@ -805,7 +824,9 @@
       }
       if (!isTyping(e.target)) e.preventDefault();
     });
-    window.addEventListener('blur', releasePtt);
+    // Fensterwechsel beendet Maus-/Tasten-Sendungen (das Loslassen käme nicht an);
+    // beim RC-28 meldet das Gerät das Loslassen selbst.
+    window.addEventListener('blur', () => { if (pttSource !== 'rc28') releasePtt(); });
     window.addEventListener('pagehide', releasePtt);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
@@ -911,6 +932,89 @@
     $('mic-error').addEventListener('click', () => showMicError(false));
   }
 
+  // --- RC-28 -----------------------------------------------------------------
+  function rcStep(dir) {
+    const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
+    if (!favs.length) {
+      showNotice('Keine Favoriten-TGs eingestellt (Einstellungen).');
+      return;
+    }
+    const from = rcPreview ? rcPreview.tg : (st ? st.tg : null);
+    let i = favs.indexOf(from);
+    if (i < 0) i = dir > 0 ? -1 : 0;
+    const tg = favs[(i + dir + favs.length) % favs.length];
+    rcPreview = { tg: tg, until: performance.now() + RC_PREVIEW_MS };
+    render();
+  }
+
+  function rcButton(name, down) {
+    if (name === 'tx') {
+      if (!down) {
+        if (pttSource === 'rc28') releasePtt();
+        return;
+      }
+      // Ton und Mikrofon lassen sich erst nach einem Klick in die Seite starten
+      if (!ctx || ctx.state !== 'running') {
+        showNotice('Bitte einmal in die Seite klicken – erst dann sind Ton und Mikrofon frei.');
+        return;
+      }
+      pressPtt('rc28');
+    } else if (name === 'f1' && down) {
+      if (rcPreview) {
+        send({ cmd: 'select_tg', tg: rcPreview.tg });
+        rcPreview = null;
+        render();
+      }
+    } else if (name === 'f2' && down) {
+      send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) });
+    }
+  }
+
+  function rcLeds() {
+    if (!rc) return;
+    rc.setLeds({
+      tx: pttDown && !pttRefused,
+      f1: !!rcPreview,
+      f2: !!(st && st.scan && st.scan.enabled),
+      link: wsOpen && !!st && st.state === 'verbunden',
+    });
+  }
+
+  function rcStatus() {
+    const on = rc && rc.connected();
+    $('rc-status').textContent = on
+      ? 'verbunden'
+      : 'nicht verbunden – Knopf drücken und „Icom RC-28“ auswählen';
+    $('rc-sum').textContent = '🎛 RC-28 Drehgeber' + (on ? ' · verbunden' : '');
+    $('rc-connect').classList.toggle('hidden', !!on);
+    rcLeds();
+  }
+
+  function setupRc28() {
+    const api = window.FMNW_RC28;
+    if (!api || !api.Rc28.supported()) return;   // z. B. Firefox, Safari, iPhone
+    $('rc').classList.remove('hidden');
+    rc = new api.Rc28({ onStep: rcStep, onButton: rcButton, onChange: rcStatus });
+    const sens = $('rc-sens');
+    sens.value = lsGet(LS_RC_SENS) || '30';
+    if (!sens.value) sens.value = '30';
+    rc.setStepsPerTg(Number(sens.value));
+    sens.addEventListener('change', () => {
+      lsSet(LS_RC_SENS, sens.value);
+      rc.setStepsPerTg(Number(sens.value));
+    });
+    $('rc-connect').addEventListener('click', async () => {
+      if (!(await rc.request())) {
+        showNotice('RC-28 nicht verbunden – ist er eingesteckt und von keinem anderen Programm belegt?');
+      }
+    });
+    navigator.hid.addEventListener('connect', () => rc.autoConnect());
+    navigator.hid.addEventListener('disconnect', (e) => rc.lost(e.device));
+    window.addEventListener('pagehide', () => rc.setLeds({}));
+    rcStatus();
+    rc.autoConnect();
+  }
+
   // --- Start -------------------------------------------------------------
   if (!micAvailable()) showMicError(true);
   setupLayout();
@@ -918,6 +1022,7 @@
   setupAudioUnlock();
   setupDevices();
   setupPtt();
+  setupRc28();
   render();
   renderActive();
   renderLastheard();

@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.0.0 · Frank, DF6AX · Lamspringe  
+Version 1.1.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -128,6 +128,29 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - Suchlauf: wechselt über die Monitor-TGs und bleibt bei Aktivität für die eingestellte Haltezeit.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
+
+**Icom RC-28 (USB-Drehgeber)**
+
+Am PC kannst du den Icom RC-28 als Bedienteil anschließen. Das geht in Chrome, Edge, Opera und Vivaldi. Firefox, Safari und das iPhone unterstützen das nicht. Der RC-28 steckt am PC, an dem du sitzt, nicht am Pi.
+
+1. RC-28 per USB einstecken und FMNetWeb im Browser öffnen.
+2. Einmal in die Seite klicken (Ton und Mikrofon freigeben).
+3. "RC-28 Drehgeber" aufklappen, "RC-28 verbinden" drücken und "Icom RC-28" auswählen. Das ist nur einmal pro Browser nötig, danach verbindet er sich beim Einstecken selbst.
+
+- TRANSMIT: gedrückt halten heißt senden, wie SENDEN.
+- Drehknopf: blättert durch die Favoriten-TGs. Die gewählte TG blinkt im Display.
+- F-1: wechselt auf die blinkende TG. Ohne F-1 springt die Anzeige nach 4 Sekunden zurück.
+- F-2: Suchlauf ein/aus.
+- LEDs: TX leuchtet beim Senden, F-1 bei einer vorgewählten TG, F-2 bei aktivem Suchlauf, LINK solange die Verbindung zum Reflektor steht.
+
+Unter "Drehknopf" stellst du ein, wie weit du für eine TG drehen musst (fein, mittel, grob). Ist der RC-28 von einem anderen Programm belegt (zum Beispiel RS-BA1), dieses vorher beenden.
+
+Linux-PC: Chrome darf den RC-28 erst nach einer Rechte-Regel benutzen. Einmalig einrichten, danach den RC-28 neu einstecken:
+
+```
+echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c26", ATTRS{idProduct}=="001e", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-icom-rc28.rules
+sudo udevadm control --reload-rules
+```
 
 **Echotest:** Teste immer auf TG 9990 (Echotest) oder TG 20 (Test Area), niemals auf TG 262. Auf TG 9990 sprichst du kurz und bekommst deine Sendung zurückgespielt. In den Einstellungen gibt es dafür auch den Knopf "Echotest (TG 9990)".
 

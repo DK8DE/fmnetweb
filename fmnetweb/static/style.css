@@ -526,3 +526,10 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 @media (prefers-color-scheme: dark) {
   .update-box .status-line.avail { background: #3d3410; color: #ffe7a0; }
 }
+
+/* RC-28: vorgewählte TG blinkt, bis F-1 gedrückt wird oder die Vorwahl verfällt */
+.display.preview .d-tg { animation: rc-blink 1s steps(2, start) infinite; }
+@keyframes rc-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  .display.preview .d-tg { animation: none; text-decoration: underline dotted; }
+}

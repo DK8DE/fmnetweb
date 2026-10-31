@@ -61,6 +61,20 @@
       </div>
       <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
     </details>
+    <details class="more hidden" id="rc">
+      <summary id="rc-sum">🎛 RC-28 Drehgeber</summary>
+      <div id="rc-status" class="muted">nicht verbunden</div>
+      <div class="dev">
+        <label for="rc-sens">Drehknopf</label>
+        <select id="rc-sens">
+          <option value="15">fein (15 Schritte je TG)</option>
+          <option value="30">mittel (30 Schritte je TG)</option>
+          <option value="60">grob (60 Schritte je TG)</option>
+        </select>
+      </div>
+      <button id="rc-connect" class="btn" type="button">RC-28 verbinden</button>
+      <div class="help">TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf</div>
+    </details>
     <details class="more" id="mon">
       <summary id="mon-sum">Monitor</summary>
       <ul id="monitor" class="plain"></ul>
@@ -107,6 +121,7 @@
   </form>
 </dialog>
 
+<script src="/static/rc28.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
