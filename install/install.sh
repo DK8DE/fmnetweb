@@ -7,12 +7,18 @@
 #
 # Ein erneuter Lauf ist ein Update: Programm und Server-Zertifikat werden
 # erneuert, Konfiguration und Zertifikats-Stelle (CA) bleiben erhalten.
+# Schlägt ein Update fehl, läuft die bisherige Version weiter.
 #
 # --noninteractive liest die Werte für eine Erstinstallation aus den
 # Umgebungsvariablen FMNW_CALL (Rufzeichen) und FMNW_KEY (Reflektor-Passwort).
 # Ein Web-Passwort wird nicht abgefragt; es kann später in den Einstellungen
 # der Weboberfläche gesetzt werden.
 # Optional setzt FMNW_WEBPW bei der Erstinstallation ein Web-Passwort.
+#
+# Sicherheit: Der Dienstbenutzer fmnetweb darf in /etc/fmnetweb nur eigene
+# Dateien anlegen/ersetzen (Sticky-Bit). Der Installer schreibt dort als root
+# nur in das root-eigene tls/ und verweigert die Arbeit bei symbolischen Links.
+# Die Konfiguration schreibt er als Benutzer fmnetweb.
 set -euo pipefail
 
 BASE_URL="${FMNW_BASE_URL:-https://df6ax.de/fmnetweb}"
@@ -27,19 +33,21 @@ SVC=fmnetweb
 SVC_USER=fmnetweb
 SERVICE_FILE=/etc/systemd/system/$SVC.service
 FALLBACK_PORT=8443
-APT_PACKAGES=(python3 python3-venv libopus0 openssl avahi-daemon curl ca-certificates iproute2)
+APT_PACKAGES=(python3 python3-venv libopus0 openssl avahi-daemon curl ca-certificates iproute2 util-linux)
+TLS_FILES=(ca.key ca.crt server.key server.crt)
 
 MODE=install
 PORT_ARG=""
 NONINTERACTIVE=0
 TMP=""
+WEB_PORT=""
+SVC_WAS_ACTIVE=0   # Dienst lief vor dem Update
+SVC_STOPPED=0      # Installer hat den Dienst angehalten und noch nicht wieder gestartet
+APP_SWAPPED=0      # neues Programm liegt in app/, altes in app.old/
 
 die() { echo "Fehler: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
 warn() { echo "Warnung: $*" >&2; }
-
-cleanup() { if [ -n "$TMP" ]; then rm -rf "$TMP"; fi; }
-trap cleanup EXIT
 
 usage() {
     cat <<'EOF'
@@ -59,6 +67,59 @@ valid_port() {
     esac
     [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
 }
+
+# Nur für tests/test_install.sh: erzwungener Abbruch an einer benannten Stelle.
+fail_point() {
+    if [ "${FMNW_TEST_FAIL:-}" = "$1" ]; then die "Testabbruch an Stelle '$1'."; fi
+}
+
+# --- Abbruch während eines Updates: alte Version weiterlaufen lassen ---------
+
+wait_active() {
+    for _ in $(seq 1 30); do
+        if systemctl is-active --quiet "$SVC" \
+                && { [ -z "$WEB_PORT" ] || port_busy "$WEB_PORT"; }; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+recover() {
+    echo "Update fehlgeschlagen – stelle die bisherige Version wieder her …" >&2
+    if [ "$APP_SWAPPED" -eq 1 ] && [ -d "$APP_DIR/app.old" ]; then
+        rm -rf "$APP_DIR/app.failed"
+        mv "$APP_DIR/app" "$APP_DIR/app.failed" 2>/dev/null || true
+        mv "$APP_DIR/app.old" "$APP_DIR/app" && rm -rf "$APP_DIR/app.failed"
+        if [ -n "$TMP" ] && [ -f "$TMP/service.old" ]; then
+            install -m 644 -o root -g root "$TMP/service.old" "$SERVICE_FILE"
+            systemctl daemon-reload || true
+        fi
+    fi
+    if systemctl restart "$SVC" >/dev/null 2>&1 && wait_active; then
+        echo "Update fehlgeschlagen – alte Version läuft weiter." >&2
+    else
+        echo "Update fehlgeschlagen und der Dienst läuft nicht." >&2
+        echo "Neu starten mit: sudo systemctl restart $SVC   (Details: journalctl -u $SVC -n 50)" >&2
+    fi
+}
+
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    if [ "$rc" -ne 0 ] && [ "$MODE" = install ]; then
+        if [ "$SVC_STOPPED" -eq 1 ]; then
+            recover
+        elif [ "$SVC_WAS_ACTIVE" -eq 1 ]; then
+            echo "Update fehlgeschlagen – alte Version läuft weiter." >&2
+        fi
+        rm -rf "$APP_DIR/app.new"
+    fi
+    if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
+    exit "$rc"
+}
+trap cleanup EXIT
 
 # --- Rückfragen (auch bei "curl … | sudo bash" über /dev/tty) ---------------
 
@@ -82,9 +143,23 @@ ask_secret() {  # ask_secret VAR "Frage"
 
 port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
 
+# Belegt von einem anderen Programm als dem laufenden FMNetWeb-Dienst?
+port_foreign() {
+    local lines pid
+    lines="$(ss -ltnpH "sport = :$1" 2>/dev/null || true)"
+    [ -n "$lines" ] || return 1
+    pid="$(systemctl show -p MainPID --value "$SVC" 2>/dev/null || true)"
+    if [ -n "$pid" ] && [ "$pid" != "0" ] && ! grep -qv "pid=$pid," <<<"$lines"; then
+        return 1
+    fi
+    return 0
+}
+
+as_svc() { runuser -u "$SVC_USER" -- "$@"; }
+
 cfg_get() {  # cfg_get KEY → Wert aus vorhandener config.json (leer, falls nicht vorhanden)
     [ -f "$CONFIG" ] || return 0
-    python3 - "$CONFIG" "$1" <<'EOF' 2>/dev/null || true
+    as_svc python3 - "$CONFIG" "$1" <<'EOF' 2>/dev/null || true
 import json, sys
 try:
     with open(sys.argv[1], encoding="utf-8") as fh:
@@ -102,6 +177,21 @@ ipv4_list() {
     for ip in $(hostname -I 2>/dev/null || true); do
         if [[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "$ip"; fi
     done
+}
+
+no_symlink() {
+    if [ -L "$1" ]; then
+        die "Sicherheitsabbruch: $1 ist ein symbolischer Link. Bitte prüfen und entfernen, dann erneut starten."
+    fi
+}
+
+# secure_dir PFAD MODUS BESITZER GRUPPE – legt an bzw. setzt Rechte, ohne Links zu folgen
+secure_dir() {
+    no_symlink "$1"
+    if [ -e "$1" ] && [ ! -d "$1" ]; then die "$1 ist kein Verzeichnis."; fi
+    if [ ! -d "$1" ]; then mkdir -m 700 "$1"; fi
+    chown -h "$3:$4" "$1"
+    chmod "$2" "$1"
 }
 
 # --- Deinstallation ----------------------------------------------------------
@@ -144,7 +234,6 @@ install_packages() {
 }
 
 download_release() {
-    TMP="$(mktemp -d)"
     info "Neueste Version abfragen: $BASE_URL/latest.txt"
     local latest version sha
     latest="$(curl -fsSL --retry 3 "$BASE_URL/latest.txt")" \
@@ -174,12 +263,28 @@ create_user_and_dirs() {
         useradd --system --user-group --no-create-home --home-dir "$DATA_DIR" \
             --shell /usr/sbin/nologin "$SVC_USER"
     fi
-    install -d -m 755 -o root -g root "$APP_DIR"
-    install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$ETC_DIR" "$DATA_DIR"
-    install -d -m 750 -o root -g "$SVC_USER" "$TLS_DIR"
+    secure_dir "$APP_DIR" 755 root root
+    # /etc/fmnetweb: root-eigen mit Sticky-Bit. fmnetweb kann seine config.json
+    # atomar ersetzen (tmp + rename), aber tls/ weder umbenennen noch löschen.
+    secure_dir "$ETC_DIR" 1770 root "$SVC_USER"
+    if [ -d "$TLS_DIR" ] && [ ! -L "$TLS_DIR" ] && [ "$(stat -c %u "$TLS_DIR")" != "0" ]; then
+        die "Sicherheitsabbruch: $TLS_DIR gehört nicht root. Bitte prüfen."
+    fi
+    secure_dir "$TLS_DIR" 750 root "$SVC_USER"
+    local f
+    for f in "${TLS_FILES[@]}"; do no_symlink "$TLS_DIR/$f"; done
+    rm -f "$TLS_DIR"/*.new
+    no_symlink "$CONFIG"
+    if [ -e "$CONFIG" ]; then
+        [ -f "$CONFIG" ] || die "$CONFIG ist keine normale Datei."
+        if [ "$(stat -c %U "$CONFIG")" != "$SVC_USER" ]; then
+            chown -h "$SVC_USER:$SVC_USER" "$CONFIG"
+        fi
+    fi
+    secure_dir "$DATA_DIR" 750 "$SVC_USER" "$SVC_USER"
 }
 
-install_app() {
+install_venv() {
     local py="$APP_DIR/venv/bin/python"
     if [ -x "$py" ] && ! "$py" -c 'import sys' >/dev/null 2>&1; then
         info "Vorhandene Python-Umgebung ist defekt – wird neu angelegt"
@@ -197,16 +302,17 @@ install_app() {
             "$py" -m pip install --disable-pip-version-check -q -r "$SRC/requirements.txt" \
             || die "Python-Pakete konnten nicht installiert werden."
     fi
-    info "Programm nach $APP_DIR/app kopieren"
-    rm -rf "$APP_DIR/app.new"
+}
+
+stage_app() {
+    info "Programm vorbereiten"
+    rm -rf "$APP_DIR/app.new" "$APP_DIR/app.old"
     cp -R "$SRC" "$APP_DIR/app.new"
     chown -R root:root "$APP_DIR/app.new"
     find "$APP_DIR/app.new" -type d -exec chmod 755 {} +
     find "$APP_DIR/app.new" -type f -exec chmod 644 {} +
     chmod 755 "$APP_DIR/app.new/install/install.sh"
-    rm -rf "$APP_DIR/app"
-    mv "$APP_DIR/app.new" "$APP_DIR/app"
-    "$py" -m compileall -q "$APP_DIR/app/fmnetweb" >/dev/null || true
+    "$APP_DIR/venv/bin/python" -m compileall -q "$APP_DIR/app.new/fmnetweb" >/dev/null || true
 }
 
 make_certs() {
@@ -232,8 +338,8 @@ EOF
         (umask 077; openssl req -x509 -new -newkey rsa:2048 -nodes -sha256 -days 3650 \
             -config "$TMP/ca.cnf" -keyout "$TLS_DIR/ca.key.new" -out "$TLS_DIR/ca.crt.new" \
             2>/dev/null) || die "CA konnte nicht erzeugt werden."
-        mv "$TLS_DIR/ca.key.new" "$TLS_DIR/ca.key"
-        mv "$TLS_DIR/ca.crt.new" "$TLS_DIR/ca.crt"
+        mv -T "$TLS_DIR/ca.key.new" "$TLS_DIR/ca.key"
+        mv -T "$TLS_DIR/ca.crt.new" "$TLS_DIR/ca.crt"
     fi
 
     san="DNS:$host,DNS:$host.local,DNS:localhost,IP:127.0.0.1"
@@ -264,15 +370,18 @@ EOF
          -extfile "$TMP/srv.cnf" -extensions v3_srv \
          -out "$TLS_DIR/server.crt.new" 2>/dev/null) \
         || die "Server-Zertifikat konnte nicht erzeugt werden."
-    mv "$TLS_DIR/server.key.new" "$TLS_DIR/server.key"
-    mv "$TLS_DIR/server.crt.new" "$TLS_DIR/server.crt"
+    chown -h root:"$SVC_USER" "$TLS_DIR/server.key.new"
+    chmod 640 "$TLS_DIR/server.key.new"
+    chown -h root:root "$TLS_DIR/server.crt.new"
+    chmod 644 "$TLS_DIR/server.crt.new"
+    mv -T "$TLS_DIR/server.key.new" "$TLS_DIR/server.key"
+    mv -T "$TLS_DIR/server.crt.new" "$TLS_DIR/server.crt"
 
-    chown root:root "$TLS_DIR/ca.key"
+    local f
+    for f in "${TLS_FILES[@]}"; do no_symlink "$TLS_DIR/$f"; done
+    chown -h root:root "$TLS_DIR/ca.key" "$TLS_DIR/ca.crt"
     chmod 600 "$TLS_DIR/ca.key"
-    chown root:"$SVC_USER" "$TLS_DIR/server.key"
-    chmod 640 "$TLS_DIR/server.key"
-    chown root:root "$TLS_DIR/ca.crt" "$TLS_DIR/server.crt"
-    chmod 644 "$TLS_DIR/ca.crt" "$TLS_DIR/server.crt"
+    chmod 644 "$TLS_DIR/ca.crt"
 }
 
 choose_ports() {
@@ -281,9 +390,9 @@ choose_ports() {
     valid_port "$want" || want=443
 
     WEB_PORT=$want
-    if port_busy "$WEB_PORT"; then
+    if port_foreign "$WEB_PORT"; then
         if [ "$NONINTERACTIVE" -eq 1 ] || ! have_tty; then
-            if [ "$WEB_PORT" = "$FALLBACK_PORT" ] || port_busy "$FALLBACK_PORT"; then
+            if [ "$WEB_PORT" = "$FALLBACK_PORT" ] || port_foreign "$FALLBACK_PORT"; then
                 die "Port $WEB_PORT ist belegt, Port $FALLBACK_PORT ebenfalls. Bitte mit --port N einen freien Port wählen."
             fi
             warn "Port $WEB_PORT ist belegt – verwende Port $FALLBACK_PORT."
@@ -294,7 +403,7 @@ choose_ports() {
                 ask ans "Welchen Port soll FMNetWeb verwenden?" "$FALLBACK_PORT"
                 if ! valid_port "$ans"; then
                     echo "Bitte eine Zahl zwischen 1 und 65535 eingeben."
-                elif port_busy "$ans"; then
+                elif port_foreign "$ans"; then
                     echo "Port $ans ist ebenfalls belegt."
                 else
                     WEB_PORT=$ans
@@ -307,26 +416,29 @@ choose_ports() {
     cur_ca="$(cfg_get ca_port)"
     valid_port "$cur_ca" || cur_ca=80
     CA_PORT=$cur_ca
-    if [ "$CA_PORT" = "$WEB_PORT" ] || port_busy "$CA_PORT"; then
+    if [ "$CA_PORT" = "$WEB_PORT" ] || port_foreign "$CA_PORT"; then
         CA_PORT=$((WEB_PORT + 1))
         if [ "$CA_PORT" -gt 65535 ]; then CA_PORT=$((WEB_PORT - 1)); fi
         if [ "$cur_ca" != "$WEB_PORT" ]; then
             warn "Port $cur_ca ist belegt – Zertifikats-Download über Port $CA_PORT."
         fi
-        if port_busy "$CA_PORT"; then
+        if port_foreign "$CA_PORT"; then
             warn "Port $CA_PORT ist ebenfalls belegt – der Zertifikats-Download ist evtl. nicht erreichbar."
         fi
     fi
     info "Web-Port $WEB_PORT, Zertifikats-Port $CA_PORT"
 }
 
+# Schreibt die Konfiguration als Benutzer fmnetweb mit dem neuen Programmstand.
+run_setup_cli() {
+    (cd "$APP_DIR/app.new" && as_svc "$APP_DIR/venv/bin/python" -m fmnetweb.setup_cli "$@")
+}
+
 write_config() {
-    local py="$APP_DIR/venv/bin/python"
     local -a args=(--config "$CONFIG" --web-port "$WEB_PORT" --ca-port "$CA_PORT")
     if [ -f "$CONFIG" ]; then
         info "Vorhandene Konfiguration bleibt erhalten (nur Ports werden aktualisiert)"
-        (cd "$APP_DIR/app" && env -u FMNW_KEY -u FMNW_WEBPW \
-            "$py" -m fmnetweb.setup_cli "${args[@]}") \
+        (unset FMNW_KEY FMNW_WEBPW; run_setup_cli "${args[@]}") \
             || die "Konfiguration konnte nicht aktualisiert werden."
     else
         local call="${FMNW_CALL:-}" key="${FMNW_KEY:-}"
@@ -350,27 +462,34 @@ write_config() {
         args+=(--callsign "$call")
         if [ -n "${FMNW_SERVERS:-}" ]; then args+=(--servers "$FMNW_SERVERS"); fi
         info "Konfiguration schreiben: $CONFIG"
-        (cd "$APP_DIR/app" && FMNW_KEY="$key" \
-            "$py" -m fmnetweb.setup_cli "${args[@]}") \
+        FMNW_KEY="$key" run_setup_cli "${args[@]}" \
             || die "Konfiguration konnte nicht geschrieben werden."
     fi
-    chown "$SVC_USER:$SVC_USER" "$CONFIG"
-    chmod 600 "$CONFIG"
+}
+
+stop_and_swap() {
+    if systemctl is-active --quiet "$SVC" 2>/dev/null; then
+        info "Laufenden Dienst für das Update anhalten"
+        SVC_STOPPED=1
+        systemctl stop "$SVC"
+    fi
+    if [ -f "$SERVICE_FILE" ]; then cp "$SERVICE_FILE" "$TMP/service.old"; fi
+    info "Programm nach $APP_DIR/app installieren"
+    if [ -d "$APP_DIR/app" ]; then mv -T "$APP_DIR/app" "$APP_DIR/app.old"; fi
+    mv -T "$APP_DIR/app.new" "$APP_DIR/app"
+    APP_SWAPPED=1
 }
 
 install_service() {
     info "Dienst einrichten und starten"
     install -m 644 -o root -g root "$APP_DIR/app/install/fmnetweb.service" "$SERVICE_FILE"
     systemctl daemon-reload
-    systemctl enable --now "$SVC" >/dev/null 2>&1 || systemctl enable --now "$SVC"
+    systemctl enable "$SVC" >/dev/null 2>&1 || systemctl enable "$SVC"
+    systemctl restart "$SVC" || die "Dienst konnte nicht gestartet werden."
     systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
-    for _ in $(seq 1 30); do
-        if systemctl is-active --quiet "$SVC" && port_busy "$WEB_PORT"; then
-            return 0
-        fi
-        sleep 1
-    done
-    warn "Der Dienst läuft noch nicht. Details: journalctl -u $SVC -n 50"
+    wait_active || die "Der Dienst startet nicht. Details: journalctl -u $SVC -n 50"
+    SVC_STOPPED=0
+    rm -rf "$APP_DIR/app.old"
 }
 
 finish() {
@@ -391,17 +510,20 @@ finish() {
 do_install() {
     UPDATE=0
     if [ -f "$SERVICE_FILE" ] || [ -d "$APP_DIR/app" ]; then UPDATE=1; fi
+    if systemctl is-active --quiet "$SVC" 2>/dev/null; then SVC_WAS_ACTIVE=1; fi
+    TMP="$(mktemp -d)"
     install_packages
     download_release
+    # Alles Folgende bis stop_and_swap läuft, während die alte Version weiterläuft.
     create_user_and_dirs
-    if systemctl is-active --quiet "$SVC" 2>/dev/null; then
-        info "Laufenden Dienst für das Update anhalten"
-        systemctl stop "$SVC"
-    fi
-    install_app
+    install_venv
+    stage_app
     make_certs
     choose_ports
     write_config
+    fail_point vor_stopp
+    stop_and_swap
+    fail_point nach_stopp
     install_service
     finish
 }

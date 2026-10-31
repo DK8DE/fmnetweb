@@ -13,6 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$(mktemp)"
 JAR="$(mktemp)"
+DUMMY="$(mktemp)"   # root-eigene Ziel-Datei für Symlink-Tests
 HTTP_PID=""
 DONE=0
 
@@ -43,7 +44,7 @@ svc_pid() { systemctl show -p MainPID --value fmnetweb; }
 
 cleanup() {
     if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
-    rm -f "$LOG" "$JAR"
+    rm -f "$LOG" "$JAR" "$DUMMY"
     if [ "$DONE" -ne 1 ] && [ -z "${FMNW_TEST_KEEP:-}" ]; then
         echo "Test fehlgeschlagen – räume auf (FMNW_TEST_KEEP=1 zum Behalten)." >&2
         bash "$ROOT/install/install.sh" --uninstall --noninteractive >/dev/null 2>&1 || true
@@ -110,7 +111,17 @@ openssl x509 -in /etc/fmnetweb/tls/server.crt -noout -ext subjectAltName | grep 
 ok "SAN enthält $(hostname -s).local"
 [ "$(stat -c '%U %a' /etc/fmnetweb/config.json)" = "fmnetweb 600" ] || fail "config.json Rechte falsch"
 [ "$(stat -c '%U %a' /etc/fmnetweb/tls/ca.key)" = "root 600" ] || fail "ca.key Rechte falsch"
+[ "$(stat -c '%U %G %a' /etc/fmnetweb/tls/server.key)" = "root fmnetweb 640" ] || fail "server.key Rechte falsch"
+[ "$(stat -c '%U %G %a' /etc/fmnetweb)" = "root fmnetweb 1770" ] || fail "/etc/fmnetweb Rechte falsch: $(stat -c '%U %G %a' /etc/fmnetweb)"
+[ "$(stat -c '%U %G %a' /etc/fmnetweb/tls)" = "root fmnetweb 750" ] || fail "/etc/fmnetweb/tls Rechte falsch"
 ok "Dateirechte"
+if runuser -u fmnetweb -- ln -s "$DUMMY" /etc/fmnetweb/tls/evil 2>/dev/null; then
+    fail "fmnetweb kann in tls/ schreiben"
+fi
+if runuser -u fmnetweb -- mv -T /etc/fmnetweb/tls /etc/fmnetweb/tls.x 2>/dev/null; then
+    fail "fmnetweb kann tls/ umbenennen"
+fi
+ok "Dienstbenutzer kann tls/ weder beschreiben noch ersetzen"
 python3 - <<'EOF' || fail "Konfiguration unerwartet"
 import json
 c = json.load(open("/etc/fmnetweb/config.json"))
@@ -129,9 +140,8 @@ if [ "$code" = "200" ]; then
 else
     # Weboberfläche ohne Modus "ohne Passwort": Test-Passwort setzen und anmelden.
     echo "  Hinweis: /api/settings ohne Anmeldung -> HTTP $code; setze Test-Passwort und melde an."
-    (cd /opt/fmnetweb/app && /opt/fmnetweb/venv/bin/python -m fmnetweb.setup_cli \
+    (cd /opt/fmnetweb/app && runuser -u fmnetweb -- /opt/fmnetweb/venv/bin/python -m fmnetweb.setup_cli \
         --config /etc/fmnetweb/config.json --web-password test123 >/dev/null) || fail "Passwort setzen"
-    chown fmnetweb:fmnetweb /etc/fmnetweb/config.json
     systemctl restart fmnetweb
     wait_for 20 is_200 -k -L "https://localhost:$WEB_PORT/login" || fail "Neustart nach Passwort"
     PID_BEFORE="$(svc_pid)"
@@ -172,6 +182,54 @@ ok "CA unverändert"
 [ "$(systemctl is-active fmnetweb)" = "active" ] || fail "Dienst nach Update nicht aktiv"
 wait_for 20 is_200 -k -L "https://localhost:$WEB_PORT/login" || fail "nach Update nicht erreichbar"
 ok "Dienst nach Update aktiv und erreichbar"
+
+# expect_refused GRUND – Update muss scheitern, Ziel-Datei und laufender Dienst unberührt
+expect_refused() {
+    local pid_before sum_before
+    pid_before="$(svc_pid)"
+    sum_before="$(sha256sum "$DUMMY" | cut -d' ' -f1)"
+    if bash "$ROOT/install/install.sh" --noninteractive >"$LOG" 2>&1; then
+        fail "$1: Installer hat nicht abgebrochen"
+    fi
+    grep -q "symbolischer Link" "$LOG" || { cat "$LOG"; fail "$1: Meldung fehlt"; }
+    [ "$(stat -c '%U %G %a' "$DUMMY")" = "root root 600" ] || fail "$1: Ziel-Datei verändert ($(stat -c '%U %G %a' "$DUMMY"))"
+    [ "$(sha256sum "$DUMMY" | cut -d' ' -f1)" = "$sum_before" ] || fail "$1: Ziel-Inhalt verändert"
+    [ "$(svc_pid)" = "$pid_before" ] || fail "$1: Dienst wurde angehalten"
+    grep -q "alte Version läuft weiter" "$LOG" || fail "$1: Hinweis 'alte Version läuft weiter' fehlt"
+}
+
+echo "== Symlink-Schutz beim Update"
+mv -T /etc/fmnetweb/tls/ca.crt /etc/fmnetweb/tls/ca.crt.real
+ln -s "$DUMMY" /etc/fmnetweb/tls/ca.crt
+expect_refused "tls/ca.crt als Link"
+rm /etc/fmnetweb/tls/ca.crt
+mv -T /etc/fmnetweb/tls/ca.crt.real /etc/fmnetweb/tls/ca.crt
+ok "Link tls/ca.crt -> root-Datei: Abbruch, Ziel unverändert, Dienst läuft"
+runuser -u fmnetweb -- mv -T /etc/fmnetweb/config.json /etc/fmnetweb/config.json.real
+runuser -u fmnetweb -- ln -s "$DUMMY" /etc/fmnetweb/config.json
+expect_refused "config.json als Link"
+runuser -u fmnetweb -- rm /etc/fmnetweb/config.json
+runuser -u fmnetweb -- mv -T /etc/fmnetweb/config.json.real /etc/fmnetweb/config.json
+[ "$(sha256sum /etc/fmnetweb/config.json | cut -d' ' -f1)" = "$SUM_BEFORE" ] || fail "Konfiguration nach Link-Test verändert"
+ok "vom Dienstbenutzer gesetzter Link config.json: Abbruch, Ziel unverändert, Dienst läuft"
+
+echo "== Fehler während des Updates"
+for point in vor_stopp nach_stopp; do
+    PID_NOW="$(svc_pid)"
+    if FMNW_TEST_FAIL=$point bash "$ROOT/install/install.sh" --noninteractive >"$LOG" 2>&1; then
+        fail "$point: erzwungener Fehler wurde nicht gemeldet"
+    fi
+    grep -q "alte Version läuft weiter" "$LOG" || { cat "$LOG"; fail "$point: Hinweis fehlt"; }
+    [ "$(systemctl is-active fmnetweb)" = "active" ] || fail "$point: Dienst nicht aktiv"
+    wait_for 20 is_200 -k -L "https://localhost:$WEB_PORT/login" || fail "$point: Dienst nicht erreichbar"
+    [ -f /opt/fmnetweb/app/fmnetweb/__init__.py ] || fail "$point: Programm fehlt"
+    [ ! -e /opt/fmnetweb/app.new ] && [ ! -e /opt/fmnetweb/app.old ] || fail "$point: Reste app.new/app.old"
+    if [ "$point" = vor_stopp ]; then
+        [ "$(svc_pid)" = "$PID_NOW" ] || fail "vor_stopp: Dienst wurde unnötig neu gestartet"
+    fi
+    ok "Abbruch '$point': Dienst läuft weiter (alte Version)"
+done
+[ "$(sha256sum /etc/fmnetweb/config.json | cut -d' ' -f1)" = "$SUM_BEFORE" ] || fail "Konfiguration nach Fehlertests verändert"
 
 echo "== Prüfsummen-Fehler wird erkannt"
 cp "$ROOT/dist/latest.txt" "$ROOT/dist/latest.txt.bak"
