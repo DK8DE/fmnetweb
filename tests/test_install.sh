@@ -59,6 +59,22 @@ if [ -e /opt/fmnetweb ] || [ -e /etc/fmnetweb ] || [ -e /etc/systemd/system/fmne
     fail "FMNetWeb ist auf diesem System bereits installiert – Test abgebrochen."
 fi
 
+echo "== Rückfragen: Strg-D bricht ab (keine Endlosschleife)"
+if command -v script >/dev/null; then
+    ASK_FUNCS="$(sed -n '/^die()/p; /^input_aborted()/,/^}/p; /^ask()/,/^}/p; /^ask_secret()/,/^}/p'         "$ROOT/install/install.sh")"
+    for call in "ask x Frage DEF" "ask_secret x Geheim" 'while true; do ask x Port 1; done'; do
+        rc=0
+        out="$( (sleep 1; printf ''; sleep 1; printf ''; sleep 1)             | timeout 15 script -qec "bash -c 'set -euo pipefail; $ASK_FUNCS
+$call; echo WEITER'" /dev/null 2>&1)" || rc=$?
+        [ "$rc" -eq 1 ] || fail "Strg-D bei '$call': Rückgabe $rc statt 1 ($out)"
+        grep -q "Eingabe beendet (Strg-D)" <<<"$out" || fail "Strg-D bei '$call': keine Meldung ($out)"
+        if grep -q WEITER <<<"$out"; then fail "Strg-D bei '$call': läuft weiter"; fi
+    done
+    ok "Strg-D an Rückfragen bricht mit Meldung ab"
+else
+    echo "  (übersprungen: 'script' fehlt)"
+fi
+
 echo "== Release bauen"
 bash "$ROOT/make-release.sh"
 [ -f "$ROOT/dist/latest.txt" ] || fail "dist/latest.txt fehlt"

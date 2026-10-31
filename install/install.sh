@@ -125,16 +125,23 @@ trap cleanup EXIT
 
 have_tty() { (exec </dev/tty) 2>/dev/null; }
 
+# Strg-D (Dateiende) oder fehlendes Terminal bei einer Rückfrage: abbrechen statt
+# endlos erneut zu fragen.
+input_aborted() {
+    echo >/dev/tty 2>/dev/null || true
+    die "Eingabe beendet (Strg-D) – Vorgang abgebrochen."
+}
+
 ask() {  # ask VAR "Frage" [Vorgabe]
     local __var=$1 __prompt=$2 __def=${3:-} __ans=""
     if [ -n "$__def" ]; then __prompt="$__prompt [$__def]"; fi
-    read -r -p "$__prompt: " __ans </dev/tty || true
+    read -r -p "$__prompt: " __ans </dev/tty || input_aborted
     printf -v "$__var" '%s' "${__ans:-$__def}"
 }
 
 ask_secret() {  # ask_secret VAR "Frage"
     local __var=$1 __ans=""
-    read -r -s -p "$2: " __ans </dev/tty || true
+    if ! read -r -s -p "$2: " __ans </dev/tty; then input_aborted; fi
     echo >/dev/tty
     printf -v "$__var" '%s' "$__ans"
 }
@@ -293,6 +300,12 @@ install_venv() {
     if [ ! -x "$py" ]; then
         info "Python-Umgebung anlegen: $APP_DIR/venv"
         python3 -m venv "$APP_DIR/venv" || die "python3 -m venv fehlgeschlagen."
+    fi
+    # Altes pip (z. B. 20.3 unter Bullseye) findet aktuelle Wheels nicht – erst pip erneuern.
+    info "pip aktualisieren"
+    if ! "$py" -m pip install --disable-pip-version-check -q --upgrade pip; then
+        "$py" -m pip --version >/dev/null 2>&1             || die "pip in $APP_DIR/venv ist nicht nutzbar und konnte nicht aktualisiert werden."
+        warn "pip konnte nicht aktualisiert werden (offline?) – verwende vorhandenes pip $("$py" -m pip --version 2>/dev/null | cut -d' ' -f2)."
     fi
     info "Python-Pakete installieren"
     if ! "$py" -m pip install --disable-pip-version-check -q -r "$SRC/requirements.txt"; then
