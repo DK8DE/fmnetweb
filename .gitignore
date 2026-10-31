@@ -1,0 +1,8 @@
+.superpowers/
+tests/live.local.json
+dist/
+__pycache__/
+.venv/
+.venv-wsl/
+*.pyc
+echo.wav
