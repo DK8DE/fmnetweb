@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.2.0 · Frank, DF6AX · Lamspringe  
+Version 1.2.1 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -126,7 +126,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 
 - ◀ TG und TG ▶ blättern durch die Favoriten.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
-- Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
+- Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
 - Suchlauf: wechselt über die Monitor-TGs und bleibt bei Aktivität für die eingestellte Haltezeit.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
