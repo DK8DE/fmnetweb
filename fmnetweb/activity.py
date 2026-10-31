@@ -148,13 +148,19 @@ class NetActivity:
         a = self._snapshot()
         if a != self._last_active_sig:
             self._last_active_sig = [dict(e) for e in a]
-            self._on_change(a)
+            try:
+                self._on_change(a)
+            except Exception:
+                log.exception("on_change-Callback fehlgeschlagen")
 
     def _emit_lh(self) -> None:
         lh = self.lastheard()
         if lh != self._last_lh_sig:
             self._last_lh_sig = lh
-            self._on_lastheard(lh)
+            try:
+                self._on_lastheard(lh)
+            except Exception:
+                log.exception("on_lastheard-Callback fehlgeschlagen")
 
     # ---- Eingaenge -------------------------------------------------------
     def handle_mqtt(self, topic: str, payload: bytes) -> None:
@@ -312,12 +318,17 @@ class NetActivity:
         async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
             while True:
                 await asyncio.sleep(self._poll_interval)
-                self._emit()  # veraltete Eintraege melden
-                if self._connected:
-                    continue
-                if loop.time() - self._down_since < self._fallback_delay:
-                    continue
-                await self._poll_once(session)
+                try:
+                    self._emit()  # veraltete Eintraege melden
+                    if self._connected:
+                        continue
+                    if loop.time() - self._down_since < self._fallback_delay:
+                        continue
+                    await self._poll_once(session)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("Fehler im Fallback-Polling")
 
     async def _poll_once(self, session: aiohttp.ClientSession) -> None:
         for url, handler in ((self._live_url, self.handle_live_json),

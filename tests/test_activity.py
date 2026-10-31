@@ -212,3 +212,49 @@ async def test_tgnames_cache_survives_fetch_error(tmp_path):
     assert json.loads(cache.read_text(encoding="utf-8")) == {"262": "Deutschland"}
     n2 = TgNames(cache, url="http://127.0.0.1:1/tgdb.php")
     assert n2.name(262) == "Deutschland"
+
+
+async def test_raising_callback_does_not_kill_polling():
+    state = {"live": [{"call": "A1", "tg": "1", "server": "1", "time": "x",
+                       "ts_start": 1793436651}]}
+    app = web.Application()
+
+    async def h_live(_):
+        return web.json_response(state["live"])
+
+    async def h_lh(_):
+        return web.json_response([])
+
+    app.router.add_get("/live.json", h_live)
+    app.router.add_get("/lastheard.json", h_lh)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    calls = []
+    got = asyncio.Event()
+
+    def on_change(a):
+        calls.append(a)
+        if len(calls) == 1:
+            raise RuntimeError("Verbraucher kaputt")
+        got.set()
+
+    act = NetActivity(on_change, lambda l: None, Clock(1793436700.0),
+                      mqtt_factory=lambda: FakeMqtt(fail=True),
+                      live_url=base + "/live.json",
+                      lastheard_url=base + "/lastheard.json",
+                      fallback_delay=0.1, poll_interval=0.1, reconnect_delay=0.1)
+    await act.start()
+    try:
+        await asyncio.sleep(0.5)
+        state["live"] = [{"call": "B2", "tg": "2", "server": "1", "time": "x",
+                          "ts_start": 1793436660}]
+        await asyncio.wait_for(got.wait(), 1.0)
+        assert calls[-1][0]["call"] == "B2"
+        # MQTT-Pfad: raising Callback bricht handle_mqtt nicht
+        act.handle_mqtt("/server/statethr/1", _payload("start", "C3", "3"))
+    finally:
+        await act.stop()
+        await runner.cleanup()
