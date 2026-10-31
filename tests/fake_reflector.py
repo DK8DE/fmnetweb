@@ -94,11 +94,15 @@ class _UdpProto(asyncio.DatagramProtocol):
 
 class FakeReflector:
     def __init__(self, auth_key: str = "test", client_id: int = 4711,
-                 codecs=("OPUS",), error_msg: Optional[str] = None) -> None:
+                 codecs=("OPUS",), error_msg: Optional[str] = None,
+                 error_after_login: Optional[str] = None,
+                 drop_after_login: bool = False) -> None:
         self.auth_key = auth_key
         self.client_id = client_id
         self.codecs = list(codecs)
         self.error_msg = error_msg
+        self.error_after_login = error_after_login
+        self.drop_after_login = drop_after_login
         self.port = 0
         self.received: List[Tuple[int, Dict[str, Any]]] = []
         self.udp_received: List[Tuple[int, int, int, Optional[bytes]]] = []
@@ -154,7 +158,12 @@ class FakeReflector:
                 for payload in fr.feed(data):
                     t, f = parse_client_msg(payload)
                     self.received.append((t, f))
-                    if t == P.PROTO_VER:
+                    if t == P.NODE_INFO and self.error_after_login is not None:
+                        self._write(writer, enc_error(self.error_after_login))
+                        writer.close()
+                    elif t == P.NODE_INFO and self.drop_after_login:
+                        writer.close()
+                    elif t == P.PROTO_VER:
                         self._write(writer, enc_challenge(challenge))
                     elif t == P.AUTH_RESPONSE:
                         good = hmac.new(self.auth_key.encode(), challenge, hashlib.sha1).digest()

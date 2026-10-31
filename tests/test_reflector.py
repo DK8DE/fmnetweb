@@ -142,8 +142,10 @@ async def test_unreachable_server(make):
 
 
 async def test_backoff_resets_after_login(make):
-    h = await make()
+    now = [1000.0]
+    h = await make(clock=lambda: now[0])
     await _connected(h)
+    now[0] += 11  # stabile Sitzung (>= 10 s)
     h.fake.drop_clients()
     await wait_until(lambda: h.fake.connections >= 2 and h.client.state == "verbunden")
     assert h.delays == [1]
@@ -254,3 +256,23 @@ async def test_stop_sets_disconnected(make):
     await _connected(h)
     await h.client.stop()
     assert h.client.state == "getrennt"
+
+
+async def test_error_after_nodeinfo_counts_as_failure(make):
+    # Software abgewiesen bzw. Kick nach dem Login: kein 1-s-Reconnect-Loop
+    h = await make(fake_kw={"error_after_login": "Software not allowed"},
+                   cfg_kw={"servers": ["127.0.0.1", "localhost"]}, block_after=3)
+    await wait_until(lambda: len(h.delays) >= 3)
+    assert h.delays == [1, 2, 4]
+    tried = [d["server"] for n, d in h.events if n == "state" and d["state"] == "verbinde"]
+    assert tried == ["127.0.0.1", "localhost", "127.0.0.1"]
+    assert h.client.state == "fehler"
+    assert h.client.status_text == "Anmeldung abgelehnt: Software not allowed"
+
+
+async def test_quick_drop_after_login_counts_as_failure(make):
+    h = await make(fake_kw={"drop_after_login": True}, block_after=3)
+    await wait_until(lambda: len(h.delays) >= 3)
+    assert h.delays == [1, 2, 4]
+    assert h.fake.connections == 3
+    assert h.client.state == "fehler"

@@ -20,6 +20,7 @@ TCP_RX_TIMEOUT_S = 15
 UDP_RX_TIMEOUT_S = 60
 CONNECT_TIMEOUT_S = 10
 BACKOFF_MAX_S = 60
+STABLE_SESSION_S = 10  # kürzere Sitzungen zählen beim Backoff als Fehlschlag
 FRAME_MAX_LOGIN = 64
 FRAME_MAX = 16384
 
@@ -159,10 +160,10 @@ class ReflectorClient:
                 if st.exception() is not None:
                     log.exception("Sitzungsfehler", exc_info=st.exception())
                     self._fail("Interner Fehler: %s" % st.exception())
-                    logged_in = False
+                    stable = False
                 else:
-                    logged_in = st.result()
-                if logged_in:
+                    stable = st.result()
+                if stable:
                     backoff = 1
                     delay = 1
                 else:
@@ -190,7 +191,7 @@ class ReflectorClient:
             await asyncio.wait({sleeper, waker})
 
     async def _session(self, host: str) -> bool:
-        """Eine Verbindung inkl. Login. Rückgabe: ob der Login gelang."""
+        """Eine Verbindung inkl. Login. Rückgabe: ob die Sitzung stabil war (Login, kein MsgError, >= 10 s)."""
         self._reset_session()
         self.server = host
         self._set_state("verbinde", "Verbinde mit %s …" % host)
@@ -225,9 +226,11 @@ class ReflectorClient:
                     log.warning("Protokollfehler: %s", exc)
                     self._fail_reason = "Protokollfehler: %s" % exc
                     break
-            logged_in = self._logged_in
+            # Nur eine stabile Sitzung (Login, kein MsgError, >= 10 s) setzt den Backoff zurück
+            stable = (self._logged_in and not self._rejected
+                      and self._clock() - self._login_at >= STABLE_SESSION_S)
             self._fail(self._fail_reason or TXT_UNREACHABLE)
-            return logged_in
+            return stable
         finally:
             tick.cancel()
             await asyncio.wait({tick})
@@ -250,6 +253,8 @@ class ReflectorClient:
         self._closing = False
         self._logged_in = False
         self._fail_reason: Optional[str] = None
+        self._rejected = False
+        self._login_at = 0.0
         self._client_id: Optional[int] = None
         self._udp_seq = 0
         self._talkers: Dict[int, str] = {}
@@ -280,6 +285,7 @@ class ReflectorClient:
             low = text.lower()
             if "already" in low or "bereits" in low:
                 reason = "%s. %s" % (reason.rstrip(". "), TXT_ALREADY)
+            self._rejected = True
             self._abort(reason)
         elif t == P.SERVER_INFO:
             await self._on_server_info(f)
@@ -309,6 +315,7 @@ class ReflectorClient:
         now = self._clock()
         self._last_udp_rx = now
         self._logged_in = True
+        self._login_at = now
         self._send_tcp(P.enc_node_info(self._node_info()))
         self._send_tcp(P.enc_select_tg(self.current_tg))
         self._send_tcp(P.enc_tg_monitor(self._monitor))
