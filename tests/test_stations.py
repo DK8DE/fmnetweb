@@ -265,3 +265,78 @@ async def test_loop_refreshes_periodically_and_survives_errors(tmp_path):
     n = len(calls)
     await asyncio.sleep(0.05)
     assert len(calls) == n      # nach stop() keine Abrufe mehr
+
+
+async def test_network_strings_capped_to_40():
+    long = "Ort " + "x" * 500
+    nodes = {"DL1X": {"Sysop": "N" * 300, "Location": long, "Locator": "L" * 300}}
+    d = StationDirectory(["u"], fetch=FakeFetch({"u": {"nodes": nodes}}))
+    await d.refresh()
+    e = d.lookup("DL1X")
+    assert e["name"] == "N" * 40
+    assert e["location"] == long[:40]
+    assert len(e["locator"]) <= 40
+
+
+async def test_cache_strings_capped_to_40(tmp_path):
+    cache = tmp_path / "stations.json"
+    cache.write_text(json.dumps({"ts": 1, "nodes": {"DL1X": {
+        "name": "N" * 300, "location": "O" * 300, "lat": None, "lon": None,
+        "locator": "L" * 300}}}), encoding="utf-8")
+    d = StationDirectory(["u"], cache_path=cache, fetch=FakeFetch({}))
+    d.load_cache()
+    e = d.lookup("DL1X")
+    assert e["name"] == "N" * 40 and e["location"] == "O" * 40
+    assert len(e["locator"]) <= 40
+
+
+async def test_http_fetch_size_limit(monkeypatch):
+    # Lokaler Testserver (kein echtes Netz): zu große Antwort wird abgelehnt.
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+    from fmnetweb import stations as S
+
+    async def big(request):
+        return web.Response(body=b"x" * 3000)
+
+    async def small(request):
+        return web.Response(body=b'{"nodes": {}}')
+
+    async def chunked(request):
+        resp = web.StreamResponse()
+        resp.enable_chunked_encoding()
+        await resp.prepare(request)
+        for i in range(5):
+            await resp.write(bytes([48 + i]) * 300)
+            await asyncio.sleep(0.01)
+        await resp.write_eof()
+        return resp
+
+    async def chunked_big(request):
+        resp = web.StreamResponse()
+        resp.enable_chunked_encoding()
+        await resp.prepare(request)
+        for _ in range(10):
+            await resp.write(b"y" * 300)
+            await asyncio.sleep(0.01)
+        await resp.write_eof()
+        return resp
+
+    app = web.Application()
+    app.router.add_get("/chunked", chunked)
+    app.router.add_get("/chunked_big", chunked_big)
+    app.router.add_get("/big", big)
+    app.router.add_get("/small", small)
+    server = TestServer(app, host="127.0.0.1")
+    await server.start_server()
+    try:
+        monkeypatch.setattr(S, "FETCH_MAX_BYTES", 2000)
+        assert await S._http_fetch(str(server.make_url("/small"))) == b'{"nodes": {}}'
+        with pytest.raises(ValueError):
+            await S._http_fetch(str(server.make_url("/big")))
+        body = await S._http_fetch(str(server.make_url("/chunked")))
+        assert body == b"".join(bytes([48 + i]) * 300 for i in range(5))
+        with pytest.raises(ValueError):
+            await S._http_fetch(str(server.make_url("/chunked_big")))
+    finally:
+        await server.close()

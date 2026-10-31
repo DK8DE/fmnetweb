@@ -25,6 +25,9 @@ DEFAULT_URLS = ["http://1.reflector-network.eu:58091/status",
                 "http://2.reflector-network.eu:58091/status"]
 HTTP_TIMEOUT_S = 15.0
 NAME_MAX = 40
+LOCATION_MAX = 40  # Texte aus dem Netz: in jeder WS-Nachricht, daher begrenzt
+LOCATOR_MAX = 10
+FETCH_MAX_BYTES = 5 * 1024 * 1024  # Statusseite heute ~83 KB
 EARTH_RADIUS_KM = 6371.0
 
 Entry = Dict[str, Any]
@@ -86,8 +89,8 @@ def parse_node(node: Any) -> Optional[Entry]:
     location = _text(node.get("Location")) or _text(node.get("nodeLocation"))
     locator = _text(node.get("Locator"))
     lat, lon = _position(node, locator)
-    return {"name": name[:NAME_MAX], "location": location,
-            "lat": lat, "lon": lon, "locator": locator}
+    return {"name": name[:NAME_MAX], "location": location[:LOCATION_MAX],
+            "lat": lat, "lon": lon, "locator": locator[:LOCATOR_MAX]}
 
 
 def _score(e: Entry) -> int:
@@ -118,8 +121,19 @@ async def _http_fetch(url: str) -> Any:
     async with aiohttp.ClientSession(timeout=timeout) as s:
         async with s.get(url) as r:
             r.raise_for_status()
-            # nur die Rohdaten; JSON-Dekodierung läuft im Thread-Pool
-            return await r.read()
+            if r.content_length is not None and r.content_length > FETCH_MAX_BYTES:
+                raise ValueError("Statusseite zu groß (%d Bytes)" % r.content_length)
+            # nur die Rohdaten (begrenzt); JSON-Dekodierung läuft im Thread-Pool
+            chunks: List[bytes] = []
+            total = 0
+            while True:
+                chunk = await r.content.read(65536)
+                if not chunk:
+                    return b"".join(chunks)
+                total += len(chunk)
+                if total > FETCH_MAX_BYTES:
+                    raise ValueError("Statusseite zu groß (über %d Bytes)" % FETCH_MAX_BYTES)
+                chunks.append(chunk)
 
 
 class StationDirectory:
@@ -248,9 +262,9 @@ class StationDirectory:
                 if lat is None or lon is None:
                     lat = lon = None
                 nodes[call] = {"name": _text(e.get("name"))[:NAME_MAX],
-                               "location": _text(e.get("location")),
+                               "location": _text(e.get("location"))[:LOCATION_MAX],
                                "lat": lat, "lon": lon,
-                               "locator": _text(e.get("locator"))}
+                               "locator": _text(e.get("locator"))[:LOCATOR_MAX]}
         except FileNotFoundError:
             return None
         except (OSError, ValueError, AttributeError) as e:
