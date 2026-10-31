@@ -55,6 +55,7 @@ svc_user() {
 svc_pid() { systemctl show -p MainPID --value fmnetweb; }
 
 cleanup() {
+    local rc=$?
     if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
     rm -f "$LOG" "$JAR" "$DUMMY" "$UA_LOG"
     rm -rf "$WWW"
@@ -65,6 +66,8 @@ cleanup() {
         for u in "${UPDATE_UNITS[@]}"; do rm -rf "${UNIT_DIR:?}/$u.d"; done
         systemctl daemon-reload || true
     fi
+    if [ "$DONE" -ne 1 ] && [ "$rc" -eq 0 ]; then rc=1; fi
+    exit "$rc"
 }
 trap cleanup EXIT
 
