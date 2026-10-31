@@ -1,0 +1,256 @@
+from __future__ import annotations
+
+import asyncio
+import struct
+
+import pytest
+
+from fmnetweb import opus
+from fmnetweb import protocol as P
+from fmnetweb.config import Config
+from fmnetweb.reflector import ReflectorClient
+from tests.fake_reflector import FakeReflector, wait_until
+
+
+def _has_opus() -> bool:
+    try:
+        opus.OpusEncoder()
+        return True
+    except opus.OpusUnavailable:
+        return False
+
+
+needs_opus = pytest.mark.skipif(not _has_opus(), reason="libopus nicht vorhanden")
+
+
+def _cfg(port: int, **kw) -> Config:
+    base = dict(servers=["127.0.0.1"], port=port, callsign="DL0TST", auth_key="test",
+                default_tg=262, monitor_tgs=[262, 9990], locator="JO62QM")
+    base.update(kw)
+    return Config(**base)
+
+
+class Harness:
+    def __init__(self, fake: FakeReflector, client: ReflectorClient, events: list,
+                 delays: list) -> None:
+        self.fake = fake
+        self.client = client
+        self.events = events
+        self.delays = delays
+
+
+@pytest.fixture
+async def make():
+    created = []
+
+    async def factory(fake_kw=None, cfg_kw=None, clock=None, block_after=None):
+        fake = FakeReflector(**(fake_kw or {}))
+        await fake.start()
+        events: list = []
+        delays: list = []
+
+        async def fake_sleep(d):
+            delays.append(d)
+            if block_after is not None and len(delays) >= block_after:
+                await asyncio.Event().wait()
+            await asyncio.sleep(0)
+
+        kw = {"sleep": fake_sleep}
+        if clock is not None:
+            kw["clock"] = clock
+        client = ReflectorClient(_cfg(fake.port, **(cfg_kw or {})),
+                                 lambda n, d: events.append((n, d)), **kw)
+        h = Harness(fake, client, events, delays)
+        created.append(h)
+        await client.start()
+        return h
+
+    yield factory
+    for h in created:
+        await h.client.stop()
+        await h.fake.stop()
+
+
+async def _connected(h: Harness) -> None:
+    await wait_until(lambda: h.client.state == "verbunden"
+                     and P.UDP_HEARTBEAT in h.fake.udp_types())
+
+
+async def test_login_sends_nodeinfo_select_monitor(make):
+    h = await make()
+    await _connected(h)
+    types = h.fake.tcp_types()
+    assert types[:5] == [P.PROTO_VER, P.AUTH_RESPONSE, P.NODE_INFO, P.SELECT_TG, P.TG_MONITOR]
+    rec = h.fake.received
+    assert rec[0][1] == {"major": 2, "minor": 0}
+    assert rec[1][1]["callsign"] == "DL0TST"
+    info = rec[2][1]["json"]
+    assert info["sw"] == "SvxLink"
+    assert info["swVer"] == "24.02"
+    assert info["Locator"] == "JO62QM"
+    assert "projVer" in info
+    assert rec[3][1] == {"tg": 262}
+    assert rec[4][1] == {"tgs": {262, 9990}}
+    t, cid, seq, _ = h.fake.udp_received[0]
+    assert (t, cid) == (P.UDP_HEARTBEAT, 4711)
+    assert h.client.state == "verbunden"
+    assert h.client.current_tg == 262
+    assert h.client.server == "127.0.0.1"
+    assert ("state", {"state": "verbunden", "status_text": h.client.status_text,
+                      "server": "127.0.0.1"}) in h.events
+
+
+async def test_wrong_key_reports_error(make):
+    h = await make(cfg_kw={"auth_key": "falsch"}, block_after=1)
+    await wait_until(lambda: h.client.state == "fehler")
+    assert h.client.status_text.startswith("Anmeldung abgelehnt")
+    assert "Access denied" in h.client.status_text
+
+
+async def test_already_logged_in_hint(make):
+    h = await make(fake_kw={"error_msg": "Callsign already logged in"}, block_after=1)
+    await wait_until(lambda: h.client.state == "fehler")
+    assert "bereits angemeldet" in h.client.status_text
+    assert "-App" in h.client.status_text
+
+
+async def test_no_opus_codec_is_error(make):
+    h = await make(fake_kw={"codecs": ["GSM"]}, block_after=1)
+    await wait_until(lambda: h.client.state == "fehler")
+    assert h.client.status_text == "Server bietet kein Opus an"
+
+
+async def test_error_message_sets_status_and_backoff(make):
+    h = await make(fake_kw={"error_msg": "Access denied"},
+                   cfg_kw={"servers": ["127.0.0.1", "localhost"]}, block_after=3)
+    await wait_until(lambda: len(h.delays) >= 3)
+    assert h.delays == [1, 2, 4]
+    tried = [d["server"] for n, d in h.events if n == "state" and d["state"] == "verbinde"]
+    assert tried == ["127.0.0.1", "localhost", "127.0.0.1"]
+    assert h.client.state == "fehler"
+
+
+async def test_unreachable_server(make):
+    h = await make(block_after=1)
+    port = h.fake.port
+    await h.client.stop()
+    await h.fake.stop()
+    h.client.reconfigure(_cfg(port))
+    await h.client.start()
+    await wait_until(lambda: h.client.state == "fehler")
+    assert h.client.status_text == "Server nicht erreichbar"
+
+
+async def test_backoff_resets_after_login(make):
+    h = await make()
+    await _connected(h)
+    h.fake.drop_clients()
+    await wait_until(lambda: h.fake.connections >= 2 and h.client.state == "verbunden")
+    assert h.delays == [1]
+
+
+async def test_talker_events(make):
+    h = await make()
+    await _connected(h)
+    h.fake.talker_start(2622, "DO7XY")
+    await wait_until(lambda: any(n == "talker_start" for n, _ in h.events))
+    assert ("talker_start", {"tg": 2622, "callsign": "DO7XY"}) in h.events
+    assert h.client.talker is None  # nicht die aktuelle TG
+    h.fake.talker_start(262, "DL1ABC")
+    await wait_until(lambda: h.client.talker is not None)
+    assert h.client.talker == {"tg": 262, "callsign": "DL1ABC"}
+    h.fake.talker_stop(262, "DL1ABC")
+    await wait_until(lambda: h.client.talker is None)
+    assert ("talker_stop", {"tg": 262, "callsign": "DL1ABC"}) in h.events
+
+
+async def test_select_tg_and_monitor(make):
+    h = await make()
+    await _connected(h)
+    h.client.select_tg(9990)
+    h.client.set_monitor([91, 262])
+    await wait_until(lambda: h.fake.tcp_types().count(P.TG_MONITOR) >= 2)
+    assert h.client.current_tg == 9990
+    assert (P.SELECT_TG, {"tg": 9990}) in h.fake.received
+    assert h.fake.received[-1] == (P.TG_MONITOR, {"tgs": {91, 262}})
+
+
+async def test_rx_flush_replies_all_flushed(make):
+    h = await make()
+    await _connected(h)
+    h.fake.send_udp(P.UDP_FLUSH, seq=1)
+    await wait_until(lambda: P.UDP_ALL_FLUSHED in h.fake.udp_types())
+    assert ("rx_flush", {}) in h.events
+    t, cid, _, _ = [u for u in h.fake.udp_received if u[0] == P.UDP_ALL_FLUSHED][0]
+    assert cid == 4711
+
+
+async def test_udp_wrong_client_id_dropped(make):
+    h = await make()
+    await _connected(h)
+    h.fake.send_udp(P.UDP_FLUSH, seq=1, client_id=99)
+    h.fake.send_udp(P.UDP_HEARTBEAT, seq=2)
+    await asyncio.sleep(0.2)
+    assert ("rx_flush", {}) not in h.events
+    assert P.UDP_ALL_FLUSHED not in h.fake.udp_types()
+
+
+@needs_opus
+async def test_rx_audio_event(make):
+    h = await make()
+    await _connected(h)
+    pkt = opus.OpusEncoder().encode(b"\x00\x00" * 320)
+    h.fake.send_udp(P.UDP_AUDIO, seq=1, audio=pkt)
+    await wait_until(lambda: any(n == "audio" for n, _ in h.events))
+    pcm = [d for n, d in h.events if n == "audio"][0]["pcm"]
+    assert len(pcm) == 640
+
+
+@needs_opus
+async def test_send_audio_increments_seq(make):
+    h = await make()
+    await _connected(h)
+    pcm = struct.pack("<320h", *([1000, -1000] * 160))
+    h.client.send_audio(pcm)
+    h.client.send_audio(pcm)
+    h.client.end_tx()
+    await wait_until(lambda: P.UDP_FLUSH in h.fake.udp_types())
+    audio = [u for u in h.fake.udp_received if u[0] == P.UDP_AUDIO]
+    assert len(audio) == 2
+    n = audio[0][2]
+    assert audio[1][2] == (n + 1) % 65536
+    assert all(u[1] == 4711 and u[3] for u in audio)
+    flush = [u for u in h.fake.udp_received if u[0] == P.UDP_FLUSH][0]
+    assert flush[2] == (n + 2) % 65536
+
+
+async def test_heartbeat_after_idle(make):
+    now = [1000.0]
+    h = await make(clock=lambda: now[0])
+    await _connected(h)
+    before = h.fake.tcp_types().count(P.MSG_HEARTBEAT)
+    for _ in range(9):
+        now[0] += 1
+        h.client._tick()
+    await asyncio.sleep(0.1)
+    assert h.fake.tcp_types().count(P.MSG_HEARTBEAT) == before
+    now[0] += 1
+    h.client._tick()
+    await wait_until(lambda: h.fake.tcp_types().count(P.MSG_HEARTBEAT) == before + 1)
+
+
+async def test_disconnect_on_tcp_rx_timeout(make):
+    now = [1000.0]
+    h = await make(clock=lambda: now[0], block_after=1)
+    await _connected(h)
+    now[0] += 16
+    h.client._tick()
+    await wait_until(lambda: h.client.state == "fehler")
+    assert h.client.status_text == "Server nicht erreichbar"
+
+
+async def test_stop_sets_disconnected(make):
+    h = await make()
+    await _connected(h)
+    await h.client.stop()
+    assert h.client.state == "getrennt"
