@@ -363,3 +363,74 @@ async def test_callsign_case_sent_unchanged(make):
     h = await make(cfg_kw=dict(callsign="DF6AX-iOS"))
     await _connected(h)
     assert h.fake.received[1][1]["callsign"] == "DF6AX-iOS"
+
+
+def _audio_events(h: Harness) -> list:
+    return [d for n, d in h.events if n == "audio"]
+
+
+@needs_opus
+async def test_rx_gap_filled_with_plc(make):
+    h = await make()
+    await _connected(h)
+    pkt = opus.OpusEncoder().encode(b"\x00\x00" * 320)
+    for seq in (1, 2, 5):
+        h.fake.send_udp(P.UDP_AUDIO, seq=seq, audio=pkt)
+    await wait_until(lambda: len(_audio_events(h)) >= 5)
+    await asyncio.sleep(0.05)
+    ev = _audio_events(h)
+    assert len(ev) == 5
+    assert all(len(d["pcm"]) == 640 for d in ev)
+
+
+@needs_opus
+async def test_rx_large_gap_not_filled(make):
+    h = await make()
+    await _connected(h)
+    pkt = opus.OpusEncoder().encode(b"\x00\x00" * 320)
+    for seq in (1, 40):
+        h.fake.send_udp(P.UDP_AUDIO, seq=seq, audio=pkt)
+    await wait_until(lambda: len(_audio_events(h)) >= 2)
+    await asyncio.sleep(0.05)
+    assert len(_audio_events(h)) == 2
+
+
+@needs_opus
+async def test_rx_seq_wraparound(make):
+    h = await make()
+    await _connected(h)
+    pkt = opus.OpusEncoder().encode(b"\x00\x00" * 320)
+    for seq in (65535, 0):
+        h.fake.send_udp(P.UDP_AUDIO, seq=seq, audio=pkt)
+    await wait_until(lambda: len(_audio_events(h)) >= 2)
+    await asyncio.sleep(0.05)
+    assert len(_audio_events(h)) == 2
+
+
+@needs_opus
+async def test_rx_gap_state_reset_on_flush(make):
+    h = await make()
+    await _connected(h)
+    pkt = opus.OpusEncoder().encode(b"\x00\x00" * 320)
+    h.fake.send_udp(P.UDP_AUDIO, seq=1, audio=pkt)
+    await wait_until(lambda: len(_audio_events(h)) >= 1)
+    h.fake.send_udp(P.UDP_FLUSH, seq=2)
+    await wait_until(lambda: P.UDP_ALL_FLUSHED in h.fake.udp_types())
+    h.fake.send_udp(P.UDP_AUDIO, seq=9, audio=pkt)
+    await wait_until(lambda: len(_audio_events(h)) >= 2)
+    await asyncio.sleep(0.05)
+    assert len(_audio_events(h)) == 2
+
+
+@needs_opus
+async def test_set_tx_profile_switches_encoder(make):
+    h = await make()
+    await _connected(h)
+    assert h.client.tx_profile == "voice"
+    h.client.set_tx_profile("sstv")
+    assert h.client.tx_profile == "sstv"
+    pcm = struct.pack("<320h", *([1000, -1000] * 160))
+    h.client.send_audio(pcm)
+    await wait_until(lambda: P.UDP_AUDIO in h.fake.udp_types())
+    with pytest.raises(ValueError):
+        h.client.set_tx_profile("x")

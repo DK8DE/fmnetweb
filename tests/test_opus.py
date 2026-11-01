@@ -54,3 +54,29 @@ def test_decoder_reset_and_bad_input():
     assert len(dec.decode(pkt)) == 640
     with pytest.raises(ValueError):
         enc.encode(b"\x00" * 3)
+
+
+def _dominant_freq(pcm: bytes, rate: int = 16000) -> float:
+    s = struct.unpack("<%dh" % (len(pcm) // 2), pcm)
+    s = s[len(s) // 2:]
+    z = sum(1 for a, b in zip(s, s[1:]) if (a < 0) != (b < 0))
+    return z / 2 / (len(s) / rate)
+
+
+def test_encoder_audio_profile_roundtrip():
+    try:
+        enc = opus.OpusEncoder(application=opus.OPUS_APPLICATION_AUDIO,
+                               bitrate=opus.SSTV_BITRATE)
+        dec = opus.OpusDecoder(rate=16000)
+    except opus.OpusUnavailable:
+        pytest.skip("libopus nicht vorhanden")
+    out = b""
+    for k in range(50):
+        pcm = struct.pack("<320h", *_sine(k * 320, freq=1500.0))
+        out += dec.decode(enc.encode(pcm))
+    assert abs(_dominant_freq(out) - 1500) <= 10
+
+
+def test_decode_lost_returns_frame():
+    _enc, dec = _codec()
+    assert len(dec.decode_lost(320)) == 640

@@ -11,7 +11,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from . import __version__
 from . import protocol as P
 from .config import Config, effective_locator, position
-from .opus import OpusDecoder, OpusEncoder, OpusError, OpusUnavailable
+from .opus import (OPUS_APPLICATION_AUDIO, SSTV_BITRATE, OpusDecoder, OpusEncoder,
+                   OpusError, OpusUnavailable)
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,9 @@ BACKOFF_MAX_S = 60
 STABLE_SESSION_S = 10  # kürzere Sitzungen zählen beim Backoff als Fehlschlag
 FRAME_MAX_LOGIN = 64
 FRAME_MAX = 16384
+PLC_MAX_GAP = 10       # so viele fehlende 20-ms-Rahmen werden per PLC aufgefüllt
+PLC_SAMPLES = 320
+TX_PROFILES = ("voice", "sstv")
 
 TXT_UNREACHABLE = "Server nicht erreichbar"
 TXT_NO_OPUS = "Server bietet kein Opus an"
@@ -66,8 +70,12 @@ class ReflectorClient:
         self._monitor: List[int] = list(cfg.monitor_tgs)
         self._encoder: Optional[OpusEncoder] = None
         self._decoder: Optional[OpusDecoder] = None
+        self._encoders: Dict[str, OpusEncoder] = {}
+        self.tx_profile = "voice"
+        self._rx_seq: Optional[int] = None
         try:
             self._encoder = OpusEncoder(rate=16000, channels=1)
+            self._encoders["voice"] = self._encoder
             self._decoder = OpusDecoder(rate=16000)
         except (OpusUnavailable, OpusError) as exc:
             log.warning("Opus nicht verfügbar: %s", exc)
@@ -129,6 +137,27 @@ class ReflectorClient:
         self._monitor = list(tgs)
         if self._logged_in:
             self._send_tcp(P.enc_tg_monitor(self._monitor))
+
+    def set_tx_profile(self, profile: str) -> None:
+        """Opus-Einstellung für die nächsten Sendungen: "voice" oder "sstv"."""
+        if profile not in TX_PROFILES:
+            raise ValueError("Unbekanntes Sendeprofil: %r" % profile)
+        if self._encoder is None or profile == self.tx_profile:
+            self.tx_profile = profile
+            return
+        enc = self._encoders.get(profile)
+        try:
+            if enc is None:
+                enc = OpusEncoder(rate=16000, channels=1, application=OPUS_APPLICATION_AUDIO,
+                                  bitrate=SSTV_BITRATE)
+                self._encoders[profile] = enc
+            else:
+                enc.reset()
+        except OpusError as exc:
+            log.warning("Sendeprofil %s nicht verfügbar: %s", profile, exc)
+            return
+        self._encoder = enc
+        self.tx_profile = profile
 
     def send_audio(self, pcm20ms: bytes) -> None:
         if self._encoder is None or not self._logged_in or self._udp is None:
@@ -266,6 +295,7 @@ class ReflectorClient:
         self._login_at = 0.0
         self._client_id: Optional[int] = None
         self._udp_seq = 0
+        self._rx_seq = None
         self._talkers: Dict[int, str] = {}
         now = self._clock()
         self._last_tcp_tx = self._last_tcp_rx = now
@@ -354,6 +384,7 @@ class ReflectorClient:
 
     def _on_talker(self, start: bool, tg: int, callsign: str) -> None:
         data = {"tg": tg, "callsign": callsign}
+        self._rx_seq = None
         if start:
             self._talkers[tg] = callsign
             if tg == self.current_tg:
@@ -363,6 +394,23 @@ class ReflectorClient:
             if self.talker is not None and self.talker["tg"] == tg:
                 self.talker = None
         self._emit("talker_start" if start else "talker_stop", data)
+
+    def _fill_gap(self, seq: int) -> None:
+        """Fehlende Rahmen per PLC ersetzen, damit die Zeitachse stimmt (SSTV)."""
+        last, self._rx_seq = self._rx_seq, seq
+        if last is None or self._decoder is None:
+            return
+        gap = (seq - last - 1) % 65536
+        if not 1 <= gap <= PLC_MAX_GAP:
+            return
+        for _ in range(gap):
+            try:
+                pcm = self._decoder.decode_lost(PLC_SAMPLES)
+            except OpusError as exc:
+                log.debug("PLC-Fehler: %s", exc)
+                return
+            if pcm:
+                self._emit("audio", {"pcm": pcm})
 
     def _end_talkers(self) -> None:
         talkers, self._talkers = self._talkers, {}
@@ -374,7 +422,7 @@ class ReflectorClient:
         if not self._logged_in:
             return
         try:
-            t, cid, _seq, audio = P.dec_udp(data)
+            t, cid, seq, audio = P.dec_udp(data)
         except P.ProtocolError:
             return
         if cid != self._client_id:
@@ -383,6 +431,7 @@ class ReflectorClient:
         if t == P.UDP_AUDIO:
             if self._decoder is None or not audio:
                 return
+            self._fill_gap(seq)
             try:
                 pcm = self._decoder.decode(audio)
             except OpusError as exc:
@@ -391,6 +440,7 @@ class ReflectorClient:
             if pcm:
                 self._emit("audio", {"pcm": pcm})
         elif t == P.UDP_FLUSH:
+            self._rx_seq = None
             if self._decoder is not None:
                 self._decoder.reset()
             self._send_udp(P.UDP_ALL_FLUSHED)

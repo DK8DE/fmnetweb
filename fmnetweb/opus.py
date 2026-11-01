@@ -8,11 +8,13 @@ import ctypes.util
 from typing import Optional
 
 OPUS_APPLICATION_VOIP = 2048
+OPUS_APPLICATION_AUDIO = 2049
 OPUS_SET_BITRATE_REQUEST = 4002
 OPUS_SET_COMPLEXITY_REQUEST = 4010
 OPUS_RESET_STATE = 4028
 
 BITRATE = 20000
+SSTV_BITRATE = 32000  # SSTV: reine Töne, Musikmodus
 COMPLEXITY = 5
 MAX_PACKET = 4000
 MAX_FRAME_MS = 120
@@ -78,23 +80,27 @@ def _check(code: int, what: str) -> int:
 class OpusEncoder:
     """Kodiert PCM Int16LE (z. B. 20 ms = 320 Samples = 640 Bytes bei 16 kHz)."""
 
-    def __init__(self, rate: int = 16000, channels: int = 1) -> None:
+    def __init__(self, rate: int = 16000, channels: int = 1,
+                 application: int = OPUS_APPLICATION_VOIP, bitrate: int = BITRATE) -> None:
         self._lib = _load()
         self.rate = rate
         self.channels = channels
         err = ctypes.c_int(0)
-        self._st = self._lib.opus_encoder_create(rate, channels, OPUS_APPLICATION_VOIP,
+        self._st = self._lib.opus_encoder_create(rate, channels, application,
                                                  ctypes.byref(err))
         if not self._st or err.value != 0:
             self._st = None
             raise OpusError("Opus-Encoder konnte nicht erzeugt werden (%d)" % err.value)
         _check(self._lib.opus_encoder_ctl(ctypes.c_void_p(self._st),
                                           ctypes.c_int(OPUS_SET_BITRATE_REQUEST),
-                                          ctypes.c_int32(BITRATE)), "Bitrate setzen")
+                                          ctypes.c_int32(bitrate)), "Bitrate setzen")
         _check(self._lib.opus_encoder_ctl(ctypes.c_void_p(self._st),
                                           ctypes.c_int(OPUS_SET_COMPLEXITY_REQUEST),
                                           ctypes.c_int32(COMPLEXITY)), "Komplexität setzen")
         self._out = ctypes.create_string_buffer(MAX_PACKET)
+
+    def reset(self) -> None:
+        self._lib.opus_encoder_ctl(ctypes.c_void_p(self._st), ctypes.c_int(OPUS_RESET_STATE))
 
     def encode(self, pcm: bytes) -> bytes:
         step = 2 * self.channels
@@ -132,6 +138,13 @@ class OpusDecoder:
             return b""
         n = _check(self._lib.opus_decode(self._st, packet, len(packet), self._pcm,
                                          self._max, 0), "Opus-Dekodierung")
+        return ctypes.string_at(self._pcm, n * 2)
+
+    def decode_lost(self, samples: int = 320) -> bytes:
+        """Verlustverdeckung (PLC) für einen fehlenden Rahmen."""
+        samples = max(1, min(samples, self._max))
+        n = _check(self._lib.opus_decode(self._st, None, 0, self._pcm, samples, 0),
+                   "Opus-Verlustverdeckung")
         return ctypes.string_at(self._pcm, n * 2)
 
     def reset(self) -> None:
