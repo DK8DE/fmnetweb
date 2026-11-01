@@ -62,5 +62,248 @@
   window.FMNW_SSTV = {
     get viewOn() { return viewOn; }, onTg: onTg, setView: setView,
     incomingHint: incomingHint, onLeave: (fn) => leaveHooks.push(fn),
+    rxBusy: false, addToGallery: null,
   };
+})();
+
+/* --- Senden ---------------------------------------------------------------- */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const F = window.FMNW;
+  const S = window.FMNW_SSTV;
+  const M = window.FMNW_SSTV_MODES;
+  const ENC = window.FMNW_SSTV_ENC;
+  const IMG = window.FMNW_SSTV_IMG;
+  if (!F || !S || !M || !ENC || !IMG) return;
+
+  const LS_CALL = 'fmnw-sstv-callsign';
+  const MAX_EDGE = 4096;
+  const CONFIRM_MS = 2000;
+  const MARGIN_S = 5;
+
+  let source = null;     // {width, height, data} des gewählten Bildes (begrenzt)
+  let tx = null;         // laufende Sendung
+  let lastMsg = '';      // Ergebnis der letzten Sendung (bleibt stehen)
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* egal */ } }
+  function fmt(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function mode() { return M.MODES[$('sstv-mode').value] || M.MODES.robot36; }
+
+  // --- Bild laden und Vorschau ------------------------------------------------
+  async function loadFile(file) {
+    try {
+      let bmp = await createImageBitmap(file);
+      const big = Math.max(bmp.width, bmp.height);
+      if (big > MAX_EDGE) {
+        const f = MAX_EDGE / big;
+        const small = await createImageBitmap(bmp, {
+          resizeWidth: Math.max(1, Math.round(bmp.width * f)),
+          resizeHeight: Math.max(1, Math.round(bmp.height * f)), resizeQuality: 'high',
+        });
+        bmp.close();
+        bmp = small;
+      }
+      const c = document.createElement('canvas');
+      c.width = bmp.width; c.height = bmp.height;
+      const g = c.getContext('2d');
+      g.drawImage(bmp, 0, 0);
+      bmp.close();
+      const d = g.getImageData(0, 0, c.width, c.height);
+      source = { width: d.width, height: d.height, data: d.data };
+      lastMsg = '';
+    } catch (e) {
+      source = null;
+      F.notice('Bild konnte nicht gelesen werden');
+    }
+    renderPreview();
+    update();
+  }
+
+  function drawCallsign(g, w, h) {
+    const s = F.state();
+    const call = s && s.callsign ? String(s.callsign) : '';
+    if (!call || !$('sstv-callsign').checked) return;
+    const size = Math.round(h / 10);
+    g.font = 'bold ' + size + 'px system-ui, sans-serif';
+    g.textBaseline = 'top';
+    g.lineJoin = 'round';
+    g.lineWidth = 3;
+    g.strokeStyle = '#000';
+    g.fillStyle = '#fff';
+    g.strokeText(call, 6, 6);
+    g.fillText(call, 6, 6);
+  }
+
+  // Vorschau = genau das Bild, das gesendet wird
+  function renderPreview() {
+    const m = mode();
+    const c = $('sstv-tx-canvas');
+    c.width = m.width; c.height = m.height;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, m.width, m.height);
+    if (!source) return;
+    const px = IMG.fitImage(source, m.width, m.height);
+    g.putImageData(new ImageData(px, m.width, m.height), 0, 0);
+    drawCallsign(g, m.width, m.height);
+  }
+
+  function framePixels() {
+    const m = mode();
+    return $('sstv-tx-canvas').getContext('2d', { willReadFrequently: true }).getImageData(0, 0, m.width, m.height).data;
+  }
+
+  // --- Sperren -----------------------------------------------------------------
+  function blockReason() {
+    const s = F.state();
+    if (!s || s.state !== 'verbunden') return 'Nicht verbunden';
+    if (s.tg !== M.SSTV_TG) return 'SSTV nur auf TG ' + M.SSTV_TG;
+    if (s.talker) return 'Gerade spricht ' + (s.talker.call || '?');
+    if (S.rxBusy) return 'Empfang läuft';
+    if (s.tx && s.tx.active && !s.tx.owner_is_me) return 'Es sendet bereits ein anderes Gerät';
+    if (!source) return 'Erst ein Bild wählen';
+    const m = mode();
+    if (s.tx && s.tx.max_s < m.durationS + MARGIN_S) return 'Max. Sendezeit zu kurz für ' + m.name;
+    return '';
+  }
+
+  function updateModes() {
+    const s = F.state();
+    const max = s && s.tx ? s.tx.max_s : 600;
+    for (const o of $('sstv-mode').options) {
+      const m = M.MODES[o.value];
+      const len = m.durationS < 60 ? Math.round(m.durationS) + ' s' : fmt(m.durationS);
+      const short = max < m.durationS + MARGIN_S;
+      o.disabled = short;
+      o.textContent = m.name + ' (' + len + ')' + (short ? ' (max. Sendezeit zu kurz)' : '');
+    }
+  }
+
+  function update() {
+    updateModes();
+    if (tx) return;
+    const why = blockReason();
+    $('sstv-send').disabled = !!why;
+    $('sstv-tx-status').textContent = why || lastMsg;
+  }
+
+  // --- Sendung -------------------------------------------------------------------
+  function setSending(on) {
+    $('sstv-send').classList.toggle('hidden', on);
+    $('sstv-cancel').classList.toggle('hidden', !on);
+    $('sstv-tx-progress').classList.toggle('hidden', !on);
+    $('sstv-pick').disabled = on;
+    $('sstv-mode').disabled = on;
+    $('sstv-callsign').disabled = on;
+    if (!on) $('sstv-tx-bar').style.width = '0';
+  }
+
+  async function wakeLock() {
+    try {
+      if (navigator.wakeLock) return await navigator.wakeLock.request('screen');
+    } catch (e) { /* egal */ }
+    return null;
+  }
+
+  function start() {
+    if (tx || blockReason()) { update(); return; }
+    const m = mode();
+    const rgba = framePixels();
+    let pcm;
+    try {
+      pcm = ENC.encode(m.id, rgba);
+    } catch (e) {
+      F.notice('Bild konnte nicht kodiert werden');
+      return;
+    }
+    tx = { mode: m, rgba: new Uint8ClampedArray(rgba), pcm: pcm, worker: null, phase: 'wait',
+           fails: 0, timer: null, lock: null };
+    setSending(true);
+    $('sstv-tx-status').textContent = 'Warte auf Freigabe …';
+    F.send({ cmd: 'ptt', on: true, mode: 'sstv' });
+    const t = tx;
+    t.timer = setTimeout(() => {
+      if (tx === t && t.phase === 'wait') finish('Senden nicht bestätigt');
+    }, CONFIRM_MS);
+  }
+
+  function begin() {
+    const t = tx;
+    t.phase = 'send';
+    clearTimeout(t.timer);
+    wakeLock().then((l) => { if (tx === t) t.lock = l; else if (l) l.release().catch(() => {}); });
+    t.worker = new Worker('/static/sstv-tx-worker.js');
+    t.worker.onmessage = (ev) => {
+      if (tx !== t) return;
+      const d = ev.data;
+      if (d.type === 'block') {
+        if (F.sendPcm(d.buf)) t.fails = 0;
+        else if (++t.fails >= 3) { finish('Verbindung zu langsam – Sendung abgebrochen'); return; }
+        $('sstv-tx-bar').style.width = (100 * d.sent / d.total).toFixed(1) + '%';
+        $('sstv-tx-status').textContent = 'Sende ' + t.mode.name + ' · noch ' + fmt((d.total - d.sent) * 0.02);
+      } else if (d.type === 'done') {
+        finish('');
+      }
+    };
+    t.worker.onerror = () => finish('Sendung abgebrochen (Fehler)');
+    const buf = t.pcm.buffer;
+    t.pcm = null;
+    t.worker.postMessage({ cmd: 'start', pcm: buf }, [buf]);
+  }
+
+  // Sendung beenden: reason leer = vollständig gesendet
+  function finish(reason) {
+    const t = tx;
+    if (!t) return;
+    tx = null;
+    clearTimeout(t.timer);
+    if (t.worker) { t.worker.postMessage({ cmd: 'stop' }); t.worker.terminate(); }
+    if (t.lock) t.lock.release().catch(() => {});
+    F.send({ cmd: 'ptt', on: false });
+    setSending(false);
+    if (!reason && S.addToGallery) {
+      S.addToGallery({ rgba: t.rgba, width: t.mode.width, height: t.mode.height, mode: t.mode.id,
+                       call: (F.state() || {}).callsign || '', ts: Date.now() / 1000, sent: true,
+                       partial: false });
+    }
+    lastMsg = reason || ('Gesendet: ' + t.mode.name);
+    update();
+  }
+
+  function onState(s) {
+    if (tx) {
+      const mine = !!(s.tx && s.tx.active && s.tx.owner_is_me);
+      if (tx.phase === 'wait' && mine) begin();
+      else if (tx.phase === 'send' && !mine) finish('Sendung vom Dienst beendet');
+    }
+    update();
+  }
+
+  function setup() {
+    const cb = $('sstv-callsign');
+    cb.checked = lsGet(LS_CALL) !== '0';
+    cb.addEventListener('change', () => { lsSet(LS_CALL, cb.checked ? '1' : '0'); renderPreview(); });
+    $('sstv-mode').addEventListener('change', () => { renderPreview(); update(); });
+    $('sstv-pick').addEventListener('click', () => $('sstv-file').click());
+    $('sstv-file').addEventListener('change', () => {
+      const f = $('sstv-file').files && $('sstv-file').files[0];
+      if (f) loadFile(f);
+      $('sstv-file').value = '';
+    });
+    $('sstv-send').addEventListener('click', start);
+    $('sstv-cancel').addEventListener('click', () => finish('Abgebrochen'));
+    F.on('state', onState);
+    F.on('notice', (n) => { if (tx && tx.phase === 'wait' && n.ptt_refused) finish(n.text || 'Abgelehnt'); });
+    S.onLeave(() => { if (tx) finish('Abgebrochen'); });
+    window.addEventListener('pagehide', () => { if (tx) finish('Abgebrochen'); });
+    S.updateTx = update;
+    renderPreview();
+    update();
+  }
+
+  setup();
 })();

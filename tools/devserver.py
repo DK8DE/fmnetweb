@@ -212,6 +212,12 @@ class DevReflector:
         self._monitor = list(tgs)
 
     def send_audio(self, pcm20ms: bytes) -> None:
+        now = time.monotonic()
+        last = getattr(self, "_last_tx", None)
+        if last is not None and self._sent and now - last > 0.1:
+            log.warning("FAKE send_audio: Lücke %.0f ms vor Rahmen %d", (now - last) * 1000,
+                        self._sent + 1)
+        self._last_tx = now
         self._sent += 1
         if self._sent == 1 or self._sent % 50 == 0:
             log.info("FAKE send_audio: %d Bytes (Rahmen Nr. %d)", len(pcm20ms), self._sent)
