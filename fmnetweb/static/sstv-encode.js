@@ -50,7 +50,8 @@
     const mode = getMode(modeId);
     const o = opts || {};
     const rate = o.rate || 16000;
-    const amp = (o.amplitude === undefined ? 0.7 : o.amplitude) * 32767;
+    // 0,3 (≈ −10 dBFS): lautere reine Töne übersteuern Opus (SILK) nach Paketverlusten
+    const amp = (o.amplitude === undefined ? 0.3 : o.amplitude) * 32767;
     if (!rgba || rgba.length !== mode.width * mode.height * 4) {
       throw new Error('Bildgröße passt nicht zum Modus ' + mode.name);
     }

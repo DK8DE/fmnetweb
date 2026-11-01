@@ -91,7 +91,7 @@ def test_sync_positions_exact(robot36, line):
 @pytest.mark.parametrize("fixture", ["robot36", "martin1"])
 def test_no_phase_jumps(request, fixture):
     pcm = request.getfixturevalue(fixture)
-    limit = 2 * math.sin(math.pi * 2300 / RATE) * 0.7 * 32767 + 2
+    limit = 2 * math.sin(math.pi * 2300 / RATE) * 0.3 * 32767 + 2
     worst = max(abs(b - a) for a, b in zip(pcm, pcm[1:]))
     assert worst <= limit
 

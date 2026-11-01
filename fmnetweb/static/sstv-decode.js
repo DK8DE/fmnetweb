@@ -350,13 +350,18 @@
     readLine(mode, y, anchor, rate) {
       const out = {};
       const w = mode.width;
+      const lineMs = mode.line(y).reduce((t, s) => t + s.ms, 0);
+      const guard = (LP_TAPS - 1) / 2;   // Filter verschmiert den folgenden Sync
       for (const c of M.channels(mode, y)) {
         const start = anchor + this.ms(c.startMs) * rate;
         const pw = this.ms(c.ms) * rate / w;
+        // Kanal am Zeilenende: Lesefenster nicht in den nächsten Sync ragen lassen
+        const last = Math.abs(c.startMs + c.ms - lineMs) < 1e-6;
+        const stop = start + this.ms(c.ms) * rate - (last ? guard : 0);
         const v = new Float32Array(w);
         for (let x = 0; x < w; x++) {
-          const a = start + x * pw;
-          const f = this.mean(a, a + pw);
+          const a = Math.min(start + x * pw, stop - 1);
+          const f = this.mean(a, Math.min(a + pw, stop));
           v[x] = f === 0 ? 0 : M.valueForFreq(f);
         }
         out[c.ch] = v;

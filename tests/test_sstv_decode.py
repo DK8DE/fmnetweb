@@ -106,3 +106,14 @@ def test_blocksize_independent():
             c = decodeAll(p, { block: 4096 }).done[0].rgba;
       out({ starts: [], done: [], same: a === b && b === c });""")
     assert r["same"] is True
+
+
+def test_robot36_right_edge_no_color_cast():
+    # Letzte Chroma-Pixel vor dem nächsten Sync: keine Verfärbung (weiße Fläche unten rechts)
+    r = decode("out(decodeAll(enc('robot36')));")
+    d = r["done"][0]["rgba"]
+    w, h = SIZES["robot36"]
+    for y in range(h * 3 // 4 + 2, h - 2):
+        for x in range(w - 6, w):
+            i = (y * w + x) * 4
+            assert max(d[i:i + 3]) - min(d[i:i + 3]) <= 20, (x, y, tuple(d[i:i + 3]))
