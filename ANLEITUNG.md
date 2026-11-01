@@ -107,7 +107,13 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 
 Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
+![Einstellungsseite mit Reflektor-Servern, Rufzeichen und Sprechgruppen](docs/img/fmnetweb-einstellungen.png)  
+*Einstellungen (Ausschnitt). Das Reflektor-Passwort wird nie angezeigt.*
+
 ## 7. Bedienung
+
+![Hauptseite auf dem Handy: Display mit TG 262 und Sprecher, Historie, TG-Tasten, SENDEN und Jetzt aktiv](docs/img/fmnetweb-handy-funk.png)  
+*Hauptseite auf dem Handy.*
 
 **Auf dem Handy**, von oben nach unten:
 
@@ -122,6 +128,9 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 Am PC stehen dieselben Elemente in zwei Spalten.
 
+![Hauptseite am PC in zwei Spalten mit Jetzt aktiv und Zuletzt gehört](docs/img/fmnetweb-pc-funk.png)  
+*Am PC: links das Funkgerät, rechts „Jetzt aktiv“ und „Zuletzt gehört“.*
+
 **Tasten und Funktionen**
 
 - ◀ TG und TG ▶ blättern durch die Favoriten.
@@ -131,6 +140,9 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - Suchlauf: wechselt über die Monitor-TGs und bleibt bei Aktivität für die eingestellte Haltezeit.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
+
+![Stationsfenster des Auges mit fünf Stationen auf TG 262, Name, Ort, Locator und Entfernung](docs/img/fmnetweb-handy-stationen.png)  
+*Das Auge zeigt, wer gerade auf deiner TG eingestellt ist.*
 
 **Icom RC-28 (USB-Drehgeber)**
 
@@ -165,6 +177,9 @@ Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26
 - Lass den Bildschirm während des Sendens an und die Seite geöffnet.
 - Galerie: die letzten 20 Bilder, empfangene und eigene ("gesendet"). Antippen zeigt das Bild groß, "Speichern" lädt es als PNG herunter. Die Galerie gibt es nur in diesem Browser auf diesem Gerät.
 - Ist die maximale Sendezeit in den Einstellungen kürzer als ein Bild, ist dieser Modus gesperrt.
+
+![SSTV-Ansicht am PC: links Empfang eines Testbildes, rechts Senden mit Vorschau und Galerie](docs/img/fmnetweb-pc-sstv.png)  
+*SSTV-Ansicht: Empfang läuft (links), Vorschau des eigenen Bildes und Galerie (rechts).*
 
 **Echotest:** Teste immer auf TG 9990 (Echotest) oder TG 20 (Test Area), niemals auf TG 262. Auf TG 9990 sprichst du kurz und bekommst deine Sendung zurückgespielt. In den Einstellungen gibt es dafür auch den Knopf "Echotest (TG 9990)".
 

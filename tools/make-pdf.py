@@ -34,7 +34,9 @@ REPLACE = {
     "\U0001F50A": "[Lautsprecher]",         # 🔊
     "\U0001F4E1": "[Antenne]",              # 📡
     "⚙️": "[Zahnrad]",
-    "⚙": "[Zahnrad]",                  # ⚙
+    "⚙": "[Zahnrad]",
+    "📻 ": "",                       # 📻 vor „Funk“
+    "📷 ": "",                       # 📷 vor „SSTV“                  # ⚙
 }
 
 CSS = """
@@ -94,6 +96,12 @@ pre {
   padding: 3mm 4mm; white-space: pre-wrap; break-inside: avoid;
 }
 pre code { background: none; padding: 0; border-radius: 0; }
+figure.shot { margin: 4mm 0 5mm; text-align: center; break-inside: avoid; }
+figure.shot img { max-width: 100%%; height: auto; border: .5pt solid #c9d3e3; border-radius: 2mm; }
+figure.shot.phone img { width: 58mm; }
+figure.shot.narrow img { width: 75mm; }
+figure.shot.wide img { width: 100%%; }
+figcaption { font-size: 9pt; color: #556; margin-top: 1.5mm; }
 strong { color: #111; }
 """
 

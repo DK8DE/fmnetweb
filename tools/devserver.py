@@ -51,17 +51,17 @@ log = logging.getLogger("devserver")
 # Fake-Statusseite (Format wie die Reflektor-Statusseiten); DO1TST ohne Infos.
 FAKE_STATUS: Dict[str, Any] = {"nodes": {
     "DL1ABC": {"SysOp": "Anna", "Location": "Lamspringe",
-               "LAT": "51.979167", "LONG": "10.041667", "Locator": "JO51ax"},
+               "LAT": "51.979167", "LONG": "10.041667", "Locator": "JO51ax", "tg": 262},
     "DO7XY": {"Sysop": "Xaver", "nodeLocation": "München", "LAT": "", "LONG": "",
-              "Locator": "JN58td"},
+              "Locator": "JN58td", "tg": 262},
     "DB0ZZ": {"SysOp": "Relais-Team Zugspitze", "Location": "Zugspitze",
-              "LAT": "47,4211", "LONG": "10,9853"},
+              "LAT": "47,4211", "LONG": "10,9853", "tg": 262},
     "DK2RB": {"SysOp": "Rolf", "Location": "Musterstadt NRW",
-              "LAT": "51.500000", "LONG": "7.300000"},
+              "LAT": "51.500000", "LONG": "7.300000", "tg": 262},
     "DG5MM": {"Sysop": "433.50000 Mhz @Markus mit sehr langem Text dahinter",
               "Location": "Teneriffa (Kanarische Inseln, Spanien)",
               "LAT": "28.2916", "LONG": "-16.6291"},
-    "DL9QRP": {"SysOp": "Quirin", "Location": "Berlin"},
+    "DL9QRP": {"SysOp": "Quirin", "Location": "Berlin", "tg": 262},
     "DL9QRP-LANGESRUFZEICHEN": {"SysOp": "Quirin mit Langname",
                                 "Location": "Berlin-Charlottenburg-Wilmersdorf",
                                 "LAT": "52.52", "LONG": "13.405"},
@@ -167,6 +167,7 @@ class DevReflector:
     cycle = False
     sstv_demo: Optional[bytes] = None     # --sstv: Robot36-Demobild (PCM)
     SSTV_TG = 26599
+    echo_call = "DL1ABC-ECHO"             # --echo-call: Absender des SSTV-Echos
 
     async def _cycle(self) -> None:
         """Layout-Test: „Jetzt aktiv“ wächst von 0 auf 6 Einträge und leert sich wieder."""
@@ -238,7 +239,7 @@ class DevReflector:
             log.info("FAKE SSTV-Echo in 3 s (%d Rahmen)", len(rec))
             asyncio.get_running_loop().call_later(
                 3.0, lambda: asyncio.ensure_future(
-                    self._talk(self.SSTV_TG, "DL1ABC-ECHO", 0, b"".join(rec))))
+                    self._talk(self.SSTV_TG, self.echo_call, 0, b"".join(rec))))
 
     def set_tx_profile(self, profile: str) -> None:
         if profile not in ("voice", "sstv"):
@@ -358,6 +359,9 @@ def make_cert(tls_dir: Path) -> None:
                                     serialization.NoEncryption()))
 
 
+DEV_CALLSIGN = "DF6AX"   # --callsign: z. B. Beispielrufzeichen für Screenshots
+
+
 def write_config(path: Path, port: int, password: bool = True) -> None:
     # Vorhandenen Hash behalten, damit Browser-Sitzungen einen Neustart überleben.
     pw_hash = C.load(path).web_password_hash if path.exists() else ""
@@ -368,7 +372,7 @@ def write_config(path: Path, port: int, password: bool = True) -> None:
     # Absichtlich nicht auflösbare Servernamen: der Dev-Server verbindet sich nie
     # mit dem echten FM-Funknetz (DevReflector ist rein im Speicher).
     cfg = C.Config(servers=["fake-1.invalid", "fake-2.invalid"],
-                   callsign="DF6AX", auth_key="dev", web_port=port, ca_port=8080,
+                   callsign=DEV_CALLSIGN, auth_key="dev", web_port=port, ca_port=8080,
                    locator="JO51ax",
                    monitor_tgs=[262, 2622, 9990], favorite_tgs=[262, 91, 9990],
                    web_password_hash=pw_hash)
@@ -437,7 +441,14 @@ def main() -> None:
                    help="statt Zufalls-Sprechern: „Jetzt aktiv“ zyklisch 0 → 6 → 0 (Layout-Test)")
     p.add_argument("--sstv", action="store_true",
                    help="alle 90 s ein Robot36-Demobild auf TG 26599 (braucht node)")
+    p.add_argument("--callsign", default="DF6AX",
+                   help="eigenes Rufzeichen im Testbetrieb (Screenshots: Beispielrufzeichen)")
+    p.add_argument("--echo-call", default="DL1ABC-ECHO",
+                   help="Rufzeichen, unter dem das SSTV-Echo zurückkommt")
     args = p.parse_args()
+    DevReflector.echo_call = args.echo_call
+    global DEV_CALLSIGN
+    DEV_CALLSIGN = args.callsign
     DevReflector.cycle = args.cycle
     if args.sstv:
         from tests.sstv_js import run_js_bytes
