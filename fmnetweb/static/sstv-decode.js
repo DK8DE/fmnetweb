@@ -355,14 +355,21 @@
       for (const c of M.channels(mode, y)) {
         const start = anchor + this.ms(c.startMs) * rate;
         const pw = this.ms(c.ms) * rate / w;
-        // Kanal am Zeilenende: Lesefenster nicht in den nächsten Sync ragen lassen
+        // Kanal am Zeilenende: Lesefenster nicht in den nächsten Sync ragen lassen.
         const last = Math.abs(c.startMs + c.ms - lineMs) < 1e-6;
-        const stop = start + this.ms(c.ms) * rate - (last ? guard : 0);
+        // ... und nicht über das Datenende hinaus (letzte Zeile über finish())
+        // Folgeton (Trenner/Sync) wird vom Filter ins Kanalende verschmiert
+        const stop = Math.min(start + this.ms(c.ms) * rate - (last ? guard : guard / 2), this.len);
         const v = new Float32Array(w);
+        let prev = null;
         for (let x = 0; x < w; x++) {
-          const a = Math.min(start + x * pw, stop - 1);
-          const f = this.mean(a, Math.min(a + pw, stop));
-          v[x] = f === 0 ? 0 : M.valueForFreq(f);
+          const a = start + x * pw;
+          const b = Math.min(a + pw, stop);
+          // Ohne volles Sample im Fenster: Wert des Pixels davor übernehmen
+          const f = b - a >= 1 ? this.mean(a, b) : 0;
+          if (f === 0 && prev !== null) v[x] = prev;
+          else v[x] = f === 0 ? 0 : M.valueForFreq(f);
+          prev = v[x];
         }
         out[c.ch] = v;
       }

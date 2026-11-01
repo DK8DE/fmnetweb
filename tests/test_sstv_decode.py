@@ -117,3 +117,18 @@ def test_robot36_right_edge_no_color_cast():
         for x in range(w - 6, w):
             i = (y * w + x) * 4
             assert max(d[i:i + 3]) - min(d[i:i + 3]) <= 20, (x, y, tuple(d[i:i + 3]))
+
+
+def test_robot36_last_row_and_right_column_clean():
+    # Stream endet wie im Betrieb mit talker_stop: letzte Zeile über finish(), ohne Nachlauf
+    r = decode("const p = enc('robot36'); out(decodeAll(p.subarray(0, p.length - 16)));")
+    d = r["done"][0]["rgba"]
+    w, h = SIZES["robot36"]
+    y = h - 1
+    for x in range(w // 2 + 8, w):
+        i = (y * w + x) * 4
+        assert min(d[i:i + 3]) >= 200, ("letzte Zeile", x, tuple(d[i:i + 3]))
+    for y in range(4, h // 2 - 4):
+        for x in range(w - 12, w):
+            i = (y * w + x) * 4
+            assert max(d[i:i + 3]) <= 40, ("schwarzer Balken", x, y, tuple(d[i:i + 3]))

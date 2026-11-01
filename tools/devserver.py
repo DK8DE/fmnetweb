@@ -149,6 +149,7 @@ class DevReflector:
         self._tasks: List[asyncio.Task] = []
         self._sent = 0
         self.tx_profile = "voice"
+        self._tx_rec: List[bytes] = []
 
     # Schnittstelle wie ReflectorClient
     async def start(self) -> None:
@@ -157,11 +158,15 @@ class DevReflector:
         if self.cycle:
             self._tasks.append(loop.create_task(self._cycle()))
         else:
+            if self.sstv_demo:
+                self._tasks.append(loop.create_task(self._sstv_loop()))
             self._tasks += [loop.create_task(self._simulate(0, 5.0)),
                             loop.create_task(self._simulate(1, 2.0)),
                             loop.create_task(self._simulate(1, 4.0))]
 
     cycle = False
+    sstv_demo: Optional[bytes] = None     # --sstv: Robot36-Demobild (PCM)
+    SSTV_TG = 26599
 
     async def _cycle(self) -> None:
         """Layout-Test: „Jetzt aktiv“ wächst von 0 auf 6 Einträge und leert sich wieder."""
@@ -219,12 +224,21 @@ class DevReflector:
                         self._sent + 1)
         self._last_tx = now
         self._sent += 1
+        if self.tx_profile == "sstv" and self.current_tg == self.SSTV_TG:
+            self._tx_rec.append(bytes(pcm20ms))
         if self._sent == 1 or self._sent % 50 == 0:
             log.info("FAKE send_audio: %d Bytes (Rahmen Nr. %d)", len(pcm20ms), self._sent)
 
     def end_tx(self) -> None:
         log.info("FAKE end_tx (insgesamt %d Rahmen)", self._sent)
         self._sent = 0
+        rec, self._tx_rec = self._tx_rec, []
+        if len(rec) > 50:
+            # Echo der eigenen SSTV-Sendung nach 3 s (nur Testbetrieb)
+            log.info("FAKE SSTV-Echo in 3 s (%d Rahmen)", len(rec))
+            asyncio.get_running_loop().call_later(
+                3.0, lambda: asyncio.ensure_future(
+                    self._talk(self.SSTV_TG, "DL1ABC-ECHO", 0, b"".join(rec))))
 
     def set_tx_profile(self, profile: str) -> None:
         if profile not in ("voice", "sstv"):
@@ -255,6 +269,9 @@ class DevReflector:
         await asyncio.sleep(first_delay)
         while True:
             tg = random.choice(pools[idx]())
+            if self.sstv_demo and tg == self.SSTV_TG:
+                await asyncio.sleep(1.0)   # SSTV-TG nur für Bilder
+                continue
             if tg in self._talkers:
                 await asyncio.sleep(1.0)
                 continue
@@ -263,7 +280,19 @@ class DevReflector:
             await self._talk(tg, call, dur)
             await asyncio.sleep(random.uniform(2.0, 6.0))
 
-    async def _talk(self, tg: int, call: str, dur: float) -> None:
+    async def _sstv_loop(self) -> None:
+        await asyncio.sleep(15.0)
+        while True:
+            while self.SSTV_TG in self._talkers:
+                await asyncio.sleep(1.0)
+            log.info("FAKE SSTV-Demobild auf TG %d", self.SSTV_TG)
+            await self._talk(self.SSTV_TG, "DL1ABC", 0, self.sstv_demo)
+            await asyncio.sleep(90.0)
+
+    async def _talk(self, tg: int, call: str, dur: float, pcm: Optional[bytes] = None) -> None:
+        frames = [pcm[i:i + 640] for i in range(0, len(pcm) - 639, 640)] if pcm else None
+        if frames:
+            dur = len(frames) * 0.02
         heard = tg in self._monitor or tg == self.current_tg
         self._talkers[tg] = call
         if self.activity is not None:
@@ -279,7 +308,11 @@ class DevReflector:
             while loop.time() - t0 < dur:
                 # wie der echte Reflektor: Ton nur für die gewählte TG
                 if tg == self.current_tg and self.state == "verbunden":
-                    self._emit("audio", {"pcm": tone_frame(n)})
+                    if frames:
+                        if n < len(frames):
+                            self._emit("audio", {"pcm": frames[n]})
+                    else:
+                        self._emit("audio", {"pcm": tone_frame(n)})
                 n += 1
                 await asyncio.sleep(max(0.0, t0 + n * 0.02 - loop.time()))
         finally:
@@ -402,8 +435,13 @@ def main() -> None:
                    help="ohne Web-Passwort starten (offene Seite)")
     p.add_argument("--cycle", action="store_true",
                    help="statt Zufalls-Sprechern: „Jetzt aktiv“ zyklisch 0 → 6 → 0 (Layout-Test)")
+    p.add_argument("--sstv", action="store_true",
+                   help="alle 90 s ein Robot36-Demobild auf TG 26599 (braucht node)")
     args = p.parse_args()
     DevReflector.cycle = args.cycle
+    if args.sstv:
+        from tests.sstv_js import run_js_bytes
+        DevReflector.sstv_demo = run_js_bytes("outBytes(enc('robot36'));", "modes", "enc")
     password = not args.no_password
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
