@@ -26,6 +26,7 @@
   const MAX_MISSED = 10;      // so viele Zeilen ohne Sync: Sendung zu Ende
   const SMOOTH_MS = 5;        // Glättung für die VIS-Erkennung
   const MIN_LEADER_MS = 100;
+  const VIS_START_EXTRA_MS = 40;  // so viel länger darf der VIS-Startton sein
 
   function lowpassTaps(n, fc, rate) {
     const h = new Float64Array(n);
@@ -159,11 +160,11 @@
       for (;;) {
         if (this.cand !== null) {
           const c = this.cand;
-          if (this.len < c + this.ms(300) + half) return false;
+          if (this.len < c + this.ms(300 + VIS_START_EXTRA_MS) + half) return false;
           this.cand = null;
-          const mode = this.checkVis(c);
-          if (mode) {
-            this.startImage(mode, c + this.ms(300));
+          const vis = this.checkVis(c);
+          if (vis) {
+            this.startImage(vis.mode, c + this.ms(300 + vis.offset));
             return true;
           }
           this.scan = Math.round(c + step);
@@ -195,15 +196,28 @@
       }
     }
 
+    // Startton 30 ms laut Standard; manche Sender (gemessen: 60 ms) verlängern ihn.
+    // Gesucht wird die erste Bitlage, bei der alle Bits eindeutig sind und
+    // Stoppbit, Parität und Moduscode stimmen.
     checkVis(c) {
-      const m = (a, b) => this.mean(c + this.ms(a), c + this.ms(b));
+      for (let o = 0; o <= VIS_START_EXTRA_MS; o += 5) {
+        const mode = this.checkVisAt(c, o);
+        if (mode) return { mode: mode, offset: o };
+      }
+      return null;
+    }
+
+    checkVisAt(c, o) {
+      const m = (a, b) => this.mean(c + this.ms(o + a), c + this.ms(o + b));
       const isSync = (v) => v > 1150 && v < 1250;
-      if (!isSync(m(5, 25))) return null;
+      if (!isSync(this.mean(c + this.ms(5), c + this.ms(25)))) return null;
       let code = 0, ones = 0;
       for (let i = 0; i < 8; i++) {
         const v = m(30 * (i + 1) + 5, 30 * (i + 1) + 25);
-        if (v < 1030 || v > 1370) return null;
-        const bit = v < 1200 ? 1 : 0;
+        let bit;
+        if (Math.abs(v - 1100) < 70) bit = 1;
+        else if (Math.abs(v - 1300) < 70) bit = 0;
+        else return null;                      // kein eindeutiges Bit (z. B. noch Startton)
         ones += bit;
         if (i < 7) code |= bit << i;
       }

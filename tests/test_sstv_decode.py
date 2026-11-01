@@ -132,3 +132,19 @@ def test_robot36_last_row_and_right_column_clean():
         for x in range(w - 12, w):
             i = (y * w + x) * 4
             assert max(d[i:i + 3]) <= 40, ("schwarzer Balken", x, y, tuple(d[i:i + 3]))
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+def test_vis_with_long_start_bit(mode):
+    # Gemessen an einer echten Sendung (DG2QAA-TRX, Martin 1, 2026-11-01): der Startton
+    # nach dem Vorspann dauert 60 ms statt 30 ms, die Bits danach haben Normallänge.
+    r = decode("""const p = enc(%r);
+      const at = Math.round(0.610 * 16000), n = Math.round(0.030 * 16000);
+      const ext = new Int16Array(n); let ph = 0;
+      for (let i = 0; i < n; i++) { ph += 2 * Math.PI * 1200 / 16000; ext[i] = Math.round(0.3 * 32767 * Math.sin(ph)); }
+      out(decodeAll(concat(p.subarray(0, at), ext, p.subarray(at))));""" % mode)
+    assert r["starts"] == [mode]
+    d = r["done"][0]
+    assert d["partial"] is False
+    assert mean_abs_diff(d["rgba"], ref(mode)) <= 6
+    assert all(edges_ok(d["rgba"], mode))
