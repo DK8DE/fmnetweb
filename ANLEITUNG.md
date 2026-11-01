@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.2.1 · Frank, DF6AX · Lamspringe  
+Version 1.3.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -154,6 +154,17 @@ Linux-PC: Chrome darf den RC-28 erst nach einer Rechte-Regel benutzen. Einmalig 
 echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c26", ATTRS{idProduct}=="001e", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-icom-rc28.rules
 sudo udevadm control --reload-rules
 ```
+
+**SSTV-Bilder senden und empfangen**
+
+Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26599.
+
+- Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf TG 26599 und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
+- Empfang: Sendet jemand auf TG 26599 ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf TG 26599, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Erkannt werden Robot36 und Martin M1, wie bei MMSSTV.
+- Senden: "Bild wählen", Modus wählen (Robot36 dauert 37 Sekunden, Martin M1 knapp 2 Minuten) und "Senden" drücken. Die Vorschau zeigt genau das Bild, das gesendet wird: auf das richtige Format zugeschnitten und, wenn eingeschaltet, mit deinem Rufzeichen oben links. Gesendet wird nur, wenn gerade niemand auf TG 26599 spricht. "Abbrechen" beendet die Sendung sofort.
+- Lass den Bildschirm während des Sendens an und die Seite geöffnet.
+- Galerie: die letzten 20 Bilder, empfangene und eigene ("gesendet"). Antippen zeigt das Bild groß, "Speichern" lädt es als PNG herunter. Die Galerie gibt es nur in diesem Browser auf diesem Gerät.
+- Ist die maximale Sendezeit in den Einstellungen kürzer als ein Bild, ist dieser Modus gesperrt.
 
 **Echotest:** Teste immer auf TG 9990 (Echotest) oder TG 20 (Test Area), niemals auf TG 262. Auf TG 9990 sprichst du kurz und bekommst deine Sendung zurückgespielt. In den Einstellungen gibt es dafür auch den Knopf "Echotest (TG 9990)".
 
