@@ -1,6 +1,8 @@
 """SSTV-Sitzung (TG 26599 merken/wiederherstellen) und SSTV-Senden auf dem Pi."""
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from tests.test_web import Env, FRAME, env, is_state, recv_json, wait_for  # noqa: F401
@@ -183,4 +185,37 @@ async def test_sstv_view_requires_bool(env, bad):
     await ws.send_json({"cmd": "sstv_view", "on": bad})
     n = await recv_json(ws, is_notice)
     assert n["text"] == "Ungültige Nachricht"
+    await ws.close()
+
+
+async def test_tg_change_during_sstv_tx_stops_transmission(env):
+    a = await env.ws()
+    await recv_json(a, is_state)
+    b = await env.ws()
+    await recv_json(b, is_state)
+    await _view(a, True)
+    await a.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
+    await recv_json(a, lambda d: is_state(d) and d["tx"]["owner_is_me"])
+    await b.send_json({"cmd": "select_tg", "tg": 91})
+    st = await recv_json(a, lambda d: is_state(d) and d["tg"] == 91)
+    assert st["tx"]["active"] is False
+    assert env.refl.end_tx_calls == 1
+    assert env.refl.tx_profiles[-1] == "voice"
+    await a.send_bytes(FRAME)
+    await asyncio.sleep(0.1)
+    assert env.refl.sent == []          # kein SSTV-Ton auf TG 91
+    await a.close()
+    await b.close()
+
+
+async def test_sstv_ptt_refused_while_own_voice_tx(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await ws.send_json({"cmd": "ptt", "on": True})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["owner_is_me"])
+    await ws.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
+    n = await recv_json(ws, is_notice)
+    assert n["text"] == "Senden nicht möglich: Sprechtaste noch gedrückt"
+    assert "sstv" not in env.refl.tx_profiles
     await ws.close()

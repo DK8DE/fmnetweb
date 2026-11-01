@@ -434,3 +434,16 @@ async def test_set_tx_profile_switches_encoder(make):
     await wait_until(lambda: P.UDP_AUDIO in h.fake.udp_types())
     with pytest.raises(ValueError):
         h.client.set_tx_profile("x")
+
+
+@needs_opus
+async def test_rx_reordered_packet_no_spurious_plc(make):
+    h = await make()
+    await _connected(h)
+    pkt = opus.OpusEncoder().encode(b"\x00\x00" * 320)
+    for seq in (1, 2, 4, 3, 5):
+        h.fake.send_udp(P.UDP_AUDIO, seq=seq, audio=pkt)
+    await wait_until(lambda: len(_audio_events(h)) >= 6)
+    await asyncio.sleep(0.05)
+    # 1, 2, PLC(3), 4, 3 (spät), 5 – kein zusätzlicher PLC-Rahmen vor 5
+    assert len(_audio_events(h)) == 6

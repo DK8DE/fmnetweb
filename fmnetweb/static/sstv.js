@@ -21,6 +21,7 @@
   function setView(on) {
     if (on === viewOn) return;
     if (!on) for (const fn of leaveHooks) fn();
+    else if (F.releasePtt) F.releasePtt();   // Sprechtaste nicht in die SSTV-Ansicht mitnehmen
     viewOn = on;
     F.sstvView = on;
     document.querySelector('main.app').classList.toggle('sstv-on', on);
@@ -41,17 +42,21 @@
   }
 
   // Hinweis in der Funk-Ansicht, wenn ein Bild ankommt
+  let hintText = '';
   function incomingHint(call) {
     if (viewOn) return;
-    F.notice('📷 SSTV-Bild von ' + (call || 'unbekannt') + ' kommt an – antippen zum Ansehen');
-    const n = $('notice');
-    const open = () => { n.removeEventListener('click', open); setView(true); };
-    n.addEventListener('click', open);
+    hintText = '📷 SSTV-Bild von ' + (call || 'unbekannt') + ' kommt an – antippen zum Ansehen';
+    F.notice(hintText);
   }
 
   function setup() {
     $('tab-funk').addEventListener('click', () => setView(false));
     $('tab-sstv').addEventListener('click', () => setView(true));
+    // Nur der SSTV-Hinweis selbst öffnet die Ansicht, keine spätere Meldung
+    $('notice').addEventListener('click', () => {
+      if (hintText && $('notice').textContent === hintText) setView(true);
+      hintText = '';
+    });
     F.on('open', () => { if (viewOn) F.send({ cmd: 'sstv_view', on: true }); });
     F.on('state', renderBanner);
   }
@@ -77,9 +82,10 @@
   if (!F || !S || !M || !ENC || !IMG) return;
 
   const LS_CALL = 'fmnw-sstv-callsign';
-  const MAX_EDGE = 4096;
+  const MAX_EDGE = 1600;   // reicht für 320×256, spart Speicher am Handy
   const CONFIRM_MS = 2000;
   const MARGIN_S = 5;
+  const MAX_BACKLOG = 10;   // Blöcke (200 ms), die bei vollem Puffer warten dürfen
 
   let source = null;     // {width, height, data} des gewählten Bildes (begrenzt)
   let tx = null;         // laufende Sendung
@@ -164,7 +170,9 @@
     if (s.tg !== M.SSTV_TG) return 'SSTV nur auf TG ' + M.SSTV_TG;
     if (s.talker) return 'Gerade spricht ' + (s.talker.call || '?');
     if (S.rxBusy) return 'Empfang läuft';
-    if (s.tx && s.tx.active && !s.tx.owner_is_me) return 'Es sendet bereits ein anderes Gerät';
+    if (s.tx && s.tx.active) {
+      return s.tx.owner_is_me ? 'Erst die Sprechtaste loslassen' : 'Es sendet bereits ein anderes Gerät';
+    }
     if (!source) return 'Erst ein Bild wählen';
     const m = mode();
     if (s.tx && s.tx.max_s < m.durationS + MARGIN_S) return 'Max. Sendezeit zu kurz für ' + m.name;
@@ -221,7 +229,7 @@
       return;
     }
     tx = { mode: m, rgba: new Uint8ClampedArray(rgba), pcm: pcm, worker: null, phase: 'wait',
-           fails: 0, timer: null, lock: null };
+           queue: [], timer: null, lock: null };
     setSending(true);
     $('sstv-tx-status').textContent = 'Warte auf Freigabe …';
     F.send({ cmd: 'ptt', on: true, mode: 'sstv' });
@@ -241,11 +249,14 @@
       if (tx !== t) return;
       const d = ev.data;
       if (d.type === 'block') {
-        if (F.sendPcm(d.buf)) t.fails = 0;
-        else if (++t.fails >= 3) { finish('Verbindung zu langsam – Sendung abgebrochen'); return; }
+        // Bei vollem Sendepuffer nichts verwerfen (Zeitachse!), nur kurz zurückhalten
+        t.queue.push(d.buf);
+        while (t.queue.length && F.sendPcm(t.queue[0])) t.queue.shift();
+        if (t.queue.length > MAX_BACKLOG) { finish('Verbindung zu langsam – Sendung abgebrochen'); return; }
         $('sstv-tx-bar').style.width = (100 * d.sent / d.total).toFixed(1) + '%';
         $('sstv-tx-status').textContent = 'Sende ' + t.mode.name + ' · noch ' + fmt((d.total - d.sent) * 0.02);
       } else if (d.type === 'done') {
+        if (t.queue.length) { flushRest(t); return; }
         finish('');
       }
     };
@@ -253,6 +264,15 @@
     const buf = t.pcm.buffer;
     t.pcm = null;
     t.worker.postMessage({ cmd: 'start', pcm: buf }, [buf]);
+  }
+
+  // Letzte zurückgehaltene Blöcke nachschieben, dann beenden
+  function flushRest(t, tries) {
+    while (t.queue.length && F.sendPcm(t.queue[0])) t.queue.shift();
+    if (tx !== t) return;
+    if (!t.queue.length) { finish(''); return; }
+    if ((tries || 0) >= 50) { finish('Verbindung zu langsam – Sendung abgebrochen'); return; }
+    setTimeout(() => flushRest(t, (tries || 0) + 1), 20);
   }
 
   // Sendung beenden: reason leer = vollständig gesendet
@@ -277,7 +297,8 @@
   function onState(s) {
     if (tx) {
       const mine = !!(s.tx && s.tx.active && s.tx.owner_is_me);
-      if (tx.phase === 'wait' && mine) begin();
+      if (s.tg !== M.SSTV_TG) finish('TG gewechselt – Sendung abgebrochen');
+      else if (tx.phase === 'wait' && mine) begin();
       else if (tx.phase === 'send' && !mine) finish('Sendung vom Dienst beendet');
     }
     update();
@@ -300,6 +321,15 @@
     F.on('notice', (n) => { if (tx && tx.phase === 'wait' && n.ptt_refused) finish(n.text || 'Abgelehnt'); });
     S.onLeave(() => { if (tx) finish('Abgebrochen'); });
     window.addEventListener('pagehide', () => { if (tx) finish('Abgebrochen'); });
+    // Der Browser gibt den Wake Lock beim Verbergen frei: beim Zurückkehren neu holen
+    document.addEventListener('visibilitychange', () => {
+      const t = tx;
+      if (!t || t.phase !== 'send' || document.visibilityState !== 'visible') return;
+      wakeLock().then((l) => {
+        if (tx === t) { if (t.lock) t.lock.release().catch(() => {}); t.lock = l; }
+        else if (l) l.release().catch(() => {});
+      });
+    });
     S.updateTx = update;
     renderPreview();
     update();

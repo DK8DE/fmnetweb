@@ -127,6 +127,7 @@
     state: () => st,
     on(ev, fn) { if (hooks[ev]) hooks[ev].push(fn); },
     notice: (text) => showNotice(text),
+    releasePtt: () => { if (pttDown) releasePtt(); },
     sstvView: false,      // SSTV-Ansicht offen: Mikrofon-PTT gesperrt
   };
   window.FMNW = FMNW;

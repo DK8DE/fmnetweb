@@ -397,7 +397,10 @@ class ReflectorClient:
 
     def _fill_gap(self, seq: int) -> None:
         """Fehlende Rahmen per PLC ersetzen, damit die Zeitachse stimmt (SSTV)."""
-        last, self._rx_seq = self._rx_seq, seq
+        last = self._rx_seq
+        if last is not None and (seq - last) % 65536 > 32768:
+            return                       # verspätetes Paket: Zählung nicht zurücksetzen
+        self._rx_seq = seq
         if last is None or self._decoder is None:
             return
         gap = (seq - last - 1) % 65536

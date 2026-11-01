@@ -363,6 +363,10 @@ class Station:
     # --- Befehle --------------------------------------------------------
     def _select(self, tg: int, broadcast: bool = True) -> None:
         old = self.reflector.current_tg
+        tx = self.txguard
+        if (tx.owner is not None and tg != old
+                and getattr(self.reflector, "tx_profile", "voice") == "sstv"):
+            tx.stop(tx.owner, "TG gewechselt")   # SSTV nie auf einer anderen TG
         self.scanner.on_manual_select()
         self.reflector.select_tg(tg)
         if old != tg:
@@ -451,6 +455,9 @@ class Station:
 
     def _ptt_on(self, client_id: str, sstv: bool = False) -> Optional[str]:
         r = self.reflector
+        if (sstv and self.txguard.owner == client_id
+                and getattr(r, "tx_profile", "voice") != "sstv"):
+            return "Senden nicht möglich: Sprechtaste noch gedrückt"
         if self.txguard.owner == client_id:
             return None
         if r.state != CONNECTED:
