@@ -110,6 +110,27 @@
     if (ws && wsOpen) ws.send(JSON.stringify(obj));
   }
 
+  // Schnittstelle für Zusatzmodule (SSTV): Ereignisse und Senden
+  const hooks = { state: [], audio: [], notice: [], open: [] };
+  function emit(ev, arg) {
+    for (const fn of hooks[ev]) {
+      try { fn(arg); } catch (e) { console.error('FMNW-Hook ' + ev, e); }
+    }
+  }
+  const FMNW = {
+    send: send,
+    sendPcm(buf) {
+      if (!ws || !wsOpen || ws.bufferedAmount > WS_MAX_BUFFERED) return false;
+      ws.send(buf);
+      return true;
+    },
+    state: () => st,
+    on(ev, fn) { if (hooks[ev]) hooks[ev].push(fn); },
+    notice: (text) => showNotice(text),
+    sstvView: false,      // SSTV-Ansicht offen: Mikrofon-PTT gesperrt
+  };
+  window.FMNW = FMNW;
+
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     let sock;
@@ -126,6 +147,7 @@
       render();
       if (reconnected) { showVersion(); checkUpdate(); }  // z. B. nach einem Update
       reconnected = true;
+      emit('open');
     };
     sock.onmessage = (ev) => {
       if (typeof ev.data === 'string') {
@@ -187,6 +209,7 @@
         stAt = performance.now();
         if (st.tg_name) names.set(st.tg, st.tg_name);
         configureRx();
+        emit('state', st);
         if (echotest) {
           echotest = false;
           history.replaceState(null, '', '/');
@@ -209,6 +232,7 @@
         break;
       case 'notice':
         if (msg.text) showNotice(String(msg.text));
+        emit('notice', msg);
         if (msg.ptt_refused && pttDown && !txConfirmed()) {
           // Abgelehnt: nichts senden, wieder Empfang anzeigen
           pttRefused = true;
@@ -227,6 +251,7 @@
   function onAudio(buf) {
     if (!(buf instanceof ArrayBuffer) || buf.byteLength < 2) return;
     const pcm = new Int16Array(buf, 0, buf.byteLength >> 1);
+    if (hooks.audio.length) emit('audio', pcm.slice());   // Kopie: buf geht an den Worklet
     let sum = 0;
     for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
     const rms = Math.sqrt(sum / pcm.length) / 32768;
@@ -891,7 +916,7 @@
 
   // --- Sende-Taste -------------------------------------------------------
   async function pressPtt(source) {
-    if (pttDown || !wsOpen) return;
+    if (pttDown || !wsOpen || FMNW.sstvView) return;
     pttDown = true;
     pttSource = source;
     pttSent = false;

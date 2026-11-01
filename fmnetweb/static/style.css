@@ -600,3 +600,52 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .h-top b { font-family: var(--mono); font-size: 13px; }
 .h-sub { color: var(--muted); font-size: 11px; }
 .app #hist { order: 1; }
+
+/* --- SSTV: Reiter und Ansicht ------------------------------------------- */
+.tabs { display: flex; gap: 6px; margin: 8px 0 10px; }
+.app .tabs { order: 0; }
+.tab {
+  flex: 1 1 0; min-height: 40px;
+  border: 1px solid var(--line); border-radius: 7px;
+  background: var(--btn); cursor: pointer; font-weight: 600;
+}
+.tab[aria-selected="true"] { background: var(--btn-active); border-color: var(--row-own-line); }
+.app.sstv-on > .col { display: none !important; }
+.app .sstv { order: 1; }
+.sstv-banner {
+  margin: 0 0 10px; padding: 8px 10px; border-radius: 6px;
+  background: var(--error-bg); color: var(--error-fg); font-size: 14px; font-weight: 600;
+}
+.sstv-canvas {
+  display: block; width: 100%; height: auto;
+  background: #000; border-radius: 4px; image-rendering: auto;
+}
+.sstv-rx-line, .sstv-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.sstv-row .btn { margin: 4px 0 0; }
+.sstv-status { flex: 1 1 auto; min-width: 0; min-height: 19px; font-size: 13px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sstv-mini {
+  min-height: 36px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--btn); cursor: pointer;
+}
+.sstv-row select { flex: 1 1 auto; min-height: 36px; border: 1px solid var(--line);
+  border-radius: 7px; background: var(--panel); padding: 2px 6px; }
+.sstv-check { display: flex; align-items: center; gap: 6px; margin: 8px 2px 2px; font-size: 14px; }
+.sstv-progress { height: 8px; margin-top: 8px; border-radius: 4px; background: var(--rx-dim); overflow: hidden; }
+.sstv-progress > div { height: 100%; width: 0; background: var(--ptt); }
+.sstv-preview { max-width: 240px; margin: 0 auto; }
+.sstv-thumbs { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.sstv-thumbs li { position: relative; cursor: pointer; }
+.sstv-thumbs img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 3px; background: #000; }
+.sstv-thumbs .t-meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sstv-thumbs .t-tag { position: absolute; top: 3px; left: 3px; padding: 0 4px; border-radius: 3px;
+  font-size: 10px; background: rgba(0,0,0,.65); color: #fff; }
+.sstv-dialog { max-width: min(680px, calc(100% - 24px)); }
+.sstv-big { display: block; width: 100%; height: auto; image-rendering: auto; background: #000; }
+@media (min-width: 760px) {
+  .wrap.app { grid-template-rows: auto auto 1fr; }
+  .app .tabs { grid-column: 1 / -1; margin-top: 0; }
+  .app .sstv { grid-column: 1 / -1; }
+  .sstv-main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+}
