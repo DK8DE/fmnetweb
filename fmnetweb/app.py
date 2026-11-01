@@ -9,7 +9,7 @@ import logging
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from . import config as C
 from .activity import NetActivity, TgNames
@@ -30,6 +30,9 @@ TG_MAX = 99_999_999
 HISTORY_LEN = 4  # Durchgänge je TG unter dem Display
 CONNECTED = "verbunden"
 RELEASED = "losgelassen"
+SSTV_TG = 26599  # SSTV-Bilder nur auf dieser TG (vorerst fest)
+TXT_SSTV_TG = "SSTV nur auf TG %d" % SSTV_TG
+TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %%s" % SSTV_TG
 
 # Änderungen an diesen Feldern erfordern eine neue Reflektor-Anmeldung.
 _REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
@@ -80,6 +83,9 @@ class Station:
         self._state_waiters: List[asyncio.Future] = []
         self._last_key: Optional[str] = None
         self._last_periodic = 0.0
+        # SSTV-Sitzung: Clients mit offener SSTV-Ansicht, gemerkte TG + Suchlauf
+        self._sstv_clients: Set[str] = set()
+        self._sstv_prev: Optional[Tuple[Optional[int], bool]] = None
 
     # --- Lebenszyklus ---------------------------------------------------
     async def start(self) -> None:
@@ -236,6 +242,9 @@ class Station:
             "aprs": self.aprs.status(),
             "tg_count": len(self._tg_calls(tg)),
             "history": self._history_items(tg),
+            "sstv": {"tg": SSTV_TG, "session": bool(self._sstv_clients),
+                     "in_session": client_id is not None
+                     and client_id in self._sstv_clients},
         }
 
     def _aprs_info(self) -> Dict[str, Any]:
@@ -264,6 +273,7 @@ class Station:
 
     def client_gone(self, client_id: str) -> None:
         self.txguard.owner_gone(client_id)
+        self._sstv_leave(client_id)
 
     def _send_all(self, msg: Any) -> None:
         for q in list(self._subs):
@@ -345,12 +355,13 @@ class Station:
 
     def _on_tx_stop(self, reason: str) -> None:
         self.reflector.end_tx()
+        self.reflector.set_tx_profile("voice")
         if reason != RELEASED:
             self.notice("Sendung beendet: %s" % reason)
         self._broadcast_state()
 
     # --- Befehle --------------------------------------------------------
-    def _select(self, tg: int) -> None:
+    def _select(self, tg: int, broadcast: bool = True) -> None:
         old = self.reflector.current_tg
         self.scanner.on_manual_select()
         self.reflector.select_tg(tg)
@@ -358,7 +369,8 @@ class Station:
             self._rx_open.pop(old, None)  # nicht mehr fest eingestellt
             if old not in self.cfg.monitor_tgs:
                 self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
-        self._broadcast_state()
+        if broadcast:
+            self._broadcast_state()
 
     def command(self, client_id: str, msg: Dict[str, Any]) -> Optional[str]:
         cmd = msg.get("cmd")
@@ -391,15 +403,53 @@ class Station:
             self.scanner.set_enabled(bool(msg.get("enabled")))
             self._broadcast_state()
             return None
+        if cmd == "sstv_view":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                return "Ungültige Nachricht"
+            if on:
+                self._sstv_enter(client_id)
+            else:
+                self._sstv_leave(client_id)
+            return None
         if cmd == "ptt":
             if msg.get("on"):
-                return self._ptt_on(client_id)
+                return self._ptt_on(client_id, sstv=msg.get("mode") == "sstv")
             self.txguard.stop(client_id)
             self._broadcast_state()
             return None
         return "Unbekannter Befehl"
 
-    def _ptt_on(self, client_id: str) -> Optional[str]:
+    # --- SSTV-Sitzung -------------------------------------------------
+    def _sstv_enter(self, client_id: str) -> None:
+        if client_id in self._sstv_clients:
+            self._broadcast_state()
+            return
+        if not self._sstv_clients:
+            self._sstv_prev = (self.reflector.current_tg, self._scanning())
+            self._sstv_clients.add(client_id)
+            self._select(SSTV_TG)  # hält auch den Suchlauf an
+            return
+        self._sstv_clients.add(client_id)
+        self._broadcast_state()
+
+    def _sstv_leave(self, client_id: str) -> None:
+        if client_id not in self._sstv_clients:
+            return
+        self._sstv_clients.discard(client_id)
+        if self._sstv_clients:
+            self._broadcast_state()
+            return
+        prev, self._sstv_prev = self._sstv_prev, None
+        if prev is not None and self.reflector.current_tg == SSTV_TG:
+            tg, scan = prev
+            if tg is not None and tg != SSTV_TG:
+                self._select(tg, broadcast=False)  # ein state erst mit Suchlauf
+            if scan:
+                self.scanner.set_enabled(True)
+        self._broadcast_state()
+
+    def _ptt_on(self, client_id: str, sstv: bool = False) -> Optional[str]:
         r = self.reflector
         if self.txguard.owner == client_id:
             return None
@@ -409,9 +459,17 @@ class Station:
             return "Senden nicht möglich: libopus fehlt"
         if not r.current_tg:
             return "Senden nicht möglich: keine Talkgroup gewählt"
+        if sstv:
+            if r.current_tg != SSTV_TG:
+                return TXT_SSTV_TG
+            talker = self._talker()
+            if talker is not None:
+                return TXT_SSTV_BUSY % talker["call"]
         err = self.txguard.try_start(client_id)
         if err:
             return err
+        if sstv:
+            self.reflector.set_tx_profile("sstv")
         self.scanner.on_own_tx()
         talker = self._talker()
         if talker is not None:

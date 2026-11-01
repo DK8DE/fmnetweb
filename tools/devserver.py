@@ -148,6 +148,7 @@ class DevReflector:
         self._talkers: Dict[int, str] = {}
         self._tasks: List[asyncio.Task] = []
         self._sent = 0
+        self.tx_profile = "voice"
 
     # Schnittstelle wie ReflectorClient
     async def start(self) -> None:
@@ -218,6 +219,12 @@ class DevReflector:
     def end_tx(self) -> None:
         log.info("FAKE end_tx (insgesamt %d Rahmen)", self._sent)
         self._sent = 0
+
+    def set_tx_profile(self, profile: str) -> None:
+        if profile not in ("voice", "sstv"):
+            raise ValueError(profile)
+        log.info("FAKE set_tx_profile(%s)", profile)
+        self.tx_profile = profile
 
     # Simulation
     def _emit(self, name: str, data: Dict[str, Any]) -> None:

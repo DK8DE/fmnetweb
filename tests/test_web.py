@@ -46,6 +46,8 @@ class FakeReflector:
         self.info_updates: List[C.Config] = []
         self.monitor = list(cfg.monitor_tgs)
         self.started = False
+        self.tx_profile = "voice"
+        self.tx_profiles: List[str] = []
 
     async def start(self) -> None:
         self.started = True
@@ -75,6 +77,12 @@ class FakeReflector:
 
     def end_tx(self) -> None:
         self.end_tx_calls += 1
+
+    def set_tx_profile(self, profile: str) -> None:
+        if profile not in ("voice", "sstv"):
+            raise ValueError(profile)
+        self.tx_profile = profile
+        self.tx_profiles.append(profile)
 
     def emit(self, name: str, data: Dict[str, Any]) -> None:
         if name == "talker_start" and data["tg"] == self.current_tg:
