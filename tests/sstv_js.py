@@ -46,12 +46,49 @@ function testImage(w, h) {
 """
 
 
+# Signalbearbeitung für die Tests (deterministisch).
+HELPERS_JS = r"""
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function concat(...arrs) { let n = 0; for (const a of arrs) n += a.length;
+  const o = new Int16Array(n); let k = 0; for (const a of arrs) { o.set(a, k); k += a.length; } return o; }
+// Sendertakt um factor schneller: out[n] = x(n * factor), linear interpoliert
+function resample(pcm, factor) { const n = Math.floor((pcm.length - 1) / factor);
+  const o = new Int16Array(n); for (let i = 0; i < n; i++) { const t = i * factor; const k = Math.floor(t);
+  const f = t - k; o[i] = Math.round(pcm[k] * (1 - f) + pcm[Math.min(k + 1, pcm.length - 1)] * f); } return o; }
+// Entfernt zufällig Anteil p der 320-Sample-Blöcke (ohne Ersatz)
+function dropBlocks(pcm, p, seed) { const r = rng(seed); const parts = [];
+  for (let i = 0; i < pcm.length; i += 320) if (r() >= p) parts.push(pcm.subarray(i, i + 320));
+  return concat(...parts); }
+function noise(seconds, dbfs, seed) { const r = rng(seed); const n = Math.round(seconds * 16000);
+  const a = 32767 * Math.pow(10, dbfs / 20) * Math.sqrt(3); const o = new Int16Array(n);
+  for (let i = 0; i < n; i++) o[i] = Math.round((r() * 2 - 1) * a); return o; }
+function img(mode) { const m = FMNW_SSTV_MODES.MODES[mode]; return testImage(m.width, m.height); }
+function enc(mode) { return FMNW_SSTV_ENC.encode(mode, img(mode)); }
+function decodeAll(pcm, opts) { const o = opts || {}; const blk = o.block || 320; const res = []; const starts = [];
+  const d = new FMNW_SSTV_DEC.Decoder({ onStart: (i) => starts.push(i.mode.id), onDone: (r) => res.push(r) });
+  for (let i = 0; i < pcm.length; i += blk) d.push(pcm.subarray(i, i + blk));
+  d.finish();   // Sender fertig (talker_stop)
+  if (o.then) { for (let i = 0; i < o.then.length; i += blk) d.push(o.then.subarray(i, i + blk)); d.finish(); }
+  return { starts: starts, done: res.map((r) => ({ mode: r.mode.id, partial: r.partial, slantPpm: r.slantPpm,
+    width: r.width, height: r.height, rgba: Buffer.from(r.rgba.buffer, r.rgba.byteOffset, r.rgba.byteLength).toString('base64') })) }; }
+"""
+
+
+def decode(body: str, timeout: float = 300) -> dict:
+    """body liefert per out(decodeAll(...)) das Ergebnis; rgba wird zu bytes."""
+    import base64
+    r = run_js(body, "modes", "enc", "dec", timeout=timeout)
+    for d in r["done"]:
+        d["rgba"] = base64.b64decode(d["rgba"])
+    return r
+
+
 def _prelude(mods: List[str]) -> str:
     lines = []
     for m in mods:
         lines.append("globalThis.%s = require(%s);"
                      % (GLOBALS[m], json.dumps(str(STATIC / MODULES[m]))))
-    return "\n".join(lines) + "\n" + TEST_IMAGE_JS
+    return "\n".join(lines) + "\n" + TEST_IMAGE_JS + HELPERS_JS
 
 
 def _run(body: str, mods: List[str], timeout: float) -> bytes:

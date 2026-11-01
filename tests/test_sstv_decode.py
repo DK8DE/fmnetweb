@@ -1,0 +1,108 @@
+"""SSTV-Decoder (sstv-decode.js): Rundlauf, Schräglage, fehlende Blöcke, Rauschen."""
+from __future__ import annotations
+
+import pytest
+
+from tests.sstv_js import decode, edge_columns, mean_abs_diff, test_image
+
+SIZES = {"robot36": (320, 240), "martin1": (320, 256)}
+_ref: dict = {}
+
+
+def ref(mode: str) -> bytes:
+    if mode not in _ref:
+        _ref[mode] = test_image(*SIZES[mode])
+    return _ref[mode]
+
+
+def edges_ok(rgba: bytes, mode: str, tol: int = 2) -> list:
+    w, h = SIZES[mode]
+    return [abs(c - w // 2) <= tol for c in edge_columns(rgba, w, h)]
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+def test_roundtrip_clean(mode):
+    r = decode("out(decodeAll(enc(%r)));" % mode)
+    assert r["starts"] == [mode]
+    assert len(r["done"]) == 1
+    d = r["done"][0]
+    assert d["mode"] == mode and d["partial"] is False
+    assert (d["width"], d["height"]) == SIZES[mode]
+    assert mean_abs_diff(d["rgba"], ref(mode)) <= 6
+    assert all(edges_ok(d["rgba"], mode))
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("factor", [1.001, 0.999])
+def test_slant_plus_minus_01_percent(mode, factor):
+    r = decode("out(decodeAll(resample(enc(%r), %r)));" % (mode, factor))
+    assert len(r["done"]) == 1
+    d = r["done"][0]
+    assert all(edges_ok(d["rgba"], mode))
+    assert mean_abs_diff(d["rgba"], ref(mode)) <= 10
+    # Sender 0,1 % schneller -> Zeilen kürzer -> negative Abweichung
+    assert abs(d["slantPpm"] - (1 / factor - 1) * 1e6) <= 200
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+def test_dropped_blocks(mode):
+    r = decode("out(decodeAll(dropBlocks(enc(%r), 0.02, 1)));" % mode)
+    assert len(r["done"]) == 1
+    ok = edges_ok(r["done"][0]["rgba"], mode)
+    assert sum(ok) >= 0.95 * len(ok)
+    assert all(ok[-10:])   # kein dauerhafter Versatz
+
+
+def test_noise_before_and_between():
+    r = decode("""out(decodeAll(concat(noise(2, -20, 7), enc('robot36'), noise(1, -20, 8),
+                                       enc('martin1'))));""")
+    assert [d["mode"] for d in r["done"]] == ["robot36", "martin1"]
+    for d in r["done"]:
+        assert mean_abs_diff(d["rgba"], ref(d["mode"])) <= 8
+
+
+def test_join_mid_image():
+    r = decode("""const p = enc('martin1');
+                  out(decodeAll(p.subarray(Math.floor(p.length * 0.4)), { finish: true }));""")
+    assert all(d["mode"] == "martin1" for d in r["done"])
+
+
+def test_finish_partial():
+    r = decode("""const p = enc('robot36');
+                  out(decodeAll(p.subarray(0, Math.floor(p.length * 0.5)),
+                                { finish: true, then: concat(noise(0.5, -30, 3), enc('robot36')) }));""")
+    assert len(r["done"]) == 2
+    first, second = r["done"]
+    assert first["partial"] is True and second["partial"] is False
+    w, h = SIZES["robot36"]
+    top = h // 2 - 4
+    assert mean_abs_diff(first["rgba"][:top * w * 4], ref("robot36")[:top * w * 4]) <= 8
+    assert mean_abs_diff(second["rgba"], ref("robot36")) <= 6
+
+
+def test_finish_below_10_percent_no_result():
+    r = decode("""const p = enc('martin1');
+                  out(decodeAll(p.subarray(0, Math.floor(p.length * 0.05)), { finish: true }));""")
+    assert r["starts"] == ["martin1"]
+    assert r["done"] == []
+
+
+def test_garbage_vis_ignored():
+    # VIS 8 mit falscher Parität: Paritätsbit-Segment (Bit 7) auf 1300 Hz umschreiben
+    r = decode("""const p = enc('robot36');
+      const a = Math.round(0.88 * 16000), b = Math.round(0.91 * 16000);
+      // Bereich bis Bildbeginn durch 1300-Hz-Paritätsbit + Stoppbit ersetzen
+      let ph = 0; const pa = Math.round(0.85 * 16000);
+      for (let i = pa; i < b; i++) { const f = i < a ? 1300 : 1200; ph += 2 * Math.PI * f / 16000;
+        p[i] = Math.round(0.7 * 32767 * Math.sin(ph)); }
+      out(decodeAll(p));""")
+    assert r["starts"] == []
+    assert r["done"] == []
+
+
+def test_blocksize_independent():
+    r = decode("""const p = enc('robot36');
+      const a = decodeAll(p, { block: 1 }).done[0].rgba, b = decodeAll(p, { block: 320 }).done[0].rgba,
+            c = decodeAll(p, { block: 4096 }).done[0].rgba;
+      out({ starts: [], done: [], same: a === b && b === c });""")
+    assert r["same"] is True

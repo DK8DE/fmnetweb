@@ -1,0 +1,458 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
+/* FMNetWeb – SSTV-Decoder (Streaming): PCM Int16 16 kHz -> Bild.
+ *
+ *  1. Frequenzspur: Mischung auf 1900 Hz, I/Q-Tiefpass (FIR), Momentan-
+ *     frequenz aus der Phasendifferenz. fr[k] gehört zu Eingangssample k.
+ *  2. VIS: Vorspann 1900 Hz, Übergang auf 1200 Hz (Startbit), Bits über
+ *     Fenstermittel, Stoppbit und Parität geprüft, Code muss bekannt sein.
+ *  3. Zeilen: Jede Zeile wird am Ende ihres Sync-Impulses verankert
+ *     (Suche ± 30 ms um die Vorhersage). So bleiben Sprünge durch fehlende
+ *     Blöcke ohne Folgen für die nächsten Zeilen.
+ *  4. Schräglage: mittlere Zeilenlänge aus aufeinanderfolgenden Ankern
+ *     (Ausreißer verworfen). Am Ende werden die Anker geglättet
+ *     (Median der Abweichungen über 9 Zeilen, erhält Sprünge) und das Bild
+ *     neu berechnet. */
+'use strict';
+(function (root) {
+  const M = (typeof module !== 'undefined' && module.exports)
+    ? (root.FMNW_SSTV_MODES || require('./sstv-modes.js')) : root.FMNW_SSTV_MODES;
+
+  const F_CENTER = 1900;
+  const LP_TAPS = 33;
+  const LP_CUT = 1100;
+  const SYNC_THRESH = 1350;
+  const SEARCH_MS = 30;
+  const MAX_MISSED = 10;      // so viele Zeilen ohne Sync: Sendung zu Ende
+  const SMOOTH_MS = 5;        // Glättung für die VIS-Erkennung
+  const MIN_LEADER_MS = 100;
+
+  function lowpassTaps(n, fc, rate) {
+    const h = new Float64Array(n);
+    const m = (n - 1) / 2;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const x = i - m;
+      const sinc = x === 0 ? 2 * fc / rate : Math.sin(2 * Math.PI * fc * x / rate) / (Math.PI * x);
+      const win = 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1));
+      h[i] = sinc * win;
+      sum += h[i];
+    }
+    for (let i = 0; i < n; i++) h[i] /= sum;
+    return h;
+  }
+
+  function median(a) {
+    const s = a.slice().sort((x, y) => x - y);
+    const k = s.length >> 1;
+    return s.length & 1 ? s[k] : (s[k - 1] + s[k]) / 2;
+  }
+
+  class Decoder {
+    constructor(opts) {
+      const o = opts || {};
+      this.rate = o.rate || 16000;
+      this.onStart = o.onStart || (() => {});
+      this.onLine = o.onLine || (() => {});
+      this.onDone = o.onDone || (() => {});
+      this.taps = lowpassTaps(LP_TAPS, LP_CUT, this.rate);
+      this.reset();
+    }
+
+    reset() {
+      this.n = 0;                                   // nächstes Eingangssample (absolut)
+      this.ri = new Float64Array(LP_TAPS);
+      this.rq = new Float64Array(LP_TAPS);
+      this.rp = 0;
+      this.osc = 0;
+      this.pi = 0; this.pq = 0;
+      this.fr = new Float32Array(1 << 16);
+      this.off = 0;                                 // absoluter Index von fr[0]
+      this.len = 0;                                 // absolutes Ende der Frequenzspur
+      this.state = 'idle';
+      this.scan = 0;                                // VIS-Suche: nächste Position
+      this.leaderRun = 0;
+      this.sinceLeader = 1e9;
+      this.prevSm = 0;
+      this.cand = null;
+      this.img = null;
+    }
+
+    // --- Frequenzspur ------------------------------------------------------
+    push(pcm) {
+      if (!pcm || !pcm.length) return;
+      const D = (LP_TAPS - 1) >> 1;
+      const w = 2 * Math.PI * F_CENTER / this.rate;
+      const k2f = this.rate / (2 * Math.PI);
+      this.ensure(this.len + pcm.length + 1);
+      const h = this.taps;
+      for (let j = 0; j < pcm.length; j++) {
+        const x = pcm[j] / 32768;
+        this.ri[this.rp] = x * Math.cos(this.osc);
+        this.rq[this.rp] = -x * Math.sin(this.osc);
+        this.osc += w;
+        if (this.osc > 2 * Math.PI) this.osc -= 2 * Math.PI;
+        this.rp = (this.rp + 1) % LP_TAPS;
+        let i = 0, q = 0;
+        for (let t = 0, p = this.rp; t < LP_TAPS; t++) {
+          i += h[t] * this.ri[p];
+          q += h[t] * this.rq[p];
+          if (++p === LP_TAPS) p = 0;
+        }
+        const re = i * this.pi + q * this.pq;
+        const im = q * this.pi - i * this.pq;
+        this.pi = i; this.pq = q;
+        this.n++;
+        const k = this.n - 1 - D;                 // Index, zu dem dieser Wert gehört
+        if (k < 0) continue;
+        this.fr[k - this.off] = F_CENTER + Math.atan2(im, re) * k2f;
+        this.len = k + 1;
+      }
+      this.work();
+    }
+
+    ensure(absEnd) {
+      const need = absEnd - this.off;
+      if (need <= this.fr.length) return;
+      let cap = this.fr.length;
+      while (cap < need) cap *= 2;
+      const a = new Float32Array(cap);
+      a.set(this.fr.subarray(0, this.len - this.off));
+      this.fr = a;
+    }
+
+    // Ältere Daten verwerfen (nur im Leerlauf), Puffer bleibt klein
+    compact(keepFrom) {
+      const drop = Math.min(keepFrom, this.len) - this.off;
+      if (drop < this.rate * 2) return;
+      this.fr.copyWithin(0, drop, this.len - this.off);
+      this.off += drop;
+    }
+
+    f(k) { return this.fr[k - this.off]; }
+
+    mean(a, b) {
+      a = Math.max(Math.floor(a), this.off);
+      b = Math.min(Math.ceil(b), this.len);
+      if (b <= a) return 0;
+      let s = 0;
+      for (let k = a; k < b; k++) s += this.fr[k - this.off];
+      return s / (b - a);
+    }
+
+    ms(v) { return v * this.rate / 1000; }
+
+    work() {
+      for (;;) {
+        if (this.state === 'idle') {
+          if (!this.findVis()) return;
+        } else if (!this.nextLine(false)) {
+          return;
+        }
+      }
+    }
+
+    // --- VIS ---------------------------------------------------------------
+    findVis() {
+      const step = Math.round(this.ms(1));
+      const half = Math.round(this.ms(SMOOTH_MS) / 2);
+      for (;;) {
+        if (this.cand !== null) {
+          const c = this.cand;
+          if (this.len < c + this.ms(300) + half) return false;
+          this.cand = null;
+          const mode = this.checkVis(c);
+          if (mode) {
+            this.startImage(mode, c + this.ms(300));
+            return true;
+          }
+          this.scan = Math.round(c + step);
+          this.leaderRun = 0;
+          this.sinceLeader = 1e9;
+          continue;
+        }
+        if (this.scan < this.off + half) this.scan = this.off + half;
+        if (this.scan + half >= this.len) {
+          this.compact(this.scan - this.ms(1000));
+          return false;
+        }
+        const sm = this.mean(this.scan - half, this.scan + half);
+        if (Math.abs(sm - 1900) < 100) {
+          this.leaderRun += 1;
+          this.sinceLeader = 0;
+        } else {
+          if (this.sinceLeader === 0 && this.leaderRun < MIN_LEADER_MS) this.leaderRun = 0;
+          this.sinceLeader += 1;
+          if (this.sinceLeader > 15) this.leaderRun = 0;
+          if (this.leaderRun >= MIN_LEADER_MS && sm < 1550 && this.prevSm >= 1550) {
+            // Übergang linear zwischen den beiden Stützstellen
+            const frac = (this.prevSm - 1550) / (this.prevSm - sm);
+            this.cand = this.scan - step + frac * step;
+          }
+        }
+        this.prevSm = sm;
+        this.scan += step;
+      }
+    }
+
+    checkVis(c) {
+      const m = (a, b) => this.mean(c + this.ms(a), c + this.ms(b));
+      const isSync = (v) => v > 1150 && v < 1250;
+      if (!isSync(m(5, 25))) return null;
+      let code = 0, ones = 0;
+      for (let i = 0; i < 8; i++) {
+        const v = m(30 * (i + 1) + 5, 30 * (i + 1) + 25);
+        if (v < 1030 || v > 1370) return null;
+        const bit = v < 1200 ? 1 : 0;
+        ones += bit;
+        if (i < 7) code |= bit << i;
+      }
+      if (ones & 1) return null;
+      if (!isSync(m(275, 295))) return null;
+      return M.byVis(code);
+    }
+
+    // --- Bild --------------------------------------------------------------
+    startImage(mode, t0) {
+      const P0 = this.ms(mode.lineMs);
+      this.img = {
+        mode: mode, t0: t0, P0: P0, rate: 1, y: 0,
+        anchor: new Float64Array(mode.height), found: new Uint8Array(mode.height),
+        vals: new Array(mode.height), missed: 0, diffs: [],
+        rgba: new Uint8ClampedArray(mode.width * mode.height * 4),
+      };
+      for (let i = 3; i < this.img.rgba.length; i += 4) this.img.rgba[i] = 255;
+      this.state = 'rx';
+      this.onStart({ mode: mode });
+    }
+
+    // Zeile y verarbeiten, sobald genug Daten da sind. force: mit dem, was da ist.
+    nextLine(force) {
+      const im = this.img;
+      const mode = im.mode;
+      if (im.y >= mode.height) { this.finalize(); return true; }
+      const y = im.y;
+      const P = im.P0 * im.rate;
+      const pred = y === 0 ? im.t0 : im.anchor[y - 1] + P;
+      // Fenster wächst nach verfehlten Zeilen (mehrere Blockverluste hintereinander)
+      const W = Math.min(this.ms(SEARCH_MS) * (1 + im.missed), P * 0.45);
+      const L = this.ms(mode.syncMs);
+      // Suche braucht Daten bis Sync-Ende + W, das Lesen die ganze Zeile
+      if (this.len < pred + L + W + L / 2 + 1) {
+        if (!force) return false;
+        if (this.len < pred + L + P * 0.5) { this.finalize(); return true; }
+      }
+      let a = this.findSync(pred, W, L);
+      const lineEnd = (a !== null ? a : pred) + P + 1;  // ganze Zeile; Signalende: finish()
+      if (this.len < lineEnd) {
+        if (!force) return false;
+        if (this.len < (a !== null ? a : pred) + P * 0.5) { this.finalize(); return true; }
+      }
+      if (a !== null) {
+        im.anchor[y] = a; im.found[y] = 1; im.missed = 0;
+        if (y > 0 && im.found[y - 1]) {
+          const d = a - im.anchor[y - 1];
+          if (Math.abs(d - im.P0) < im.P0 * 0.01) {
+            im.diffs.push(d);
+            if (im.diffs.length >= 4) {
+              let s = 0;
+              for (const v of im.diffs) s += v;
+              im.rate = s / im.diffs.length / im.P0;
+            }
+          }
+        }
+      } else {
+        im.anchor[y] = pred; im.found[y] = 0; im.missed += 1;
+      }
+      im.vals[y] = this.readLine(mode, y, im.anchor[y], im.rate);
+      im.y = y + 1;
+      // Zeilen davor sind jetzt prüfbar (Abstand zum Sync dieser Zeile)
+      if (im.found[y]) {
+        for (let j = y - 1; j >= 0; j--) {
+          if (im.found[j]) {
+            if (this.damaged(j)) { this.repair(j); this.paint(j, true); }
+            break;
+          }
+        }
+      }
+      if (!im.found[y]) this.repair(y);
+      this.paint(y, true);
+      if (im.missed >= MAX_MISSED) { this.finalize(); return true; }
+      if (im.y >= mode.height) { this.finalize(); return true; }
+      return true;
+    }
+
+    // Zeile unbrauchbar: kein Sync, oder zu kurz (fehlender Block mitten in der Zeile)
+    damaged(y) {
+      const im = this.img;
+      if (!im.found[y]) return true;
+      let j = y + 1;                       // nächster gefundener Sync
+      while (j < im.y && !im.found[j]) j++;
+      if (j >= im.y) return false;
+      return im.anchor[j] - im.anchor[y] < (j - y) * im.P0 * im.rate - this.ms(5);
+    }
+
+    // Kanalwerte aus der nächsten brauchbaren Zeile (Robot36: Chroma gleicher Parität)
+    repair(y) {
+      const im = this.img;
+      const ok = (j) => j >= 0 && j < im.y && im.vals[j] && !this.damaged(j);
+      const near = (step0) => {
+        for (let d = step0; d < im.y; d += step0) {
+          if (ok(y - d)) return y - d;
+        }
+        for (let d = step0; d < im.y; d += step0) {
+          if (ok(y + d)) return y + d;
+        }
+        return -1;
+      };
+      const src = near(1);
+      if (src < 0) return;
+      if (im.mode.id === 'robot36') {
+        const ch = (y & 1) ? 'u' : 'v';
+        const cs = near(2);
+        const v = { y: im.vals[src].y };
+        v[ch] = cs >= 0 ? im.vals[cs][ch] : im.vals[y][ch];
+        im.vals[y] = v;
+      } else {
+        im.vals[y] = im.vals[src];
+      }
+    }
+
+    // Ende des Sync-Impulses suchen; liefert den Beginn (Ende - L) oder null
+    findSync(pred, W, L) {
+      const a0 = Math.max(this.off, Math.floor(pred + L - W - L));
+      const a1 = Math.min(this.len, Math.ceil(pred + L + W + L / 2));
+      const n = a1 - a0;
+      if (n <= L) return null;
+      const cs = new Int32Array(n + 1);
+      for (let k = 0; k < n; k++) cs[k + 1] = cs[k] + (this.fr[a0 + k - this.off] < SYNC_THRESH ? 1 : 0);
+      const Li = Math.round(L);
+      const Hi = Math.round(L / 2);
+      const lo = Math.max(Li, Math.round(pred + L - W) - a0);
+      const hi = Math.min(n - Hi, Math.round(pred + L + W) - a0);
+      let best = -1e9, bestK = -1;
+      const target = pred + L - a0;
+      for (let k = lo; k <= hi; k++) {
+        const inside = cs[k] - cs[k - Li];
+        const after = cs[k + Hi] - cs[k];
+        const sc = inside - 2 * after;
+        if (sc > best || (sc === best && Math.abs(k - target) < Math.abs(bestK - target))) {
+          best = sc; bestK = k;
+        }
+      }
+      if (bestK < 0) return null;
+      const inside = cs[bestK] - cs[bestK - Li];
+      const after = cs[bestK + Hi] - cs[bestK];
+      if (inside < 0.6 * Li || after > 0.2 * Hi) return null;
+      return a0 + bestK - L;
+    }
+
+    readLine(mode, y, anchor, rate) {
+      const out = {};
+      const w = mode.width;
+      for (const c of M.channels(mode, y)) {
+        const start = anchor + this.ms(c.startMs) * rate;
+        const pw = this.ms(c.ms) * rate / w;
+        const v = new Float32Array(w);
+        for (let x = 0; x < w; x++) {
+          const a = start + x * pw;
+          const f = this.mean(a, a + pw);
+          v[x] = f === 0 ? 0 : M.valueForFreq(f);
+        }
+        out[c.ch] = v;
+      }
+      return out;
+    }
+
+    // RGB der Zeile y aus den Kanalwerten; Robot36 braucht das Zeilenpaar
+    paint(y, live) {
+      const im = this.img;
+      const mode = im.mode;
+      const rows = mode.id === 'robot36' && (y & 1) ? [y - 1, y] : [y];
+      for (const r of rows) {
+        this.paintRow(r);
+        if (live) {
+          const w = mode.width;
+          this.onLine(r, im.rgba.subarray(r * w * 4, (r + 1) * w * 4), im.y / mode.height);
+        }
+      }
+    }
+
+    paintRow(y) {
+      const im = this.img;
+      const mode = im.mode;
+      const w = mode.width;
+      const v = im.vals[y];
+      if (!v) return;
+      const o = im.rgba;
+      const base = y * w * 4;
+      if (mode.id === 'robot36') {
+        const e = im.vals[y & ~1], d = im.vals[y | 1];
+        const V = e && e.v, U = d && d.u;
+        for (let x = 0; x < w; x++) {
+          const c = M.yuvToRgb(v.y[x], U ? U[x] : 128, V ? V[x] : 128);
+          o[base + x * 4] = c[0]; o[base + x * 4 + 1] = c[1]; o[base + x * 4 + 2] = c[2];
+        }
+      } else {
+        for (let x = 0; x < w; x++) {
+          o[base + x * 4] = v.r[x]; o[base + x * 4 + 1] = v.g[x]; o[base + x * 4 + 2] = v.b[x];
+        }
+      }
+    }
+
+    // Anker glätten, Bild neu berechnen, melden; danach wieder VIS-Suche
+    finalize() {
+      const im = this.img;
+      const mode = im.mode;
+      const Y = im.y;
+      const end = Y > 0 ? im.anchor[Y - 1] + im.P0 * im.rate : im.t0;
+      if (Y >= mode.height * 0.1) {
+        const P = im.P0 * im.rate;
+        const res = new Float64Array(Y);
+        for (let y = 0; y < Y; y++) res[y] = im.anchor[y] - (im.t0 + y * P);
+        const tol = this.ms(2);
+        let lastRes = null;
+        for (let y = 0; y < Y; y++) {
+          // Glätten nur innerhalb desselben Abschnitts (Sprünge bleiben erhalten)
+          let a;
+          if (im.found[y]) {
+            const near = [];
+            for (let j = Math.max(0, y - 4); j <= Math.min(Y - 1, y + 4); j++) {
+              if (im.found[j] && Math.abs(res[j] - res[y]) <= tol) near.push(res[j]);
+            }
+            lastRes = median(near);
+            a = im.t0 + y * P + lastRes;
+          } else {
+            a = lastRes !== null ? im.t0 + y * P + lastRes : im.anchor[y];
+          }
+          im.vals[y] = this.readLine(mode, y, a, im.rate);
+        }
+        for (let y = 0; y < Y; y++) if (this.damaged(y)) this.repair(y);
+        for (let y = 0; y < Y; y++) this.paintRow(y);
+        this.onDone({
+          mode: mode, width: mode.width, height: mode.height, rgba: im.rgba,
+          partial: Y < mode.height, slantPpm: Math.round((im.rate - 1) * 1e6),
+        });
+      }
+      this.img = null;
+      this.state = 'idle';
+      this.scan = Math.max(this.scan, Math.round(end));
+      this.leaderRun = 0;
+      this.sinceLeader = 1e9;
+      this.prevSm = 0;
+      this.cand = null;
+    }
+
+    // Sender hat aufgehört: Teilbild abschließen
+    finish() {
+      if (this.state === 'rx') {
+        while (this.state === 'rx') this.nextLine(true);
+      }
+      this.reset();
+    }
+  }
+
+  const api = { Decoder: Decoder };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.FMNW_SSTV_DEC = api;
+})(typeof window !== 'undefined' ? window : globalThis);
