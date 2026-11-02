@@ -21,7 +21,6 @@
   <nav class="tabs" role="tablist" aria-label="Ansicht">
     <button id="tab-funk" class="tab" type="button" role="tab" aria-selected="true" aria-controls="view-sstv">📻 Funk</button>
     <button id="tab-sstv" class="tab" type="button" role="tab" aria-selected="false" aria-controls="view-sstv">📷 SSTV</button>
-    <button id="tab-chat" class="tab hidden" type="button" role="tab" aria-selected="false" aria-controls="view-chat">💬 Chat</button>
   </nav>
 
   <div class="col col-radio">
@@ -153,12 +152,6 @@
     </div>
   </section>
 
-  <!-- Chat: wird beim ersten Öffnen geladen und bleibt beim Reiterwechsel verbunden -->
-  <section id="view-chat" class="chat hidden" role="tabpanel" aria-labelledby="tab-chat">
-    <p class="chat-hint"><span id="chat-hint"></span> <a id="chat-open" href="#" target="_blank" rel="noopener">In neuem Fenster öffnen</a></p>
-    <div id="chat-frame" class="chat-frame"></div>
-  </section>
-
   <footer class="foot">FMNetWeb <span id="foot-ver"></span> · DF6AX · <a href="/license" target="_blank">GPL</a></footer>
 </main>
 
@@ -207,6 +200,6 @@
 <script src="/static/sstv-image.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/sstv.js"></script>
-<script src="/static/chat.js"></script>
+<!-- Chat vorerst deaktiviert (chat.fm-funknetz.de ist nicht der Main-Chat wie in JTRX); chat.js bleibt liegen -->
 </body>
 </html>

@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.5.0 · Frank, DF6AX · Lamspringe  
+Version 1.5.1 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -103,7 +103,7 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 - Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
 - Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
-**Experten** (normalerweise nicht ändern): Software-Kennung, Version, Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: Live-Server (MQTT für „Jetzt aktiv“, Vorgabe status.thueringen.link:443), Dashboard (TG-Namen und „Zuletzt gehört“, Vorgabe https://dashboard.fm-funknetz.de), Reflektor-Status (Stationsinfos für das Auge, mehrere mit Komma getrennt) und Chat (Adresse für den Reiter „Chat“, leer blendet ihn aus). Änderungen wirken sofort nach dem Speichern.
+**Experten** (normalerweise nicht ändern): Software-Kennung, Version, Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: Live-Server (MQTT für „Jetzt aktiv“, Vorgabe status.thueringen.link:443), Dashboard (TG-Namen und „Zuletzt gehört“, Vorgabe https://dashboard.fm-funknetz.de) und Reflektor-Status (Stationsinfos für das Auge, mehrere mit Komma getrennt). Änderungen wirken sofort nach dem Speichern.
 
 Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
@@ -170,7 +170,7 @@ sudo udevadm control --reload-rules
 
 **SSTV-Bilder senden und empfangen**
 
-Oben gibt es die Reiter "📻 Funk", "📷 SSTV" und "💬 Chat". SSTV läuft nur auf TG 26599.
+Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26599.
 
 - Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf TG 26599 und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
 - Empfang: Sendet jemand auf TG 26599 ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf TG 26599, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Erkannt werden Robot36 und Martin M1, wie bei MMSSTV.
@@ -181,10 +181,6 @@ Oben gibt es die Reiter "📻 Funk", "📷 SSTV" und "💬 Chat". SSTV läuft nu
 
 ![SSTV-Ansicht am PC: links Empfang eines Testbildes, rechts Senden mit Vorschau und Galerie](docs/img/fmnetweb-pc-sstv.png)  
 *SSTV-Ansicht: Empfang läuft (links), Vorschau des eigenen Bildes und Galerie (rechts).*
-
-**Chat**
-
-Der Reiter "💬 Chat" zeigt den WebChat des FM-Funknetzes (chat.fm-funknetz.de). Dort meldest du dich mit deinem Rufzeichen an, z. B. DL0ABC-App. Der Chat bleibt verbunden, wenn du zwischendurch auf "📻 Funk" wechselst, und den Funk hörst du weiter. Über "In neuem Fenster öffnen" lässt er sich auch getrennt nutzen. Der Chat ist ein Dienst des FM-Funknetzes, nicht von FMNetWeb; FMNetWeb gibt dabei keine Daten weiter. Ist die Chat-Adresse in den Einstellungen leer, fehlt der Reiter.
 
 **Echotest:** Teste immer auf TG 9990 (Echotest) oder TG 20 (Test Area), niemals auf TG 262. Auf TG 9990 sprichst du kurz und bekommst deine Sendung zurückgespielt. In den Einstellungen gibt es dafür auch den Knopf "Echotest (TG 9990)".
 
