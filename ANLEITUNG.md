@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.3.0 · Frank, DF6AX · Lamspringe  
+Version 1.4.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -118,7 +118,7 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 **Auf dem Handy**, von oben nach unten:
 
 1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind.
-2. Historie: die letzten 4 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer.
+2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer.
 3. TG-Tasten: ◀ TG, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
 5. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
@@ -133,6 +133,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 
 **Tasten und Funktionen**
 
+- Ein/Aus-Knopf (⏻) oben rechts neben dem Zahnrad: trennt die Verbindung zum Funknetz und stellt sie wieder her. Grün heißt verbunden, rot heißt ausgeschaltet; die Statuszeile zeigt dann „Verbindung ausgeschaltet“. Eine laufende Sendung endet dabei. Der Schalter gilt für alle geöffneten Browser. Nach einem Neustart des Dienstes oder des Pi verbindet sich FMNetWeb wieder von selbst.
 - ◀ TG und TG ▶ blättern durch die Favoriten.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
@@ -186,6 +187,9 @@ Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26
 Bitte beachte beim Senden die Regeln des Funknetzes und deine Amateurfunk-Lizenz.
 
 ## 8. Fehlerbehebung
+
+**"Verbindung ausgeschaltet"**
+Jemand hat die Verbindung mit dem Ein/Aus-Knopf (⏻) neben dem Zahnrad getrennt. Den Knopf einmal antippen, dann meldet sich FMNetWeb wieder an.
 
 **"Anmeldung abgelehnt"**
 Rufzeichen oder Reflektor-Passwort (AUTH_KEY) stimmen nicht. In den Einstellungen prüfen, Groß- und Kleinschreibung beachten und das Rufzeichen mit Zusatz eintragen.
