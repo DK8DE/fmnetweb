@@ -13,6 +13,7 @@
   let viewOn = false;
   // Ansicht verlassen: laufende Sendung zuerst abbrechen (Senden-Teil setzt das)
   const leaveHooks = [];
+  const enterHooks = [];
 
   function st() { return F.state(); }
   function onTg() { const s = st(); return !!s && s.tg === SSTV_TG; }
@@ -24,6 +25,7 @@
     else if (F.releasePtt) F.releasePtt();   // Sprechtaste nicht in die SSTV-Ansicht mitnehmen
     viewOn = on;
     F.sstvView = on;
+    if (on) for (const fn of enterHooks) fn();
     document.querySelector('main.app').classList.toggle('sstv-on', on);
     $('view-sstv').classList.toggle('hidden', !on);
     $('tab-funk').setAttribute('aria-selected', on ? 'false' : 'true');
@@ -67,6 +69,7 @@
   window.FMNW_SSTV = {
     get viewOn() { return viewOn; }, onTg: onTg, setView: setView,
     incomingHint: incomingHint, onLeave: (fn) => leaveHooks.push(fn),
+    onEnter: (fn) => enterHooks.push(fn),
     rxBusy: false, addToGallery: null,
   };
 })();
@@ -97,7 +100,7 @@
     sec = Math.max(0, Math.ceil(sec));
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   }
-  function mode() { return M.MODES[$('sstv-mode').value] || M.MODES.robot36; }
+  function mode() { return M.MODES[$('sstv-mode').value] || M.MODES.martin1; }
 
   // --- Bild laden und Vorschau ------------------------------------------------
   async function loadFile(file) {

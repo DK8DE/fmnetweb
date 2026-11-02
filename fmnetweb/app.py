@@ -77,6 +77,7 @@ class Station:
         self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
         self.stations = stations_factory(cache_path=self.data_dir / "stations.json",
                                          on_update=self._on_stations_update)
+        self._apply_endpoints(self.cfg)
         self._subs: Dict[asyncio.Queue, Optional[str]] = {}
         self._talkers: Dict[int, str] = {}
         self._tasks: List[asyncio.Task] = []
@@ -246,6 +247,7 @@ class Station:
             "tg_count": len(self._tg_calls(tg)),
             "history": self._history_items(tg),
             "link": self.link_enabled,
+            "chat_url": self.cfg.chat_url,
             "sstv": {"tg": SSTV_TG, "session": bool(self._sstv_clients),
                      "in_session": client_id is not None
                      and client_id in self._sstv_clients},
@@ -524,6 +526,15 @@ class Station:
         self.reflector.send_audio(bytes(pcm))
 
     # --- Konfiguration --------------------------------------------------
+    def _apply_endpoints(self, cfg: C.Config) -> bool:
+        """Serveradressen an die Dienste; True, wenn NetActivity neu starten muss."""
+        host, _, port = cfg.live_server.rpartition(":")
+        base = cfg.dashboard_url.rstrip("/")
+        self.tgnames.url = base + "/tgdb.php"
+        self.stations.urls = list(cfg.status_urls)
+        return self.activity.set_endpoints(host, int(port), base + "/data/live.json",
+                                           base + "/data/lastheard.json")
+
     async def apply_config(self, cfg: C.Config) -> None:
         old = self.cfg
         C.save(cfg, self.cfg_path)
@@ -546,6 +557,9 @@ class Station:
         self.txguard.max_tx_s = cfg.max_tx_s
         if changed(_POS_FIELDS):
             self._resend_lists()
+        if self._apply_endpoints(cfg):
+            await self.activity.stop()
+            await self.activity.start()
         self._broadcast_state()
 
     async def test_connection(self, timeout: float = 10.0) -> Dict[str, str]:

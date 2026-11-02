@@ -626,6 +626,13 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 }
 .tab[aria-selected="true"] { background: var(--btn-active); border-color: var(--row-own-line); }
 .app.sstv-on > .col { display: none !important; }
+.app.chat-on > .col { display: none !important; }
+.app .chat { order: 1; }
+.chat-hint { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.chat-frame iframe {
+  display: block; width: 100%; height: calc(100vh - 190px); height: calc(100dvh - 190px);
+  min-height: 420px; border: 1px solid var(--line); border-radius: 8px; background: #0a0e17;
+}
 .app .sstv { order: 1; }
 .sstv-banner {
   margin: 0 0 10px; padding: 8px 10px; border-radius: 6px;
@@ -662,5 +669,6 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   .wrap.app { grid-template-rows: auto auto 1fr; }
   .app .tabs { grid-column: 1 / -1; margin-top: 0; }
   .app .sstv { grid-column: 1 / -1; }
+  .app .chat { grid-column: 1 / -1; }
   .sstv-main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 }

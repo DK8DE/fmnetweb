@@ -398,3 +398,31 @@ def test_load_does_not_derive_and_keeps_aprs_with_locator_only(tmp_path):
     p = _write(tmp_path, '{"callsign": "DL1ABC", "locator": "JO62qm", "aprs_enabled": true}')
     cfg = load(p)
     assert cfg.locator == "JO62qm" and cfg.lat == "" and cfg.aprs_enabled is True
+
+
+def test_server_addresses_defaults():
+    cfg = Config()
+    assert cfg.live_server == "status.thueringen.link:443"
+    assert cfg.dashboard_url == "https://dashboard.fm-funknetz.de"
+    assert cfg.status_urls == ["http://1.reflector-network.eu:58091/status",
+                               "http://2.reflector-network.eu:58091/status"]
+    assert cfg.chat_url == "https://chat.fm-funknetz.de/"
+
+
+def test_server_addresses_validation_ok():
+    cfg = _ok(live_server="mqtt.example.org:8443", dashboard_url=" https://dash.example.org/ ",
+              status_urls="http://a.example:1/status, https://b.example/status",
+              chat_url="")
+    assert cfg.live_server == "mqtt.example.org:8443"
+    assert cfg.dashboard_url == "https://dash.example.org"   # ohne Schrägstrich am Ende
+    assert cfg.status_urls == ["http://a.example:1/status", "https://b.example/status"]
+    assert cfg.chat_url == ""                                  # leer = kein Chat-Reiter
+
+
+def test_server_addresses_validation_errors():
+    _, errors = validate({"callsign": "DL1ABC", "live_server": "ohneport",
+                          "dashboard_url": "ftp://x", "status_urls": "kaputt",
+                          "chat_url": "javascript:alert(1)"})
+    assert set(errors) == {"live_server", "dashboard_url", "status_urls", "chat_url"}
+    _, errors = validate({"callsign": "DL1ABC", "dashboard_url": "", "status_urls": ""})
+    assert set(errors) == {"dashboard_url", "status_urls"}

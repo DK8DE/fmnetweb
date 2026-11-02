@@ -62,6 +62,13 @@ class Config:
     update_send_callsign: bool = True
     sw: str = "SvxLink"
     sw_ver: str = "24.02"
+    # Server des FM-Funknetzes (Experten)
+    live_server: str = "status.thueringen.link:443"   # MQTT über WebSocket (Jetzt aktiv)
+    dashboard_url: str = "https://dashboard.fm-funknetz.de"  # TG-Namen, live.json, lastheard
+    status_urls: List[str] = field(default_factory=lambda: [
+        "http://1.reflector-network.eu:58091/status",
+        "http://2.reflector-network.eu:58091/status"])     # Stationsinfos (Auge)
+    chat_url: str = "https://chat.fm-funknetz.de/"     # leer = kein Chat-Reiter
 
 
 _FIELDS = [f.name for f in dataclasses.fields(Config)]
@@ -254,15 +261,41 @@ def _to_symbol(value: Any) -> str:
     return s
 
 
-def _to_hostport(value: Any) -> str:
+def _to_hostport(value: Any, label: str = "APRS-Server",
+                 example: str = "rotate.aprs2.net:14580") -> str:
     s = "" if value is None else str(value).strip()
     host, sep, port = s.rpartition(":")
     ok = bool(sep and host and len(s) <= 128 and port.isdigit()
               and 1 <= int(port) <= 65535 and not re.search(r"\s", host))
     if not ok:
-        raise ValueError("APRS-Server im Format host:port angeben, "
-                         "z. B. rotate.aprs2.net:14580.")
+        raise ValueError("%s im Format host:port angeben, z. B. %s." % (label, example))
     return s
+
+
+_URL_RE = re.compile(r"^https?://[^\s/?#:]+(:\d{1,5})?([/?#][^\s]*)?$", re.IGNORECASE)
+
+
+def _to_url(value: Any, label: str, required: bool = True) -> str:
+    s = "" if value is None else str(value).strip()
+    if not s and not required:
+        return ""
+    if len(s) > 200 or not _URL_RE.match(s):
+        raise ValueError("%s: Adresse mit http:// oder https:// angeben." % label)
+    return s
+
+
+def _to_url_list(value: Any, label: str) -> List[str]:
+    if isinstance(value, str):
+        items = [p for p in re.split(r"[,\s;]+", value) if p]
+    elif isinstance(value, (list, tuple)):
+        items = [str(p).strip() for p in value if str(p).strip()]
+    else:
+        raise ValueError("%s muss eine Liste sein." % label)
+    if not items:
+        raise ValueError("%s: mindestens eine Adresse angeben." % label)
+    if len(items) > 8:
+        raise ValueError("%s: höchstens 8 Adressen." % label)
+    return [_to_url(i, label) for i in items]
 
 
 # --- Position / Locator / APRS ---------------------------------------------
@@ -378,6 +411,10 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("update_send_callsign", _truthy)
     run("sw", lambda v: _to_str(v, 64, "Software-Name", required=True))
     run("sw_ver", lambda v: _to_str(v, 64, "Software-Version", required=True))
+    run("live_server", lambda v: _to_hostport(v, "Live-Server", "status.thueringen.link:443"))
+    run("dashboard_url", lambda v: _to_url(v, "Dashboard").rstrip("/"))
+    run("status_urls", lambda v: _to_url_list(v, "Reflektor-Status"))
+    run("chat_url", lambda v: _to_url(v, "Chat", required=False))
 
     if loading:  # Laden: Rufzeichen exakt wie gespeichert übernehmen
         vals["callsign"] = get("callsign")

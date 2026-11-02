@@ -194,6 +194,30 @@
       <input id="aprs_server" name="aprs_server" type="text" autocapitalize="off" spellcheck="false">
       <div class="field-error" data-for="aprs_server"></div>
     </div>
+    <div class="field">
+      <label for="live_server">Live-Server (host:port)</label>
+      <input id="live_server" name="live_server" type="text" inputmode="text" autocapitalize="off" spellcheck="false">
+      <div class="help">MQTT über WebSocket für „Jetzt aktiv“. Vorgabe: status.thueringen.link:443</div>
+      <div class="field-error" data-for="live_server"></div>
+    </div>
+    <div class="field">
+      <label for="dashboard_url">Dashboard</label>
+      <input id="dashboard_url" name="dashboard_url" type="text" inputmode="url" autocapitalize="off" spellcheck="false">
+      <div class="help">Liefert TG-Namen und „Zuletzt gehört“. Vorgabe: https://dashboard.fm-funknetz.de</div>
+      <div class="field-error" data-for="dashboard_url"></div>
+    </div>
+    <div class="field">
+      <label for="status_urls">Reflektor-Status</label>
+      <input id="status_urls" name="status_urls" type="text" inputmode="url" autocapitalize="off" spellcheck="false">
+      <div class="help">Stationsinfos für das Auge, mehrere mit Komma trennen. Vorgabe: http://1.reflector-network.eu:58091/status, http://2.reflector-network.eu:58091/status</div>
+      <div class="field-error" data-for="status_urls"></div>
+    </div>
+    <div class="field">
+      <label for="chat_url">Chat</label>
+      <input id="chat_url" name="chat_url" type="text" inputmode="url" autocapitalize="off" spellcheck="false">
+      <div class="help">Adresse des Chats im Reiter „Chat“. Leer lassen, um den Reiter auszublenden. Vorgabe: https://chat.fm-funknetz.de/</div>
+      <div class="field-error" data-for="chat_url"></div>
+    </div>
   </details>
 
   <div id="result" class="result" role="status"></div>

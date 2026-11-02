@@ -44,6 +44,7 @@ class FakeMqtt:
 
     def connect(self, *a, **k):
         self.connects += 1
+        self.last_connect = a[:2]
         if self.fail:
             raise OSError("keine Verbindung")
 
@@ -258,3 +259,16 @@ async def test_raising_callback_does_not_kill_polling():
     finally:
         await act.stop()
         await runner.cleanup()
+
+
+async def test_set_endpoints_uses_new_mqtt_server():
+    fake = FakeMqtt()
+    act, _, _ = make(mqtt_factory=lambda: fake, fallback_delay=60, poll_interval=0.05)
+    assert act.set_endpoints("live.example.org", 8443, "https://d.example/l.json",
+                             "https://d.example/h.json") is True
+    assert act.set_endpoints("live.example.org", 8443, "https://d.example/l.json",
+                             "https://d.example/h.json") is False
+    await act.start()
+    await asyncio.sleep(0.1)
+    await act.stop()
+    assert fake.last_connect == ("live.example.org", 8443)

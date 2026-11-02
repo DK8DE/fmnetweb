@@ -127,9 +127,19 @@ class FakeActivity:
         self.items: List[dict] = []
         self.lh: List[dict] = []
         self.running = False
+        self.endpoints: List[tuple] = []
+        self.starts = 0
+
+    def set_endpoints(self, host, port, live_url, lastheard_url) -> bool:
+        ep = (host, port, live_url, lastheard_url)
+        if self.endpoints and self.endpoints[-1] == ep:
+            return False
+        self.endpoints.append(ep)
+        return True
 
     async def start(self) -> None:
         self.running = True
+        self.starts += 1
 
     async def stop(self) -> None:
         self.running = False
@@ -1295,3 +1305,34 @@ async def test_connection_test_reports_link_off(env):
     await settle()
     r = await asyncio.wait_for(env.station.test_connection(timeout=5), 1)
     assert r["status_text"] == "Verbindung ist ausgeschaltet"
+
+
+async def test_server_addresses_reach_services(env):
+    st = env.station
+    assert st.activity.endpoints[-1] == (
+        "status.thueringen.link", 443, "https://dashboard.fm-funknetz.de/data/live.json",
+        "https://dashboard.fm-funknetz.de/data/lastheard.json")
+    assert st.tgnames.url == "https://dashboard.fm-funknetz.de/tgdb.php"
+    assert st.stations.urls == ["http://1.reflector-network.eu:58091/status",
+                                "http://2.reflector-network.eu:58091/status"]
+    assert st.snapshot()["chat_url"] == "https://chat.fm-funknetz.de/"
+
+
+async def test_changed_server_addresses_restart_activity(env):
+    st = env.station
+    starts = st.activity.starts
+    cfg = C.load(env.cfg_path)
+    cfg.live_server = "mqtt.example.org:8443"
+    cfg.dashboard_url = "https://dash.example.org"
+    cfg.status_urls = ["https://s.example/status"]
+    cfg.chat_url = ""
+    await st.apply_config(cfg)
+    assert st.activity.endpoints[-1] == (
+        "mqtt.example.org", 8443, "https://dash.example.org/data/live.json",
+        "https://dash.example.org/data/lastheard.json")
+    assert st.activity.starts == starts + 1 and st.activity.running
+    assert st.tgnames.url == "https://dash.example.org/tgdb.php"
+    assert st.stations.urls == ["https://s.example/status"]
+    assert st.snapshot()["chat_url"] == ""
+    await st.apply_config(cfg)            # unverändert: kein Neustart
+    assert st.activity.starts == starts + 1

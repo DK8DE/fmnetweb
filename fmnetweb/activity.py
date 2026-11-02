@@ -123,6 +123,17 @@ class NetActivity:
         self._down_since = 0.0
         self._running = False
 
+    def set_endpoints(self, mqtt_host: str, mqtt_port: int,
+                      live_url: str, lastheard_url: str) -> bool:
+        """Neue Serveradressen; True, wenn sich etwas geändert hat.
+
+        Wirkt beim nächsten start() – der Aufrufer startet bei Bedarf neu."""
+        new = (mqtt_host, mqtt_port, live_url, lastheard_url)
+        if new == (self._host, self._port, self._live_url, self._lh_url):
+            return False
+        self._host, self._port, self._live_url, self._lh_url = new
+        return True
+
     # ---- Zustand ---------------------------------------------------------
     def _purge(self) -> bool:
         now = self._clock()
