@@ -315,6 +315,19 @@
       }
       head.title = st && st.server ? 'Server: ' + st.server : '';
     }
+    // Ein/Aus-Knopf der Reflektor-Verbindung
+    const linkOn = !st || st.link !== false;
+    const lb = $('link');
+    lb.classList.toggle('on', linkOn);
+    lb.disabled = !wsOpen;
+    lb.setAttribute('aria-pressed', String(linkOn));
+    const lt = linkOn ? 'Verbindung zum Funknetz ausschalten' : 'Verbindung zum Funknetz einschalten';
+    lb.title = lt;
+    lb.setAttribute('aria-label', lt);
+    if (wsOpen && !linkOn) {
+      dot.className = 'dot bad';
+      status.textContent = 'Verbindung ausgeschaltet';
+    }
 
     // Display
     const tx = txView();
@@ -468,7 +481,7 @@
   }
 
   // --- Historie: letzte 4 Durchgänge auf der eingestellten TG ---------------
-  const HIST_ROWS = 4;
+  const HIST_ROWS = 6;
   let histKey = '';
   function renderHistory() {
     const items = st && Array.isArray(st.history) ? st.history.slice(0, HIST_ROWS) : [];
@@ -1030,6 +1043,9 @@
   }
 
   function setupKeys() {
+    $('link').addEventListener('click', () => {
+      if (st) send({ cmd: 'link', on: st.link === false });
+    });
     $('k-prev').addEventListener('click', () => send({ cmd: 'tg_step', dir: -1 }));
     $('k-next').addEventListener('click', () => send({ cmd: 'tg_step', dir: 1 }));
     $('k-scan').addEventListener('click', () =>

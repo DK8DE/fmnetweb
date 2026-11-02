@@ -27,7 +27,7 @@ QUEUE_MAX = 25
 FRAME_BYTES = 640
 NAMES_REFRESH_S = 24 * 3600
 TG_MAX = 99_999_999
-HISTORY_LEN = 4  # Durchgänge je TG unter dem Display
+HISTORY_LEN = 6  # Durchgänge je TG unter dem Display
 CONNECTED = "verbunden"
 RELEASED = "losgelassen"
 SSTV_TG = 26599  # SSTV-Bilder nur auf dieser TG (vorerst fest)
@@ -86,6 +86,9 @@ class Station:
         # SSTV-Sitzung: Clients mit offener SSTV-Ansicht, gemerkte TG + Suchlauf
         self._sstv_clients: Set[str] = set()
         self._sstv_prev: Optional[Tuple[Optional[int], bool]] = None
+        # Reflektor-Verbindung (Ein/Aus-Knopf in der Kopfzeile, nur bis zum Neustart)
+        self.link_enabled = True
+        self._link_lock = asyncio.Lock()
 
     # --- Lebenszyklus ---------------------------------------------------
     async def start(self) -> None:
@@ -242,6 +245,7 @@ class Station:
             "aprs": self.aprs.status(),
             "tg_count": len(self._tg_calls(tg)),
             "history": self._history_items(tg),
+            "link": self.link_enabled,
             "sstv": {"tg": SSTV_TG, "session": bool(self._sstv_clients),
                      "in_session": client_id is not None
                      and client_id in self._sstv_clients},
@@ -350,6 +354,28 @@ class Station:
             return
         self._broadcast_state()
 
+    def _set_link(self, on: bool) -> None:
+        """Reflektor-Verbindung ein- oder ausschalten; eine laufende Sendung endet."""
+        if on == self.link_enabled:
+            return
+        self.link_enabled = on
+        if not on and self.txguard.owner is not None:
+            self.txguard.stop(self.txguard.owner, "Verbindung ausgeschaltet")
+        asyncio.get_running_loop().create_task(self._apply_link())
+        self._broadcast_state()
+
+    async def _apply_link(self) -> None:
+        # Lock: schnelles Ein/Aus/Ein läuft der Reihe nach, am Ende gilt der letzte Wunsch
+        async with self._link_lock:
+            try:
+                if self.link_enabled:
+                    await self.reflector.start()
+                else:
+                    await self.reflector.stop()
+            except Exception:
+                log.exception("Reflektor-Verbindung umschalten fehlgeschlagen")
+        self._broadcast_state()
+
     def _scan_select(self, tg: int) -> None:
         self.reflector.select_tg(tg)
 
@@ -406,6 +432,12 @@ class Station:
         if cmd == "scan":
             self.scanner.set_enabled(bool(msg.get("enabled")))
             self._broadcast_state()
+            return None
+        if cmd == "link":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                return "Ungültige Nachricht"
+            self._set_link(on)
             return None
         if cmd == "sstv_view":
             on = msg.get("on")
@@ -518,6 +550,8 @@ class Station:
 
     async def test_connection(self, timeout: float = 10.0) -> Dict[str, str]:
         r = self.reflector
+        if not self.link_enabled:
+            return {"state": r.state, "status_text": "Verbindung ist ausgeschaltet"}
         if r.state != CONNECTED:
             fut = asyncio.get_running_loop().create_future()
             self._state_waiters.append(fut)

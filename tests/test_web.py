@@ -1220,15 +1220,15 @@ async def test_tg_stations_command_answers_only_asker(env):
     await ws.close()
 
 
-async def test_history_last_four_on_current_tg(env):
+async def test_history_last_six_on_current_tg(env):
     st = env.station
-    for i, call in enumerate(["DL1", "DL2", "DL3AAA", "DL4", "DL1ABC-APP"]):
+    for i, call in enumerate(["DL1", "DL2", "DL3AAA", "DL4", "DL5", "DL6", "DL1ABC-APP"]):
         talk(env, 262, call, 10 + i)
     h = st.snapshot()["history"]
-    assert [x["call"] for x in h] == ["DL1ABC-APP", "DL4", "DL3AAA", "DL2"]  # neueste zuerst
-    assert h[0]["duration"] == 14 and h[0]["own"] is True
-    assert h[2]["name"] == "Anna" and h[2]["location"] == "Lamspringe"
-    assert h[2]["locator"] == "JO51ax" and isinstance(h[2]["ts"], float)
+    assert [x["call"] for x in h] == ["DL1ABC-APP", "DL6", "DL5", "DL4", "DL3AAA", "DL2"]  # neueste zuerst
+    assert h[0]["duration"] == 16 and h[0]["own"] is True
+    assert h[4]["name"] == "Anna" and h[4]["location"] == "Lamspringe"
+    assert h[4]["locator"] == "JO51ax" and isinstance(h[4]["ts"], float)
 
 
 async def test_history_ignores_other_tgs_and_scan(env):
@@ -1259,3 +1259,39 @@ async def test_history_drops_unfinished_on_switch(env):
     env.refl.on_event("talker_stop", {"tg": 262, "callsign": "DL3AAA"})
     st.command("c", {"cmd": "select_tg", "tg": 262})
     assert st.snapshot()["history"] == []
+
+
+async def settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_link_toggle_stops_and_starts_reflector(env):
+    st = env.station
+    assert st.snapshot()["link"] is True and env.refl.started
+    assert st.command("c", {"cmd": "link", "on": False}) is None
+    await settle()
+    assert st.snapshot()["link"] is False and not env.refl.started
+    assert st.command("c", {"cmd": "link", "on": True}) is None
+    await settle()
+    assert st.snapshot()["link"] is True and env.refl.started
+
+
+async def test_link_off_ends_running_tx(env):
+    st = env.station
+    assert st.command("a", {"cmd": "ptt", "on": True}) is None
+    assert st.txguard.active
+    st.command("c", {"cmd": "link", "on": False})
+    await settle()
+    assert not st.txguard.active
+
+
+async def test_link_rejects_invalid_value(env):
+    assert env.station.command("c", {"cmd": "link", "on": "ja"})
+
+
+async def test_connection_test_reports_link_off(env):
+    env.station.command("c", {"cmd": "link", "on": False})
+    await settle()
+    r = await asyncio.wait_for(env.station.test_connection(timeout=5), 1)
+    assert r["status_text"] == "Verbindung ist ausgeschaltet"

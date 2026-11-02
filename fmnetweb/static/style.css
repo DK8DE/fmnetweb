@@ -101,6 +101,21 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: 6px;
 }
 .gear { position: relative; }
+/* Ein/Aus der Reflektor-Verbindung, links neben dem Zahnrad */
+.link-btn {
+  flex: none;
+  margin-left: auto;
+  font-size: 20px;
+  line-height: 1;
+  padding: 4px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bad);
+  cursor: pointer;
+}
+.link-btn.on { color: var(--ok); }
+.link-btn:disabled { opacity: .4; cursor: default; }
 /* Update verfügbar (F7): Punkt am Zahnrad, absolut – die Kopfzeile bleibt gleich */
 .upd-dot {
   position: absolute; top: 1px; right: 0;
