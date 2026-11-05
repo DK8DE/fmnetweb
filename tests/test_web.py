@@ -1373,3 +1373,22 @@ async def test_static_files_revalidate(env):
     r = await env.client.get("/static/app.js")
     assert r.status == 200
     assert r.headers.get("Cache-Control") == "no-cache"
+
+
+async def test_talker_from_active_list_when_joining_mid_transmission(env):
+    # TG ohne Monitor: der Reflektor meldet den laufenden Sprecher nicht nach
+    import time as _time
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "select_tg", "tg": 91})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 91)
+    env.station.activity.items = [{"tg": 91, "call": "DL3AAA", "since": _time.time() - 12}]
+    st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
+    assert st["talker"]["call"] == "DL3AAA"
+    assert 11 <= st["talker"]["elapsed_s"] < 20
+    assert st["talker"]["sw"] == "SvxLink 1.9.99.36"
+    # Reflektor meldet das Ende: hängender Listeneintrag zählt nicht mehr
+    env.refl.emit("talker_start", {"tg": 91, "callsign": "DL3AAA"})
+    env.refl.emit("talker_stop", {"tg": 91, "callsign": "DL3AAA"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is None)
+    await ws.close()

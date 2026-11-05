@@ -82,6 +82,7 @@ class Station:
         self._subs: Dict[asyncio.Queue, Optional[str]] = {}
         self._talkers: Dict[int, str] = {}
         self._talk_since: Dict[int, float] = {}  # Beginn des Durchgangs je TG (monoton)
+        self._talk_end: Dict[int, float] = {}    # letztes Durchgangsende je TG (Wanduhr)
         self._tasks: List[asyncio.Task] = []
         self._state_waiters: List[asyncio.Future] = []
         self._last_key: Optional[str] = None
@@ -155,19 +156,46 @@ class Station:
     def _talker(self) -> Optional[Dict[str, Any]]:
         tg = self.reflector.current_tg
         t = self.reflector.talker
+        act = self._active_on(tg)
         if t is not None and t.get("tg") == tg:
             call = t.get("callsign")
         elif tg in self._talkers:
             call = self._talkers[tg]
+        elif act is not None:
+            # Mitten in einen Durchgang gewechselt: der Reflektor meldet den
+            # laufenden Sprecher nicht nach, „Jetzt aktiv“ kennt ihn samt Beginn.
+            call = act["call"]
         else:
             return None
         since = self._talk_since.get(tg)
+        if since is not None:
+            elapsed: Optional[float] = max(0.0, self._clock() - since)
+        elif act is not None and act["call"] == call and _is_num(act.get("since")):
+            elapsed = max(0.0, self._wall() - act["since"])
+        else:
+            elapsed = None
         e = self.stations.lookup(call) if isinstance(call, str) else None
         d = dict({"call": call, "tg": tg}, **self._station_info(call))
-        d["elapsed_s"] = (round(max(0.0, self._clock() - since), 1)
-                          if since is not None else None)
+        d["elapsed_s"] = round(elapsed, 1) if elapsed is not None else None
         d["sw"] = (e.get("sw") or "") if e else ""
         return d
+
+    def _active_on(self, tg: Any) -> Optional[Dict[str, Any]]:
+        """Neuester Eintrag aus „Jetzt aktiv“ für ``tg`` (oder None)."""
+        if not tg:
+            return None
+        ended = self._talk_end.get(tg)
+        best = None
+        for it in self.activity.active():
+            if not (isinstance(it, dict) and it.get("tg") == tg
+                    and isinstance(it.get("call"), str) and it["call"]):
+                continue
+            since = it.get("since") if _is_num(it.get("since")) else 0.0
+            if ended is not None and since <= ended:
+                continue  # Reflektor hat das Ende schon gemeldet, Liste hängt nach
+            if best is None or since > (best.get("since") or 0):
+                best = it
+        return best
 
     def _station_info(self, call: Any) -> Dict[str, Any]:
         """Name, Ort und Entfernung (km, ganzzahlig) aus dem Stationsverzeichnis."""
@@ -355,6 +383,8 @@ class Station:
             tg = data.get("tg")
             self._talkers.pop(tg, None)
             self._talk_since.pop(tg, None)
+            if _is_int(tg):
+                self._talk_end[tg] = self._wall()
             self._history_stop(tg)
             self.scanner.on_talker_stop(tg)
         elif name == "state":
@@ -612,6 +642,10 @@ class Station:
                 if fut in self._state_waiters:
                     self._state_waiters.remove(fut)
         return {"state": r.state, "status_text": r.status_text}
+
+
+def _is_num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def put_bounded(q: asyncio.Queue, item: Any) -> None:

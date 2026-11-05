@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.7.2 · Frank, DF6AX · Lamspringe  
+Version 1.7.3 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
