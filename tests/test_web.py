@@ -178,7 +178,7 @@ class FakeStations:
         self.running = False
         self.entries: Dict[str, Dict[str, Any]] = {
             "DL3AAA": {"name": "Anna", "location": "Lamspringe", "lat": 51.979167,
-                       "lon": 10.041667, "locator": "JO51ax"},
+                       "lon": 10.041667, "locator": "JO51ax", "sw": "SvxLink 1.9.99.36"},
             "DL7QQ": {"name": "Quentin", "location": "", "lat": None, "lon": None,
                       "locator": ""},
             "DF6AX-iOS": {"name": "Frank", "location": "Berlin", "lat": 52.52,
@@ -660,8 +660,10 @@ async def test_ws_talker_in_state(env):
     await recv_json(ws, is_state)
     env.refl.emit("talker_start", {"tg": 262, "callsign": "DL7QQ"})
     st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
+    elapsed = st["talker"].pop("elapsed_s")
+    assert isinstance(elapsed, float) and 0 <= elapsed < 5
     assert st["talker"] == {"call": "DL7QQ", "tg": 262, "name": "Quentin",
-                            "location": "", "distance_km": None}
+                            "location": "", "distance_km": None, "sw": ""}
     env.refl.emit("talker_stop", {"tg": 262, "callsign": "DL7QQ"})
     st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is None)
     await ws.close()
@@ -695,8 +697,9 @@ async def test_scanner_jumps_on_monitor_talker(env):
     st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 9990)
     assert env.refl.selected == [9990]
     assert st["scan"]["holding_tg"] == 9990
+    st["talker"].pop("elapsed_s")
     assert st["talker"] == {"call": "DL5ECHO", "tg": 9990, "name": "",
-                            "location": "", "distance_km": None}
+                            "location": "", "distance_km": None, "sw": ""}
     await ws.close()
 
 
@@ -1094,6 +1097,7 @@ async def test_ws_items_and_talker_with_station_info(tmp_path):
         assert st["talker"]["call"] == "DL3AAA" and st["talker"]["name"] == "Anna"
         assert st["talker"]["location"] == "Lamspringe"
         assert abs(st["talker"]["distance_km"] - 236) <= 3
+        assert st["talker"]["sw"] == "SvxLink 1.9.99.36"
         await ws.close()
     finally:
         await e.close()

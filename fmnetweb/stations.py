@@ -29,11 +29,12 @@ HTTP_TIMEOUT_S = 15.0
 NAME_MAX = 40
 LOCATION_MAX = 40  # Texte aus dem Netz: in jeder WS-Nachricht, daher begrenzt
 LOCATOR_MAX = 10
+SW_MAX = 40
 FETCH_MAX_BYTES = 5 * 1024 * 1024  # Statusseite heute ~83 KB
 REFRESH_S = 60.0  # aktuelle TG je Station soll halbwegs frisch sein
 CACHE_SAVE_S = 300.0  # Cache seltener schreiben (SD-Karte schonen)
 TG_MAX = 99_999_999
-_PUBLIC = ("name", "location", "lat", "lon", "locator")
+_PUBLIC = ("name", "location", "lat", "lon", "locator", "sw")
 EARTH_RADIUS_KM = 6371.0
 
 Entry = Dict[str, Any]
@@ -108,9 +109,11 @@ def parse_node(node: Any) -> Optional[Entry]:
     location = _text(node.get("Location")) or _text(node.get("nodeLocation"))
     locator = _text(node.get("Locator"))
     lat, lon = _position(node, locator)
+    # Software der Station, z. B. „SvxLink 1.9.99.36“ oder „JaYTrX-iOS 0.9.0 (21)“
+    sw = " ".join(p for p in (_text(node.get("sw")), _text(node.get("swVer"))) if p)
     return {"name": name[:NAME_MAX], "location": location[:LOCATION_MAX],
             "lat": lat, "lon": lon, "locator": locator[:LOCATOR_MAX],
-            "tg": _tg(node.get("tg"))}
+            "sw": sw[:SW_MAX], "tg": _tg(node.get("tg"))}
 
 
 def _public(e: Entry) -> Entry:
@@ -308,7 +311,8 @@ class StationDirectory:
                 nodes[call] = {"name": _text(e.get("name"))[:NAME_MAX],
                                "location": _text(e.get("location"))[:LOCATION_MAX],
                                "lat": lat, "lon": lon,
-                               "locator": _text(e.get("locator"))[:LOCATOR_MAX]}
+                               "locator": _text(e.get("locator"))[:LOCATOR_MAX],
+                               "sw": _text(e.get("sw"))[:SW_MAX]}
         except FileNotFoundError:
             return None
         except (OSError, ValueError, AttributeError) as e:

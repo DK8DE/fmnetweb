@@ -51,20 +51,23 @@ log = logging.getLogger("devserver")
 # Fake-Statusseite (Format wie die Reflektor-Statusseiten); DO1TST ohne Infos.
 FAKE_STATUS: Dict[str, Any] = {"nodes": {
     "DL1ABC": {"SysOp": "Anna", "Location": "Lamspringe",
-               "LAT": "51.979167", "LONG": "10.041667", "Locator": "JO51ax", "tg": 262},
+               "LAT": "51.979167", "LONG": "10.041667", "Locator": "JO51ax", "tg": 262,
+               "sw": "SvxLink", "swVer": "1.9.99.36"},
     "DO7XY": {"Sysop": "Xaver", "nodeLocation": "München", "LAT": "", "LONG": "",
-              "Locator": "JN58td", "tg": 262},
+              "Locator": "JN58td", "tg": 262, "sw": "JaYTrX-iOS", "swVer": "0.9.0 (21)"},
     "DB0ZZ": {"SysOp": "Relais-Team Zugspitze", "Location": "Zugspitze",
               "LAT": "47,4211", "LONG": "10,9853", "tg": 262},
     "DK2RB": {"SysOp": "Rolf", "Location": "Musterstadt NRW",
-              "LAT": "51.500000", "LONG": "7.300000", "tg": 262},
+              "LAT": "51.500000", "LONG": "7.300000", "tg": 262,
+              "sw": "FMNetWeb", "swVer": "1.6.0"},
     "DG5MM": {"Sysop": "433.50000 Mhz @Markus mit sehr langem Text dahinter",
               "Location": "Teneriffa (Kanarische Inseln, Spanien)",
               "LAT": "28.2916", "LONG": "-16.6291"},
     "DL9QRP": {"SysOp": "Quirin", "Location": "Berlin", "tg": 262},
     "DL9QRP-LANGESRUFZEICHEN": {"SysOp": "Quirin mit Langname",
                                 "Location": "Berlin-Charlottenburg-Wilmersdorf",
-                                "LAT": "52.52", "LONG": "13.405"},
+                                "LAT": "52.52", "LONG": "13.405",
+                                "sw": "SvxLink", "swVer": "1.8.0"},
     "DO1TST": {},
 }}
 

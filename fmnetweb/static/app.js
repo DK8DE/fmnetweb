@@ -266,6 +266,11 @@
     if (!st || !st.tx || !st.tx.active) return 0;
     return st.tx.elapsed_s + (performance.now() - stAt) / 1000;
   }
+  function rxElapsed() {
+    const t = st && st.talker;
+    if (!t || typeof t.elapsed_s !== 'number') return null;
+    return t.elapsed_s + (performance.now() - stAt) / 1000;
+  }
   function txConfirmed() {
     return !!(st && st.tx && st.tx.active && st.tx.owner_is_me);
   }
@@ -521,7 +526,37 @@
     }
   }
 
+  // Oben links: „RX 0:12“ beim Empfang, „TX 0:05“ beim Senden;
+  // unten links: Software der Gegenstation (z. B. SvxLink 1.9.99.36).
+  function renderRxTx() {
+    const box = $('d-rxtx');
+    const sw = $('d-sw');
+    let k = '';
+    let t = null;
+    if (txView()) {
+      k = 'TX';
+      t = txElapsed();
+    } else if (txPending()) {
+      k = 'TX';
+      t = 0;
+    } else if (st && st.talker && st.talker.call && !rcPreview) {
+      k = 'RX';
+      t = rxElapsed();
+    }
+    box.classList.toggle('hidden', !k);
+    if (k) {
+      $('d-rxtx-k').textContent = k;
+      $('d-rxtx-t').textContent = t === null ? '' : fmtDur(t);
+    }
+    const showSw = k === 'RX' && st.talker.sw ? String(st.talker.sw) : '';
+    if (sw.textContent !== showSw) {
+      sw.textContent = showSw;
+      sw.title = showSw ? 'Gegenstation sendet mit ' + showSw : '';
+    }
+  }
+
   function renderLine() {
+    renderRxTx();
     const tx = txView();
     const line = $('d-line');
     const count = $('ptt-count');
@@ -964,7 +999,7 @@
   }
 
   function isTyping(t) {
-    if ($('tg-dialog').open) return true;
+    if ($('tg-dialog').open || $('fav-dialog').open) return true;
     if (!t || !t.tagName) return false;
     const tag = t.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
@@ -1019,6 +1054,45 @@
       } else if (ctx && ctx.state !== 'running') {
         ctx.resume().catch(() => {});
       }
+    });
+  }
+
+  // --- Favoriten: Liste zum direkten Umschalten -------------------------------
+  function renderFavs() {
+    const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
+    const cur = st ? st.tg : null;
+    const ul = $('fav-list');
+    ul.textContent = '';
+    for (const tg of favs) {
+      const li = el('li');
+      const b = el('button', tg === cur ? 'own' : '');
+      b.type = 'button';
+      b.dataset.tg = String(tg);
+      b.appendChild(el('span', 'f-tg', 'TG ' + tg));
+      b.appendChild(el('span', 'f-name', tgName(tg)));
+      li.appendChild(b);
+      ul.appendChild(li);
+    }
+    $('fav-empty').classList.toggle('hidden', favs.length > 0);
+  }
+  function openFavs() {
+    const dlg = $('fav-dialog');
+    renderFavs();
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    const own = $('fav-list').querySelector('button.own') || $('fav-list').querySelector('button');
+    if (own) own.focus();
+  }
+  function setupFavs() {
+    const dlg = $('fav-dialog');
+    $('k-fav').addEventListener('click', openFavs);
+    $('fav-close').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) { dlg.close(); return; }   // Klick daneben schließt
+      const b = e.target.closest('button[data-tg]');
+      if (!b) return;
+      send({ cmd: 'select_tg', tg: Number(b.dataset.tg) });
+      dlg.close();
     });
   }
 
@@ -1213,6 +1287,7 @@
   if (!micAvailable()) showMicError(true);
   setupLayout();
   setupKeys();
+  setupFavs();
   setupAudioUnlock();
   setupDevices();
   setupPtt();

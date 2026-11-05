@@ -80,6 +80,7 @@ class Station:
         self._apply_endpoints(self.cfg)
         self._subs: Dict[asyncio.Queue, Optional[str]] = {}
         self._talkers: Dict[int, str] = {}
+        self._talk_since: Dict[int, float] = {}  # Beginn des Durchgangs je TG (monoton)
         self._tasks: List[asyncio.Task] = []
         self._state_waiters: List[asyncio.Future] = []
         self._last_key: Optional[str] = None
@@ -159,7 +160,13 @@ class Station:
             call = self._talkers[tg]
         else:
             return None
-        return dict({"call": call, "tg": tg}, **self._station_info(call))
+        since = self._talk_since.get(tg)
+        e = self.stations.lookup(call) if isinstance(call, str) else None
+        d = dict({"call": call, "tg": tg}, **self._station_info(call))
+        d["elapsed_s"] = (round(max(0.0, self._clock() - since), 1)
+                          if since is not None else None)
+        d["sw"] = (e.get("sw") or "") if e else ""
+        return d
 
     def _station_info(self, call: Any) -> Dict[str, Any]:
         """Name, Ort und Entfernung (km, ganzzahlig) aus dem Stationsverzeichnis."""
@@ -262,6 +269,8 @@ class Station:
         s = self.snapshot()
         s["tx"].pop("elapsed_s")
         s["scan"].pop("remaining_s", None)
+        if s["talker"]:
+            s["talker"].pop("elapsed_s", None)
         s["owner"] = self.txguard.owner
         return json.dumps(s, sort_keys=True, default=str)
 
@@ -337,11 +346,13 @@ class Station:
         if name == "talker_start":
             tg = data.get("tg")
             self._talkers[tg] = data.get("callsign", "")
+            self._talk_since[tg] = self._clock()
             self._history_start(tg, data.get("callsign"))
             self.scanner.on_talker_start(tg, self.reflector.current_tg)
         elif name == "talker_stop":
             tg = data.get("tg")
             self._talkers.pop(tg, None)
+            self._talk_since.pop(tg, None)
             self._history_stop(tg)
             self.scanner.on_talker_stop(tg)
         elif name == "state":
@@ -401,6 +412,7 @@ class Station:
             self._rx_open.pop(old, None)  # nicht mehr fest eingestellt
             if old not in self.cfg.monitor_tgs:
                 self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
+                self._talk_since.pop(old, None)
         if broadcast:
             self._broadcast_state()
 

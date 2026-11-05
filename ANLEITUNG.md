@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.5.1 · Frank, DF6AX · Lamspringe  
+Version 1.6.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -117,9 +117,9 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 **Auf dem Handy**, von oben nach unten:
 
-1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind.
+1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt.
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer.
-3. TG-Tasten: ◀ TG, TG eingeben, Suchlauf, TG ▶.
+3. TG-Tasten: ◀ TG, ★ Favoriten, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
 5. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
 6. "Ton (Lautstärke, Mikrofon, Lautsprecher)": eingeklappt. Hier stellst du die Lautstärke ein und wählst Mikrofon und Lautsprecher. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
@@ -135,6 +135,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 
 - Ein/Aus-Knopf (⏻) oben rechts neben dem Zahnrad: trennt die Verbindung zum Funknetz und stellt sie wieder her. Grün heißt verbunden, rot heißt ausgeschaltet; die Statuszeile zeigt dann „Verbindung ausgeschaltet“. Eine laufende Sendung endet dabei. Der Schalter gilt für alle geöffneten Browser. Nach einem Neustart des Dienstes oder des Pi verbindet sich FMNetWeb wieder von selbst.
 - ◀ TG und TG ▶ blättern durch die Favoriten.
+- ★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.

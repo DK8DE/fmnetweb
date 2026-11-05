@@ -672,3 +672,50 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   .app .chat { grid-column: 1 / -1; }
   .sstv-main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 }
+
+/* --- RX/TX-Anzeige mit Laufzeit (oben links im Display) ------------------ */
+.d-rxtx {
+  position: absolute; top: 8px; left: 8px;
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 9px;
+  border: 1px solid var(--rx-dim); border-radius: 13px;
+  background: var(--rx-dim); color: inherit;
+  font-size: 14px; font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+.display.tx .d-rxtx { border-color: var(--tx-dim); background: var(--tx-dim); }
+.d-rxtx b { letter-spacing: .06em; }
+.d-rxtx.hidden { display: none; }
+
+/* --- Fußzeile im Display: Software der Gegenstation links, Text mittig ---- */
+.d-foot {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center; gap: 6px;
+  height: 15px;
+}
+.d-foot .d-line { grid-column: 2; min-width: 0; }
+.d-sw {
+  grid-column: 1; justify-self: start;
+  font-size: 10px; line-height: 15px; opacity: .8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+
+/* --- Favoriten-Auswahl ---------------------------------------------------- */
+.fav-list { list-style: none; margin: 0; padding: 0; max-height: min(70vh, 520px); overflow-y: auto; }
+.fav-list li + li { border-top: 1px solid var(--line); }
+.fav-list button {
+  display: flex; align-items: baseline; gap: 10px; width: 100%;
+  min-height: 46px; padding: 8px 12px;
+  border: 0; background: none; color: inherit; text-align: left;
+  font: inherit; font-size: 16px; cursor: pointer;
+}
+.fav-list button:hover { background: var(--row); }
+.fav-list button.own { background: var(--row-own); }
+.fav-list .f-tg { font-family: var(--mono); font-weight: bold; min-width: 5.5em; }
+.fav-list .f-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.fav-dialog .empty, #fav-dialog .empty { padding: 12px; }
+/* Fünf Tasten nebeneinander: auf schmalen Handys kleinere Schrift */
+@media (max-width: 420px) {
+  .keys { gap: 4px; }
+  .key { font-size: 12px; padding: 4px 1px; }
+}

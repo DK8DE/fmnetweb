@@ -25,6 +25,7 @@
 
   <div class="col col-radio">
     <section id="display" class="display" aria-live="polite">
+      <div id="d-rxtx" class="d-rxtx hidden" aria-hidden="true"><b id="d-rxtx-k"></b> <span id="d-rxtx-t"></span></div>
       <button id="eye" class="eye" type="button" title="Stationen auf dieser TG anzeigen" aria-label="Stationen auf dieser TG anzeigen"><span aria-hidden="true">👁</span> <span id="eye-n">–</span></button>
       <div class="d-label">SPRECHGRUPPE</div>
       <div id="d-tg" class="d-tg">TG –</div>
@@ -32,7 +33,11 @@
       <div id="d-call" class="d-call"></div>
       <div id="d-op" class="d-op"></div>
       <div class="d-meter"><div id="d-meter"></div></div>
-      <div id="d-line" class="d-line"></div>
+      <div class="d-foot">
+        <span id="d-sw" class="d-sw"></span>
+        <div id="d-line" class="d-line"></div>
+        <span class="d-foot-r"></span>
+      </div>
     </section>
 
     <section id="hist" class="hist" aria-label="Zuletzt auf dieser TG gehört">
@@ -42,6 +47,7 @@
 
     <div class="keys">
       <button id="k-prev" class="key" type="button" title="Vorherige Favoriten-TG">◀ TG</button>
+      <button id="k-fav" class="key" type="button" title="Favoriten-TG direkt wählen">★ Favoriten</button>
       <button id="k-enter" class="key" type="button">TG eingeben</button>
       <button id="k-scan" class="key" type="button" aria-pressed="false">Suchlauf</button>
       <button id="k-next" class="key" type="button" title="Nächste Favoriten-TG">TG ▶</button>
@@ -171,6 +177,15 @@
       <button class="btn primary" type="submit" value="ok">Wechseln</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="fav-dialog" class="st-dialog">
+  <div class="st-head">
+    <h2>★ Favoriten</h2>
+    <button id="fav-close" class="st-close" type="button" aria-label="Schließen">✕</button>
+  </div>
+  <ul id="fav-list" class="fav-list"></ul>
+  <div id="fav-empty" class="empty hidden">Keine Favoriten eingestellt – unter ⚙ Einstellungen festlegen.</div>
 </dialog>
 
 <dialog id="sstv-dialog" class="sstv-dialog">

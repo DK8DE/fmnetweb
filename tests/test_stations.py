@@ -71,7 +71,11 @@ async def test_refresh_parses_sample(tmp_path):
 
     # Node ganz ohne Infos
     assert d.lookup("AG0QAA-L") == {"name": "", "location": "", "lat": None,
-                                  "lon": None, "locator": ""}
+                                  "lon": None, "locator": "", "sw": "SvxLink 1.8.0"}
+
+    # Software der Station (sw + swVer)
+    assert d.lookup("DA6QAA-iOS")["sw"] == "JaYTrX-iOS 0.9.0 (21)"
+    assert d.lookup("9V1QAA-L")["sw"] == "SvxLink 1.7.99.80"
 
     # Sysop (ohne SysOp), Leerzeichen am Rand entfernt
     e = d.lookup("DA6QAA-iOS")
