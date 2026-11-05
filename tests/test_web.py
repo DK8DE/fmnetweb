@@ -1359,3 +1359,17 @@ async def test_ws_buddy_add_and_remove(env):
     st = await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
     assert C.load(env.cfg_path).buddies == []
     await ws.close()
+
+
+async def test_static_files_revalidate(env):
+    # nach einem Update soll der Browser sofort die neuen Dateien laden
+    r = await env.client.get("/static/app.js")
+    assert r.status == 200
+    assert r.headers.get("Cache-Control") == "no-cache"
+
+
+async def test_static_files_revalidate(env):
+    # nach einem Update soll der Browser sofort die neuen Dateien laden
+    r = await env.client.get("/static/app.js")
+    assert r.status == 200
+    assert r.headers.get("Cache-Control") == "no-cache"

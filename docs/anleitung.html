@@ -23,7 +23,7 @@ figure.shot{margin:1rem 0;text-align:center;break-inside:avoid}figure.shot img{m
 <body>
 <main>
 <h1>FMNetWeb – Anleitung</h1>
-<p class="meta" id="meta">Version 1.7.1 · Frank, DF6AX · Lamspringe<br>
+<p class="meta" id="meta">Version 1.7.2 · Frank, DF6AX · Lamspringe<br>
 Webseite: <a href="https://df6ax.de">https://df6ax.de</a> · Projekt-Download: <a href="https://df6ax.de/fmnetweb/">https://df6ax.de/fmnetweb/</a><br>
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later</p>
 <h2>1. Was ist FMNetWeb?</h2>
@@ -81,7 +81,7 @@ sudo bash install.sh</code></pre>
 <li>Standard-TG: die TG, die nach dem Start gewählt ist (Vorgabe 31061).</li>
 <li>Monitor-TGs: TGs, die du zusätzlich mithörst (Vorgabe 262 und 31061).</li>
 <li>Favoriten-TGs (Blättern): die TGs, durch die die Tasten ◀ TG und TG ▶ blättern (Vorgabe 31061, 262, 20, 9990).</li>
-<li>Buddys (Rufzeichen): Stationen, über die du Bescheid wissen willst, mit Komma getrennt. Spricht ein Buddy auf einer anderen TG, erscheint unten ein Hinweis mit Link zum Wechseln. Ein Rufzeichen ohne Zusatz (DL1ABC) gilt für alle Stationen dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L.</li>
+<li>Buddys (Rufzeichen): Stationen, über die du Bescheid wissen willst, mit Komma getrennt. Spricht ein Buddy auf einer anderen TG, erscheint über „Zuletzt gehört“ ein Hinweis mit Link zum Wechseln. Ein Rufzeichen ohne Zusatz (DL1ABC) gilt für alle Stationen dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L.</li>
 </ul>
 <p><strong>Betrieb</strong></p>
 <ul>
@@ -131,7 +131,7 @@ sudo bash install.sh</code></pre>
 <li>Ein/Aus-Knopf (⏻) oben rechts neben dem Zahnrad: trennt die Verbindung zum Funknetz und stellt sie wieder her. Grün heißt verbunden, rot heißt ausgeschaltet; die Statuszeile zeigt dann „Verbindung ausgeschaltet“. Eine laufende Sendung endet dabei. Der Schalter gilt für alle geöffneten Browser. Nach einem Neustart des Dienstes oder des Pi verbindet sich FMNetWeb wieder von selbst.</li>
 <li>◀ TG und TG ▶ blättern durch die Favoriten.</li>
 <li>★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um.</li>
-<li>Buddys: In der Historie unter dem Display steht neben jeder fremden Station ein ☆. Antippen übernimmt das Rufzeichen in die Buddy-Liste (★), nochmal Antippen entfernt es. Spricht ein Buddy irgendwo im Netz, erscheint unten der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. In „Jetzt aktiv“ sind Buddys mit ★ markiert.</li>
+<li>Buddys: In der Historie unter dem Display steht neben jeder fremden Station ein ☆. Antippen übernimmt das Rufzeichen in die Buddy-Liste (★), nochmal Antippen entfernt es. Spricht ein Buddy irgendwo im Netz, erscheint über „Zuletzt gehört“ der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. In „Jetzt aktiv“ sind Buddys mit ★ markiert.</li>
 <li>TG eingeben: eine beliebige TG-Nummer direkt wählen.</li>
 <li>Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.</li>
 <li>Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.</li>

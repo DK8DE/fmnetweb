@@ -145,8 +145,9 @@
       go.appendChild(el('span', 'buddy-ic', '★'));
       const txt = el('span', 'buddy-txt');
       txt.appendChild(el('b', '', it.call));
-      txt.appendChild(document.createTextNode(
-        (it.name ? ' (' + it.name + ')' : '') + ' spricht auf TG ' + it.tg + (nm ? ' ' + nm : '')));
+      txt.appendChild(el('span', 'buddy-sp', ' spricht'));
+      txt.appendChild(document.createTextNode(' auf TG ' + it.tg + (nm ? ' ' + nm : '')));
+      if (it.name) txt.appendChild(el('span', 'buddy-nm', ' · ' + it.name));
       go.appendChild(txt);
       go.appendChild(el('span', 'buddy-link', 'wechseln ›'));
       go.title = 'Auf TG ' + it.tg + ' wechseln';

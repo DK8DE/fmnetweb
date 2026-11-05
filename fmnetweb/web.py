@@ -436,6 +436,13 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_post("/api/update/install", update_install)
     app.router.add_get("/ws", ws_handler)
     app.router.add_static("/static/", STATIC_DIR)
+
+    # Statische Dateien jedes Mal nachfragen lassen (ETag/Last-Modified → 304):
+    # nach einem Update zeigt der Browser sofort die neue Oberfläche.
+    async def no_cache_static(request: web.Request, response: web.StreamResponse) -> None:
+        if request.path.startswith("/static/") and "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "no-cache"
+    app.on_response_prepare.append(no_cache_static)
     app.on_shutdown.append(on_shutdown)
     return app
 

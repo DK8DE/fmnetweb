@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 from __future__ import annotations
 
-__version__ = "1.7.1"
+__version__ = "1.7.2"
 __author__ = "Frank, DF6AX"
 __url__ = "https://df6ax.de"
 __license__ = "GPL-2.0-or-later"

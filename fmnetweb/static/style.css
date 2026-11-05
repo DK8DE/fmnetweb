@@ -730,14 +730,14 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 }
 .h-buddy:hover { background: var(--row); }
 .h-buddy.on { color: var(--warn); }
-/* Hinweis „Buddy spricht auf TG …“ (schwebt unten, antippen = wechseln) */
-.toasts > .buddy-bar { box-shadow: none; cursor: default; }
+/* Hinweis „Buddy spricht auf TG …“ über „Zuletzt gehört“ (antippen = wechseln) */
+.app .buddy-bar { order: 7; margin-bottom: 8px; }
+.buddy-row:first-child { margin-top: 0; }
 .buddy-bar.hidden { display: none; }
 .buddy-row {
   display: flex; align-items: stretch;
   margin: 6px 0; border-radius: 8px; overflow: hidden;
   background: var(--rx-bg); color: var(--rx-fg);
-  box-shadow: 0 4px 14px rgba(0,0,0,.3);
 }
 .buddy-go {
   flex: 1 1 auto; min-width: 0;
@@ -748,6 +748,7 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .buddy-ic { color: var(--warn); font-size: 16px; }
 .buddy-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .buddy-txt b { font-family: var(--mono); }
+.buddy-nm { opacity: .75; }
 .buddy-link { flex: none; font-weight: bold; text-decoration: underline; }
 .buddy-x {
   flex: none; width: 40px; border: 0; border-left: 1px solid var(--rx-dim);
@@ -760,4 +761,9 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   grid-column: 3; justify-self: end;
   font-size: 10px; line-height: 15px; opacity: .6;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+/* Handy: Buddy-Hinweis kürzer („DL1ABC auf TG 262 …“), damit die TG sichtbar bleibt */
+@media (max-width: 480px) {
+  .buddy-nm, .buddy-sp { display: none; }
+  .buddy-go { padding: 9px 8px; gap: 6px; }
 }
