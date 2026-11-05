@@ -59,7 +59,7 @@ FAKE_STATUS: Dict[str, Any] = {"nodes": {
               "LAT": "47,4211", "LONG": "10,9853", "tg": 262},
     "DK2RB": {"SysOp": "Rolf", "Location": "Musterstadt NRW",
               "LAT": "51.500000", "LONG": "7.300000", "tg": 262,
-              "sw": "FMNetWeb", "swVer": "1.6.0"},
+              "sw": "SvxLink", "swVer": "24.02"},
     "DG5MM": {"Sysop": "433.50000 Mhz @Markus mit sehr langem Text dahinter",
               "Location": "Teneriffa (Kanarische Inseln, Spanien)",
               "LAT": "28.2916", "LONG": "-16.6291"},

@@ -108,29 +108,31 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 
 Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
-![Einstellungsseite mit Reflektor-Servern, Rufzeichen und Sprechgruppen](docs/img/fmnetweb-einstellungen.png)  
+![Einstellungsseite mit Reflektor-Servern, Rufzeichen, Sprechgruppen und Buddys](docs/img/fmnetweb-einstellungen.png)  
 *Einstellungen (Ausschnitt). Das Reflektor-Passwort wird nie angezeigt.*
 
 ## 7. Bedienung
 
-![Hauptseite auf dem Handy: Display mit TG 262 und Sprecher, Historie, TG-Tasten, SENDEN und Jetzt aktiv](docs/img/fmnetweb-handy-funk.png)  
+![Hauptseite auf dem Handy: Display mit RX-Laufzeit, TG 262, Sprecher und seinem Programm, Historie mit Buddy-Sternen, TG-Tasten mit Favoriten, SENDEN und Jetzt aktiv](docs/img/fmnetweb-handy-funk.png)  
 *Hauptseite auf dem Handy.*
 
 **Auf dem Handy**, von oben nach unten:
 
 1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Unten rechts steht die Versionsnummer von FMNetWeb.
-2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer.
+2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
 5. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
 6. "Ton (Lautstärke, Mikrofon, Lautsprecher)": eingeklappt. Hier stellst du die Lautstärke ein und wählst Mikrofon und Lautsprecher. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
-7. Monitor.
-8. Zuletzt gehört.
+7. "RC-28 Drehgeber": nur am PC in Chrome, Edge, Opera und Vivaldi (siehe unten).
+8. Monitor.
+9. Buddy-Hinweis: erscheint nur, wenn ein Buddy auf einer anderen TG spricht.
+10. Zuletzt gehört.
 
 Am PC stehen dieselben Elemente in zwei Spalten.
 
-![Hauptseite am PC in zwei Spalten mit Jetzt aktiv und Zuletzt gehört](docs/img/fmnetweb-pc-funk.png)  
-*Am PC: links das Funkgerät, rechts „Jetzt aktiv“ und „Zuletzt gehört“.*
+![Hauptseite am PC in zwei Spalten: links Display, Historie und Tasten, rechts Jetzt aktiv, darunter der Buddy-Hinweis mit Link zum Wechseln und Zuletzt gehört](docs/img/fmnetweb-pc-funk.png)  
+*Am PC: links das Funkgerät, rechts „Jetzt aktiv“, der Buddy-Hinweis und „Zuletzt gehört“.*
 
 **Tasten und Funktionen**
 
@@ -162,7 +164,7 @@ Am PC kannst du den Icom RC-28 als Bedienteil anschließen. Das geht in Chrome, 
 - F-2: Suchlauf ein/aus.
 - LEDs: TX leuchtet beim Senden, F-1 bei einer vorgewählten TG, F-2 bei aktivem Suchlauf, LINK solange die Verbindung zum Reflektor steht.
 
-Unter "Drehknopf" stellst du ein, wie weit du für eine TG drehen musst (fein, mittel, grob). Ist der RC-28 von einem anderen Programm belegt (zum Beispiel RS-BA1), dieses vorher beenden.
+Unter "Drehknopf" stellst du ein, wie weit du für eine TG drehen musst (fein, mittel, grob). Ist der RC-28 von einem anderen Programm belegt (zum Beispiel RS-BA1), dieses vorher beenden. Findet der Browser den RC-28 nicht, den RC-28 direkt am PC statt an einem USB-Hub einstecken; manche Hubs melden ihn nicht richtig an.
 
 Linux-PC: Chrome darf den RC-28 erst nach einer Rechte-Regel benutzen. Einmalig einrichten, danach den RC-28 neu einstecken:
 
