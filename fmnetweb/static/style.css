@@ -434,6 +434,7 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .app .ptt-area { order: 3; }
 .app .active-card { order: 4; }
 .app #ton { order: 5; }
+.app #rc { order: 5; }   /* nach „Ton“, sonst stünde es ganz oben */
 .app #mon { order: 6; }
 .app #lh { order: 7; }
 .app details.more { border-bottom: 0; }
