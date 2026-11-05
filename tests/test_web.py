@@ -1392,3 +1392,11 @@ async def test_talker_from_active_list_when_joining_mid_transmission(env):
     env.refl.emit("talker_stop", {"tg": 91, "callsign": "DL3AAA"})
     st = await recv_json(ws, lambda d: is_state(d) and d["talker"] is None)
     await ws.close()
+
+
+async def test_state_contains_names_of_favorites_and_monitor(env):
+    ws = await env.ws()
+    st = await recv_json(ws, is_state)
+    # Favoriten 262, 91, 9990 und Monitor 262, 9990 – Namen aus der TG-Datenbank
+    assert st["tg_names"] == {"262": "Deutschland", "91": "Weltweit", "9990": "Echotest"}
+    await ws.close()

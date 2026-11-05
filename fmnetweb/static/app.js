@@ -297,6 +297,12 @@
         st = msg;
         stAt = performance.now();
         if (st.tg_name) names.set(st.tg, st.tg_name);
+        if (st.tg_names && typeof st.tg_names === 'object') {
+          for (const k of Object.keys(st.tg_names)) {
+            if (st.tg_names[k]) names.set(Number(k), String(st.tg_names[k]));
+          }
+        }
+        if ($('fav-dialog').open) renderFavs();
         configureRx();
         emit('state', st);
         if (echotest) {
@@ -1162,9 +1168,13 @@
   }
 
   // --- Favoriten: Liste zum direkten Umschalten -------------------------------
+  let favKey = '';
   function renderFavs() {
     const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
     const cur = st ? st.tg : null;
+    const key = JSON.stringify([favs, cur, favs.map(tgName)]);
+    if (key === favKey) return;   // unverändert: Liste (und Fokus) stehen lassen
+    favKey = key;
     const ul = $('fav-list');
     ul.textContent = '';
     for (const tg of favs) {
@@ -1181,6 +1191,7 @@
   }
   function openFavs() {
     const dlg = $('fav-dialog');
+    favKey = '';
     renderFavs();
     if (typeof dlg.showModal === 'function') dlg.showModal();
     else dlg.setAttribute('open', '');

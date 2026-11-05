@@ -278,6 +278,10 @@ class Station:
             "scan": self.scanner.status(),
             "monitor": list(self.cfg.monitor_tgs),
             "favorites": list(self.cfg.favorite_tgs),
+            # Namen der Favoriten- und Monitor-TGs (Favoriten-Fenster, Monitor-Liste)
+            "tg_names": {str(t): n for t in dict.fromkeys(
+                list(self.cfg.favorite_tgs) + list(self.cfg.monitor_tgs))
+                if (n := self.tgnames.name(t))},
             "buddies": list(self.cfg.buddies),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
             "aprs": self.aprs.status(),
