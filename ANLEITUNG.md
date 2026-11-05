@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.7.0 · Frank, DF6AX · Lamspringe  
+Version 1.7.1 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -118,7 +118,7 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 **Auf dem Handy**, von oben nach unten:
 
-1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt.
+1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Unten rechts steht die Versionsnummer von FMNetWeb.
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.

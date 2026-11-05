@@ -754,3 +754,10 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   background: none; color: inherit; font-size: 15px; cursor: pointer;
 }
 .buddy-go:hover, .buddy-x:hover { background: var(--rx-dim); }
+
+/* Versionsnummer unten rechts im Display */
+.d-foot-r {
+  grid-column: 3; justify-self: end;
+  font-size: 10px; line-height: 15px; opacity: .6;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}

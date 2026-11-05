@@ -256,7 +256,12 @@
   function showVersion() {
     fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d && d.version) $('foot-ver').textContent = String(d.version); })
+      .then((d) => {
+        if (!d || !d.version) return;
+        $('foot-ver').textContent = String(d.version);
+        $('d-ver').textContent = 'v' + d.version;
+        $('d-ver').title = 'FMNetWeb Version ' + d.version;
+      })
       .catch(() => {});
   }
 
