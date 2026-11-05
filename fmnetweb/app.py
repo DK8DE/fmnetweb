@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import time
@@ -249,6 +250,7 @@ class Station:
             "scan": self.scanner.status(),
             "monitor": list(self.cfg.monitor_tgs),
             "favorites": list(self.cfg.favorite_tgs),
+            "buddies": list(self.cfg.buddies),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
             "aprs": self.aprs.status(),
             "tg_count": len(self._tg_calls(tg)),
@@ -437,6 +439,26 @@ class Station:
             else:
                 tg = favs[0] if d == 1 else favs[-1]
             self._select(tg)
+            return None
+        if cmd in ("buddy_add", "buddy_remove"):
+            try:
+                call = C.to_buddy(msg.get("call"))
+            except ValueError as exc:
+                return str(exc)
+            buddies = [b for b in self.cfg.buddies if b != call]
+            if cmd == "buddy_add":
+                if len(buddies) >= C.BUDDIES_MAX:
+                    return "Höchstens %d Buddys." % C.BUDDIES_MAX
+                buddies.append(call)
+            if buddies != self.cfg.buddies:
+                new = dataclasses.replace(self.cfg, buddies=buddies)
+                try:
+                    C.save(new, self.cfg_path)
+                except OSError as exc:
+                    log.error("Buddy-Liste nicht speicherbar: %s", exc)
+                    return "Speichern fehlgeschlagen"
+                self.cfg = new
+                self._broadcast_state()
             return None
         if cmd == "tg_stations":
             tg = self.reflector.current_tg

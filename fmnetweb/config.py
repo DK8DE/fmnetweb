@@ -40,6 +40,7 @@ class Config:
     default_tg: int = 31061
     monitor_tgs: List[int] = field(default_factory=lambda: [262, 31061])
     favorite_tgs: List[int] = field(default_factory=lambda: [31061, 262, 20, 9990])
+    buddies: List[str] = field(default_factory=list)  # Rufzeichen; Hinweis, wenn sie sprechen
     scan_hold_s: int = 20
     max_tx_s: int = 180
     rx_buffer_ms: int = 120
@@ -298,6 +299,36 @@ def _to_url_list(value: Any, label: str) -> List[str]:
     return [_to_url(i, label) for i in items]
 
 
+BUDDIES_MAX = 50
+
+
+def to_buddy(value: Any) -> str:
+    """Ein Buddy-Rufzeichen, großgeschrieben (z. B. DL1ABC oder DL1ABC-APP)."""
+    s = value.strip().upper() if isinstance(value, str) else ""
+    if not _CALLSIGN_RE.match(s):
+        raise ValueError("Ungültiges Rufzeichen in Buddys: %s" % (str(value)[:20] or "(leer)"))
+    return s
+
+
+def _to_call_list(value: Any) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        items = [p for p in re.split(r"[,\s;]+", value) if p]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        raise ValueError("Buddys müssen eine Liste von Rufzeichen sein.")
+    out: List[str] = []
+    for it in items:
+        c = to_buddy(it)
+        if c not in out:
+            out.append(c)
+    if len(out) > BUDDIES_MAX:
+        raise ValueError("Höchstens %d Buddys." % BUDDIES_MAX)
+    return out
+
+
 # --- Position / Locator / APRS ---------------------------------------------
 
 def latlon_to_locator(lat: float, lon: float) -> str:
@@ -390,6 +421,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("default_tg", lambda v: _to_int(v, 1, _TG_MAX, "Standard-Talkgroup"))
     run("monitor_tgs", lambda v: _to_tg_list(v, "Überwachte Talkgroups"))
     run("favorite_tgs", lambda v: _to_tg_list(v, "Favoriten"))
+    run("buddies", _to_call_list)
     run("scan_hold_s", lambda v: _to_int(v, 3, 600, "Scan-Haltezeit"))
     run("max_tx_s", lambda v: _to_int(v, 10, 600, "Maximale Sendedauer"))
     run("rx_buffer_ms", lambda v: _to_int(v, 40, 500, "Empfangspuffer"))

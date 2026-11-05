@@ -426,3 +426,17 @@ def test_server_addresses_validation_errors():
     assert set(errors) == {"live_server", "dashboard_url", "status_urls", "chat_url"}
     _, errors = validate({"callsign": "DL1ABC", "dashboard_url": "", "status_urls": ""})
     assert set(errors) == {"dashboard_url", "status_urls"}
+
+
+def test_buddies_validation(tmp_path):
+    assert Config().buddies == []
+    cfg, errors = validate({"callsign": "DL1ABC", "buddies": "dl2xyz, DO7XY-app;DL2XYZ"})
+    assert not errors
+    assert cfg.buddies == ["DL2XYZ", "DO7XY-APP"]
+    _, errors = validate({"callsign": "DL1ABC", "buddies": "DL2XYZ, ä!"})
+    assert "buddies" in errors
+    _, errors = validate({"callsign": "DL1ABC", "buddies": ",".join("DL%dAA" % i for i in range(51))})
+    assert "buddies" in errors
+    p = tmp_path / "c.json"
+    save(cfg, p)
+    assert load(p).buddies == ["DL2XYZ", "DO7XY-APP"]

@@ -1340,3 +1340,22 @@ async def test_changed_server_addresses_restart_activity(env):
     assert st.snapshot()["chat_url"] == ""
     await st.apply_config(cfg)            # unverändert: kein Neustart
     assert st.activity.starts == starts + 1
+
+
+async def test_ws_buddy_add_and_remove(env):
+    ws = await env.ws()
+    st = await recv_json(ws, is_state)
+    assert st["buddies"] == []
+    await ws.send_json({"cmd": "buddy_add", "call": "dl7qq"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["buddies"])
+    assert st["buddies"] == ["DL7QQ"]
+    assert C.load(env.cfg_path).buddies == ["DL7QQ"]
+    await ws.send_json({"cmd": "buddy_add", "call": "DL7QQ"})   # doppelt: bleibt einmal
+    await ws.send_json({"cmd": "buddy_add", "call": "kein call!"})
+    n = await recv_json(ws, lambda d: d.get("type") == "notice")
+    assert "Rufzeichen" in n["text"]
+    assert env.station.cfg.buddies == ["DL7QQ"]
+    await ws.send_json({"cmd": "buddy_remove", "call": "DL7QQ"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
+    assert C.load(env.cfg_path).buddies == []
+    await ws.close()

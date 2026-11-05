@@ -93,6 +93,88 @@
     if (hasKm) box.appendChild(el('span', 'st-km', fmtKm(o.distance_km)));
   }
 
+  // --- Buddys ---------------------------------------------------------------
+  // Buddy ohne Zusatz (DL1ABC) passt auf jede Station des Rufzeichens
+  // (DL1ABC-APP, DL1ABC-L …); mit Zusatz nur genau diese Station.
+  function baseCall(call) {
+    return String(call || '').toUpperCase().split('-')[0];
+  }
+  function buddyOf(call) {
+    const list = st && Array.isArray(st.buddies) ? st.buddies : [];
+    if (!call || !list.length) return '';
+    const c = String(call).toUpperCase();
+    const base = baseCall(c);
+    for (const b of list) {
+      if (b === c || (b.indexOf('-') < 0 && b === base)) return b;
+    }
+    return '';
+  }
+  function toggleBuddy(call) {
+    const b = buddyOf(call);
+    if (b) send({ cmd: 'buddy_remove', call: b });
+    else send({ cmd: 'buddy_add', call: baseCall(call) });
+  }
+
+  // Hinweis „Buddy spricht auf TG …“ – antippen wechselt dorthin
+  const buddyHidden = new Set();   // weggeklickte Durchgänge (call|tg|since)
+  let buddyKey = '';
+  function renderBuddyBar() {
+    const cur = st ? st.tg : null;
+    const hits = [];
+    const live = new Set();
+    for (const it of activeItems) {
+      if (typeof it.tg !== 'number' || !buddyOf(it.call)) continue;
+      const k = it.call + '|' + it.tg + '|' + (it.since || 0);
+      live.add(k);
+      if (it.tg === cur || buddyHidden.has(k)) continue;
+      hits.push({ it: it, k: k });
+    }
+    for (const k of [...buddyHidden]) if (!live.has(k)) buddyHidden.delete(k);
+    const key = JSON.stringify(hits.map((h) => [h.k, h.it.tg_name || tgName(h.it.tg), h.it.name]));
+    if (key === buddyKey) return;
+    buddyKey = key;
+    const bar = $('buddy-bar');
+    bar.textContent = '';
+    for (const h of hits) {
+      const it = h.it;
+      const row = el('div', 'buddy-row');
+      const go = el('button', 'buddy-go');
+      go.type = 'button';
+      go.dataset.tg = String(it.tg);
+      const nm = it.tg_name || tgName(it.tg);
+      go.appendChild(el('span', 'buddy-ic', '★'));
+      const txt = el('span', 'buddy-txt');
+      txt.appendChild(el('b', '', it.call));
+      txt.appendChild(document.createTextNode(
+        (it.name ? ' (' + it.name + ')' : '') + ' spricht auf TG ' + it.tg + (nm ? ' ' + nm : '')));
+      go.appendChild(txt);
+      go.appendChild(el('span', 'buddy-link', 'wechseln ›'));
+      go.title = 'Auf TG ' + it.tg + ' wechseln';
+      const x = el('button', 'buddy-x', '✕');
+      x.type = 'button';
+      x.dataset.key = h.k;
+      x.title = 'Hinweis ausblenden';
+      x.setAttribute('aria-label', 'Hinweis ausblenden');
+      row.appendChild(go);
+      row.appendChild(x);
+      bar.appendChild(row);
+    }
+    bar.classList.toggle('hidden', !hits.length);
+  }
+  function setupBuddyBar() {
+    $('buddy-bar').addEventListener('click', (e) => {
+      const x = e.target.closest('.buddy-x');
+      if (x) {
+        buddyHidden.add(x.dataset.key);
+        buddyKey = '';
+        renderBuddyBar();
+        return;
+      }
+      const go = e.target.closest('.buddy-go');
+      if (go) send({ cmd: 'select_tg', tg: Number(go.dataset.tg) });
+    });
+  }
+
   let noticeTimer = 0;
   function showNotice(text) {
     const n = $('notice');
@@ -223,6 +305,7 @@
         activeItems = Array.isArray(msg.items) ? msg.items : [];
         rememberNames(activeItems);
         renderActive();
+        renderBuddyBar();
         renderMonitor();
         break;
       case 'lastheard':
@@ -367,6 +450,7 @@
     renderLine();
     renderEye();
     renderHistory();
+    renderBuddyBar();
 
     // Tasten
     const scanOn = !!(st && st.scan && st.scan.enabled);
@@ -491,7 +575,7 @@
   function renderHistory() {
     const items = st && Array.isArray(st.history) ? st.history.slice(0, HIST_ROWS) : [];
     const tg = st && st.tg ? st.tg : null;
-    const key = tg + '|' + JSON.stringify(items);
+    const key = tg + '|' + JSON.stringify(items) + '|' + JSON.stringify(st ? st.buddies : null);
     if (key === histKey) return;
     histKey = key;
     $('hist-title').textContent = tg ? 'ZULETZT AUF TG ' + tg : 'ZULETZT GEHÖRT';
@@ -503,7 +587,7 @@
         const li = el('li', 'blank');
         li.appendChild(el('span', 'h-time', ''));
         li.appendChild(el('span', 'h-main', i === 0 && !items.length ? 'Noch nichts gehört.' : ''));
-        li.appendChild(el('span', 'h-dur', ''));
+        li.appendChild(el('span', 'h-right'));
         ol.appendChild(li);
         continue;
       }
@@ -521,7 +605,21 @@
       if (it.locator) sub.push(it.locator);
       main.appendChild(el('div', 'h-sub', sub.join(' · ')));
       li.appendChild(main);
-      li.appendChild(el('span', 'h-dur', fmtDur(it.duration || 0)));
+      const right = el('span', 'h-right');
+      right.appendChild(el('span', 'h-dur', fmtDur(it.duration || 0)));
+      if (it.call && !it.own) {
+        const isB = !!buddyOf(it.call);
+        const bb = el('button', 'h-buddy' + (isB ? ' on' : ''), isB ? '★' : '☆');
+        bb.type = 'button';
+        bb.dataset.call = it.call;
+        const t = isB ? baseCall(it.call) + ' aus der Buddy-Liste entfernen'
+          : baseCall(it.call) + ' in die Buddy-Liste übernehmen';
+        bb.title = t;
+        bb.setAttribute('aria-label', t);
+        bb.setAttribute('aria-pressed', String(isB));
+        right.appendChild(bb);
+      }
+      li.appendChild(right);
       ol.appendChild(li);
     }
   }
@@ -596,7 +694,7 @@
       left.appendChild(el('b', '', String(it.tg)));
       const nm = it.tg_name || tgName(it.tg);
       if (nm) left.appendChild(document.createTextNode(' ' + nm));
-      const right = el('span', 'r-right', '◀ ' + (it.call || '?') + ' · ');
+      const right = el('span', 'r-right', '◀ ' + (buddyOf(it.call) ? '★ ' : '') + (it.call || '?') + ' · ');
       const t = el('span', 'since', '');
       t.dataset.since = String(it.since || 0);
       right.appendChild(t);
@@ -1288,6 +1386,11 @@
   setupLayout();
   setupKeys();
   setupFavs();
+  setupBuddyBar();
+  $('hist-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.h-buddy');
+    if (b) toggleBuddy(b.dataset.call);
+  });
   setupAudioUnlock();
   setupDevices();
   setupPtt();
