@@ -35,6 +35,20 @@
     if (on) window.scrollTo(0, 0);
   }
 
+  // Roter Punkt am Reiter, solange jemand auf der SSTV-TG sendet (nicht bei eigener Sendung)
+  function renderDot() {
+    const s = st();
+    const busy = s && s.state === 'verbunden' && s.sstv && s.sstv.busy;
+    const own = s && s.tx && s.tx.active;
+    const on = !!busy && !own;
+    const call = on ? (busy.call || 'unbekannt') : '';
+    $('sstv-dot').classList.toggle('hidden', !on);
+    const tab = $('tab-sstv');
+    tab.title = on ? 'Betrieb auf TG ' + SSTV_TG + ': ' + call : '';
+    if (on) tab.setAttribute('aria-label', 'SSTV – Betrieb auf TG ' + SSTV_TG + ': ' + call);
+    else tab.removeAttribute('aria-label');
+  }
+
   function renderBanner() {
     const b = $('sstv-banner');
     const s = st();
@@ -61,6 +75,7 @@
     });
     F.on('open', () => { if (viewOn) F.send({ cmd: 'sstv_view', on: true }); });
     F.on('state', renderBanner);
+    F.on('state', renderDot);
   }
 
   setup();

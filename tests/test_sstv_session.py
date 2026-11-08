@@ -31,7 +31,7 @@ async def test_view_on_selects_26599_and_pauses_scan(env):
     st = await _view(ws, True)
     assert st["tg"] == SSTV_TG
     assert st["scan"]["enabled"] is False
-    assert st["sstv"] == {"tg": SSTV_TG, "session": True, "in_session": True}
+    assert st["sstv"] == {"tg": SSTV_TG, "session": True, "in_session": True, "busy": None}
     await ws.close()
 
 
@@ -218,4 +218,55 @@ async def test_sstv_ptt_refused_while_own_voice_tx(env):
     n = await recv_json(ws, is_notice)
     assert n["text"] == "Senden nicht möglich: Sprechtaste noch gedrückt"
     assert "sstv" not in env.refl.tx_profiles
+    await ws.close()
+
+
+# --- Betrieb auf der SSTV-TG anzeigen (roter Punkt am Reiter) ---------------
+
+def test_reflector_always_monitors_sstv_tg(env):
+    assert env.refl.monitor == [262, 9990, SSTV_TG]
+    assert SSTV_TG not in env.station.scanner.monitor_tgs
+
+
+async def test_monitor_change_keeps_sstv_tg(env):
+    from fmnetweb import config as C
+    cfg = C.load(env.cfg_path)
+    cfg.monitor_tgs = [91]
+    await env.station.apply_config(cfg)
+    assert env.refl.monitor == [91, SSTV_TG]
+    assert env.station.scanner.monitor_tgs == [91]
+
+
+async def test_busy_shown_while_on_other_tg(env):
+    ws = await env.ws()
+    st = await recv_json(ws, is_state)
+    assert st["tg"] == 262 and st["sstv"]["busy"] is None
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
+    assert st["sstv"]["busy"] == {"call": "DL1PIC"}
+    assert st["tg"] == 262 and st["talker"] is None
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"] is None)
+    await ws.close()
+
+
+async def test_scan_does_not_jump_to_sstv_tg(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _scan_on(ws)
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
+    assert st["tg"] == 262 and env.refl.selected == []
+    await ws.close()
+
+
+async def test_busy_survives_leaving_sstv_view(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
+    st = await _view(ws, False)
+    assert st["tg"] == 262
+    assert st["sstv"]["busy"] == {"call": "DL1PIC"}
     await ws.close()

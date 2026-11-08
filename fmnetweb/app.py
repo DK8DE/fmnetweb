@@ -71,6 +71,7 @@ class Station:
         self._rx_open: Dict[int, Dict[str, Any]] = {}
         self.tgnames = tgnames_factory(self.data_dir / "tgdb.json")
         self.reflector = reflector_factory(self.cfg, self._on_reflector_event)
+        self.reflector.set_monitor(self._refl_monitor(self.cfg))
         self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
                                self._scan_select, clock)
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
@@ -153,6 +154,22 @@ class Station:
             await asyncio.sleep(NAMES_REFRESH_S)
 
     # --- Zustand --------------------------------------------------------
+    @staticmethod
+    def _refl_monitor(cfg: C.Config) -> List[int]:
+        """Monitor-TGs für den Reflektor: die eingestellten plus die SSTV-TG.
+
+        Der Reflektor meldet Sprecher auf überwachten TGs, so zeigt der
+        SSTV-Reiter Betrieb auf TG 26599 auch an, wenn man woanders ist. Der
+        Suchlauf nutzt weiter nur cfg.monitor_tgs."""
+        return list(dict.fromkeys(list(cfg.monitor_tgs) + [SSTV_TG]))
+
+    def _sstv_busy(self) -> Optional[Dict[str, Any]]:
+        """Wer gerade auf der SSTV-TG sendet (oder None)."""
+        if SSTV_TG in self._talkers:
+            return {"call": self._talkers[SSTV_TG] or ""}
+        act = self._active_on(SSTV_TG)
+        return {"call": act["call"]} if act is not None else None
+
     def _talker(self) -> Optional[Dict[str, Any]]:
         tg = self.reflector.current_tg
         t = self.reflector.talker
@@ -291,7 +308,8 @@ class Station:
             "chat_url": self.cfg.chat_url,
             "sstv": {"tg": SSTV_TG, "session": bool(self._sstv_clients),
                      "in_session": client_id is not None
-                     and client_id in self._sstv_clients},
+                     and client_id in self._sstv_clients,
+                     "busy": self._sstv_busy()},
         }
 
     def _aprs_info(self) -> Dict[str, Any]:
@@ -446,7 +464,7 @@ class Station:
         self.reflector.select_tg(tg)
         if old != tg:
             self._rx_open.pop(old, None)  # nicht mehr fest eingestellt
-            if old not in self.cfg.monitor_tgs:
+            if old not in self.cfg.monitor_tgs and old != SSTV_TG:
                 self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
                 self._talk_since.pop(old, None)
         if broadcast:
@@ -613,11 +631,12 @@ class Station:
         update_info = getattr(self.reflector, "update_info", None)
         if changed(_REFLECTOR_FIELDS) or (changed(_INFO_FIELDS) and update_info is None):
             self.reflector.reconfigure(cfg)
+            self.reflector.set_monitor(self._refl_monitor(cfg))
         else:
             if changed(_INFO_FIELDS):
                 update_info(cfg)
             if old.monitor_tgs != cfg.monitor_tgs:
-                self.reflector.set_monitor(cfg.monitor_tgs)
+                self.reflector.set_monitor(self._refl_monitor(cfg))
         if changed(_APRS_FIELDS):
             self.aprs.trigger()
         self.scanner.set_monitor(cfg.monitor_tgs)

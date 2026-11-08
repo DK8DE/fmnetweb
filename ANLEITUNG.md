@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.7.6 · Frank, DF6AX · Lamspringe  
+Version 1.7.7 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -178,6 +178,7 @@ sudo udevadm control --reload-rules
 Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26599.
 
 - Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf TG 26599 und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
+- Ein roter, pulsierender Punkt am Reiter "📷 SSTV" zeigt, dass gerade jemand auf TG 26599 sendet, auch wenn du auf einer anderen TG bist. Fährst du mit der Maus darüber, steht dort das Rufzeichen. In "Jetzt aktiv" erscheint TG 26599 nicht.
 - Empfang: Sendet jemand auf TG 26599 ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf TG 26599, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Erkannt werden Robot36 und Martin M1, wie bei MMSSTV.
 - Senden: "Bild wählen", Modus wählen (voreingestellt ist Martin M1 mit knapp 2 Minuten, Robot36 dauert 37 Sekunden) und "Senden" drücken. Die Vorschau zeigt genau das Bild, das gesendet wird: auf das richtige Format zugeschnitten und, wenn eingeschaltet, mit deinem Rufzeichen oben links. Im Textfeld darunter kannst du zusätzlich einen kurzen Text eingeben (bis 40 Zeichen, z. B. "73 de DL1ABC · JO51"); er erscheint unten mittig im Bild und bleibt für die nächste Sendung gespeichert. Gesendet wird nur, wenn gerade niemand auf TG 26599 spricht. "Abbrechen" beendet die Sendung sofort.
 - Lass den Bildschirm während des Sendens an und die Seite geöffnet.
