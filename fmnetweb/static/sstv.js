@@ -542,9 +542,14 @@
   if (!F || !S || !M || !DEC) return;
 
   let call = '';          // Rufzeichen des laufenden Bildes
+  let late = '';          // Statuszusatz bei spätem Einstieg
   let lastTalker = null;  // Sprecher auf 26599 beim letzten state
   let wasOnTg = false;
   let saved = null;       // zuletzt fertig empfangenes Bild (für „Speichern“)
+  // Später Einstieg: Beginn der laufenden Sendung (performance.now()) aus talker.elapsed_s
+  let talkCall = null;
+  let talkStart = null;
+  let lateOk = false;     // nur einmal je Sendung und nur, solange kein Bild begonnen hat
   const canvas = $('sstv-rx-canvas');
   const g = canvas.getContext('2d');
 
@@ -555,9 +560,19 @@
     if (S.updateTx) S.updateTx();
   }
 
+  // Zeile, deren Sync vor ageMs begann, aus der Zeit seit Sendebeginn (VIS + Zeilen)
+  function lineAt(mode, ageMs) {
+    if (!lateOk || talkStart === null) return null;
+    const el = performance.now() - talkStart - ageMs;
+    return (el - M.VIS_MS) / mode.lineMs;
+  }
+
   const dec = new DEC.Decoder({
+    lineAt: lineAt,
     onStart(info) {
       const m = info.mode;
+      lateOk = false;
+      late = info.y0 > 0 ? ' · ab Zeile ' + info.y0 : '';
       const s = F.state();
       call = s && s.talker && s.talker.call ? s.talker.call : '';
       canvas.width = m.width; canvas.height = m.height;
@@ -565,12 +580,12 @@
       g.fillRect(0, 0, m.width, m.height);
       $('sstv-rx-save').classList.add('hidden');
       busy(true);
-      status('Empfang ' + m.name + ' · ' + (call || '?') + ' · 0 %');
+      status('Empfang ' + m.name + ' · ' + (call || '?') + late + ' · 0 %');
       S.incomingHint(call);
     },
     onLine(y, row, progress) {
       g.putImageData(new ImageData(new Uint8ClampedArray(row), canvas.width, 1), 0, y);
-      status('Empfang ' + dec.img.mode.name + ' · ' + (call || '?') + ' · ' + Math.round(progress * 100) + ' %');
+      status('Empfang ' + dec.img.mode.name + ' · ' + (call || '?') + late + ' · ' + Math.round(progress * 100) + ' %');
     },
     onDone(r) {
       g.putImageData(new ImageData(new Uint8ClampedArray(r.rgba), r.width, r.height), 0, 0);
@@ -608,6 +623,14 @@
     if (wasOnTg && !on) close(true);
     else if (on && lastTalker && !talker) close(false);
     if (on && talker && S.rxBusy && !call) call = talker;
+    const el = on && s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
+    if (talker !== talkCall) {
+      talkCall = talker;
+      lateOk = !!talker;
+      talkStart = talker && el !== null ? performance.now() - el * 1000 : null;
+    } else if (talker && talkStart === null && el !== null) {
+      talkStart = performance.now() - el * 1000;
+    }
     wasOnTg = on;
     lastTalker = talker;
   });

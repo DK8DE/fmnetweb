@@ -67,6 +67,64 @@ def test_join_mid_image():
     assert all(d["mode"] == "martin1" for d in r["done"])
 
 
+def _late(mode, frac, err_ms=0):
+    """Einstieg nach frac der Sendung; liefert (Ergebnis, erwartete erste Zeile)."""
+    from math import ceil
+    sig = "enc(%r)" % mode
+    r = decode("""const p = %s; const cut = Math.floor(p.length * %r);
+                  out(decodeAll(p.subarray(cut), { late: lateLineAt(cut / 16, %r) }));"""
+               % (sig, frac, err_ms))
+    w, h = SIZES[mode]
+    line_ms = {"robot36": 150.0, "martin1": 446.446}[mode]
+    total_ms = 910 + h * line_ms
+    first = ceil((total_ms * frac - 910) / line_ms)
+    return r, first
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+def test_late_join_decodes_rest_at_right_place(mode):
+    r, first = _late(mode, 0.4)
+    assert len(r["done"]) == 1
+    d = r["done"][0]
+    assert d["mode"] == mode and d["partial"] is True
+    y0 = d["firstLine"]
+    assert first <= y0 <= first + 2          # erste ganze Zeile nach dem Einstieg
+    w, h = SIZES[mode]
+    lo = (y0 + 2) * w * 4
+    assert mean_abs_diff(d["rgba"][lo:], ref(mode)[lo:]) <= 8
+    assert all(edges_ok(d["rgba"], mode))    # unteres Viertel ohne Versatz
+    assert all(v == 0 for i, v in enumerate(d["rgba"][:y0 * w * 4]) if i % 4 != 3)
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+def test_late_join_tolerates_timing_error(mode):
+    r, first = _late(mode, 0.6, err_ms=300)
+    assert len(r["done"]) == 1
+    d = r["done"][0]
+    assert abs(d["firstLine"] - first) <= 4
+    assert all(edges_ok(d["rgba"], mode))
+
+
+def test_late_join_robot36_keeps_chroma_parity():
+    # Zeitfehler von einer Zeile: die Parität kommt aus dem Signal, die Farben stimmen
+    r, first = _late("robot36", 0.3, err_ms=150)
+    d = r["done"][0]
+    w, h = SIZES["robot36"]
+    lo = (d["firstLine"] + 2) * w * 4
+    hi = (h // 2 - 2) * w * 4                # Farbbalken
+    assert mean_abs_diff(d["rgba"][lo:hi], ref("robot36")[lo:hi]) <= 8
+
+
+def test_late_join_needs_lineat_and_ignores_noise():
+    r = decode("""out(decodeAll(noise(5, -20, 9), { late: lateLineAt(10000, 0) }));""")
+    assert r["starts"] == [] and r["done"] == []
+
+
+def test_late_join_not_used_after_vis_start():
+    r = decode("""out(decodeAll(enc('martin1'), { late: lateLineAt(0, 0) }));""")
+    assert r["lines"] == [0] and r["done"][0]["partial"] is False
+
+
 def test_finish_partial():
     r = decode("""const p = enc('robot36');
                   out(decodeAll(p.subarray(0, Math.floor(p.length * 0.5)),

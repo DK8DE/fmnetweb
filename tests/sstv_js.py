@@ -64,12 +64,19 @@ function noise(seconds, dbfs, seed) { const r = rng(seed); const n = Math.round(
   for (let i = 0; i < n; i++) o[i] = Math.round((r() * 2 - 1) * a); return o; }
 function img(mode) { const m = FMNW_SSTV_MODES.MODES[mode]; return testImage(m.width, m.height); }
 function enc(mode) { return FMNW_SSTV_ENC.encode(mode, img(mode)); }
+// Später Einstieg: lineAt aus der wahren Zeit seit Sendebeginn (skipMs abgeschnitten, errMs Fehler)
+function lateLineAt(skipMs, errMs) { let pushed = 0;
+  return { add: (n) => { pushed += n; },
+           fn: (mode, ageMs) => (skipMs + pushed / 16 - ageMs + (errMs || 0) - FMNW_SSTV_MODES.VIS_MS) / mode.lineMs }; }
 function decodeAll(pcm, opts) { const o = opts || {}; const blk = o.block || 320; const res = []; const starts = [];
-  const d = new FMNW_SSTV_DEC.Decoder({ onStart: (i) => starts.push(i.mode.id), onDone: (r) => res.push(r) });
-  for (let i = 0; i < pcm.length; i += blk) d.push(pcm.subarray(i, i + blk));
+  const lines = []; const late = o.late || null;
+  const d = new FMNW_SSTV_DEC.Decoder({ onStart: (i) => { starts.push(i.mode.id); lines.push(i.y0); },
+    onDone: (r) => res.push(r), lineAt: late ? late.fn : undefined });
+  for (let i = 0; i < pcm.length; i += blk) { const c = pcm.subarray(i, i + blk); if (late) late.add(c.length); d.push(c); }
   d.finish();   // Sender fertig (talker_stop)
   if (o.then) { for (let i = 0; i < o.then.length; i += blk) d.push(o.then.subarray(i, i + blk)); d.finish(); }
-  return { starts: starts, done: res.map((r) => ({ mode: r.mode.id, partial: r.partial, slantPpm: r.slantPpm,
+  return { starts: starts, lines: lines, done: res.map((r) => ({ mode: r.mode.id, partial: r.partial,
+    firstLine: r.firstLine, slantPpm: r.slantPpm,
     width: r.width, height: r.height, rgba: Buffer.from(r.rgba.buffer, r.rgba.byteOffset, r.rgba.byteLength).toString('base64') })) }; }
 """
 

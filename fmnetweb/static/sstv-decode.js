@@ -12,7 +12,12 @@
  *  4. Schräglage: mittlere Zeilenlänge aus aufeinanderfolgenden Ankern
  *     (Ausreißer verworfen). Am Ende werden die Anker geglättet
  *     (Median der Abweichungen über 9 Zeilen, erhält Sprünge) und das Bild
- *     neu berechnet. */
+ *     neu berechnet.
+ *  5. Später Einstieg (nur mit opts.lineAt): Ohne VIS erkennt der Decoder
+ *     den Modus an vier gleichmäßigen Sync-Impulsen im Zeilenabstand. Die
+ *     Zeilennummer liefert lineAt(mode, ageMs) aus der Zeit seit Beginn der
+ *     Sendung (ageMs: wie lange der erste dieser Impulse her ist). Zeilen
+ *     davor bleiben schwarz. */
 'use strict';
 (function (root) {
   const M = (typeof module !== 'undefined' && module.exports)
@@ -27,6 +32,9 @@
   const SMOOTH_MS = 5;        // Glättung für die VIS-Erkennung
   const MIN_LEADER_MS = 100;
   const VIS_START_EXTRA_MS = 40;  // so viel länger darf der VIS-Startton sein
+  const TRAIN_LINES = 4;      // später Einstieg: so viele Syncs im Zeilenabstand
+  const TRAIN_TOL_MS = 2;     // erlaubte Abweichung je Zeilenabstand
+  const TRAIN_KEEP_MS = 2500; // so viel Frequenzspur bleibt für die Suche erhalten
 
   function lowpassTaps(n, fc, rate) {
     const h = new Float64Array(n);
@@ -56,6 +64,7 @@
       this.onStart = o.onStart || (() => {});
       this.onLine = o.onLine || (() => {});
       this.onDone = o.onDone || (() => {});
+      this.lineAt = o.lineAt || null;
       this.taps = lowpassTaps(LP_TAPS, LP_CUT, this.rate);
       this.reset();
     }
@@ -77,6 +86,9 @@
       this.prevSm = 0;
       this.cand = null;
       this.img = null;
+      this.ts = 0;                                  // Sync-Suche (später Einstieg)
+      this.tRun = 0;                                // Länge des laufenden Sync-Tons
+      this.pulses = [];                             // [{end, len}] gefundene Sync-Impulse
     }
 
     // --- Frequenzspur ------------------------------------------------------
@@ -146,7 +158,8 @@
     work() {
       for (;;) {
         if (this.state === 'idle') {
-          if (!this.findVis()) return;
+          if (this.findVis()) continue;
+          if (!this.lineAt || !this.findTrain()) return;
         } else if (!this.nextLine(false)) {
           return;
         }
@@ -174,7 +187,9 @@
         }
         if (this.scan < this.off + half) this.scan = this.off + half;
         if (this.scan + half >= this.len) {
-          this.compact(this.scan - this.ms(1000));
+          let keep = this.scan - this.ms(1000);
+          if (this.lineAt) keep = Math.min(keep, this.ts - this.ms(TRAIN_KEEP_MS));
+          this.compact(keep);
           return false;
         }
         const sm = this.mean(this.scan - half, this.scan + half);
@@ -226,18 +241,70 @@
       return M.byVis(code);
     }
 
+    // --- Später Einstieg: Sync-Impulse im Zeilenabstand -----------------------
+    findTrain() {
+      if (this.ts < this.off) this.ts = this.off;
+      if (this.ts < this.scan - this.ms(TRAIN_KEEP_MS)) this.ts = Math.round(this.scan - this.ms(TRAIN_KEEP_MS));
+      for (; this.ts < this.len; this.ts++) {
+        if (this.f(this.ts) < SYNC_THRESH) { this.tRun++; continue; }
+        if (this.tRun > 0) {
+          const p = { end: this.ts, len: this.tRun };
+          this.tRun = 0;
+          const old = this.ts - this.ms(TRAIN_KEEP_MS);
+          while (this.pulses.length && this.pulses[0].end < old) this.pulses.shift();
+          this.pulses.push(p);
+          if (this.checkTrain(p)) { this.ts++; return true; }
+        }
+      }
+      return false;
+    }
+
+    // Passt der neue Impuls p mit drei Vorgängern im Zeilenabstand zu einem Modus?
+    checkTrain(p) {
+      const tol = this.ms(TRAIN_TOL_MS);
+      for (const mode of Object.values(M.MODES)) {
+        const L = this.ms(mode.syncMs);
+        const fits = (q) => q.len >= 0.5 * L && q.len <= 1.8 * L;
+        if (!fits(p)) continue;
+        const P = this.ms(mode.lineMs);
+        let first = p, ok = true;
+        for (let i = 1; i < TRAIN_LINES && ok; i++) {
+          const want = p.end - i * P;
+          const q = this.pulses.find((e) => Math.abs(e.end - want) <= tol && fits(e));
+          if (q) first = q; else ok = false;
+        }
+        if (!ok) continue;
+        const a = first.end - L;                     // Beginn des ersten Syncs
+        let y0 = this.lineAt(mode, (this.len - a) * 1000 / this.rate);
+        if (typeof y0 !== 'number' || !isFinite(y0)) { this.pulses = []; return false; }
+        y0 = Math.max(0, Math.min(mode.height - TRAIN_LINES, Math.round(y0)));
+        if (mode.id === 'robot36') {
+          // Trenner nach Y: 1500 Hz in geraden, 2300 Hz in ungeraden Zeilen
+          const sep = this.mean(a + this.ms(100.5), a + this.ms(104));
+          const par = sep < 1900 ? 0 : 1;
+          if ((y0 & 1) !== par) y0 += y0 + 1 < mode.height ? 1 : -1;
+        }
+        this.pulses = [];
+        this.startImage(mode, a, y0);
+        return true;
+      }
+      return false;
+    }
+
     // --- Bild --------------------------------------------------------------
-    startImage(mode, t0) {
+    // t0: Beginn des Syncs von Zeile y0 (0 nach VIS, sonst später Einstieg)
+    startImage(mode, t0, y0) {
       const P0 = this.ms(mode.lineMs);
+      y0 = y0 || 0;
       this.img = {
-        mode: mode, t0: t0, P0: P0, rate: 1, y: 0,
+        mode: mode, t0: t0 - y0 * P0, P0: P0, rate: 1, y: y0, y0: y0,
         anchor: new Float64Array(mode.height), found: new Uint8Array(mode.height),
         vals: new Array(mode.height), missed: 0, diffs: [],
         rgba: new Uint8ClampedArray(mode.width * mode.height * 4),
       };
       for (let i = 3; i < this.img.rgba.length; i += 4) this.img.rgba[i] = 255;
       this.state = 'rx';
-      this.onStart({ mode: mode });
+      this.onStart({ mode: mode, y0: y0 });
     }
 
     // Zeile y verarbeiten, sobald genug Daten da sind. force: mit dem, was da ist.
@@ -247,7 +314,7 @@
       if (im.y >= mode.height) { this.finalize(); return true; }
       const y = im.y;
       const P = im.P0 * im.rate;
-      const pred = y === 0 ? im.t0 : im.anchor[y - 1] + P;
+      const pred = y === im.y0 ? im.t0 + y * im.P0 : im.anchor[y - 1] + P;
       // Fenster wächst nach verfehlten Zeilen (mehrere Blockverluste hintereinander)
       const W = Math.min(this.ms(SEARCH_MS) * (1 + im.missed), P * 0.45);
       const L = this.ms(mode.syncMs);
@@ -431,19 +498,20 @@
       const im = this.img;
       const mode = im.mode;
       const Y = im.y;
-      const end = Y > 0 ? im.anchor[Y - 1] + im.P0 * im.rate : im.t0;
-      if (Y >= mode.height * 0.1) {
+      const Y0 = im.y0;
+      const end = Y > Y0 ? im.anchor[Y - 1] + im.P0 * im.rate : im.t0 + Y0 * im.P0;
+      if (Y - Y0 >= mode.height * 0.1) {
         const P = im.P0 * im.rate;
         const res = new Float64Array(Y);
-        for (let y = 0; y < Y; y++) res[y] = im.anchor[y] - (im.t0 + y * P);
+        for (let y = Y0; y < Y; y++) res[y] = im.anchor[y] - (im.t0 + y * P);
         const tol = this.ms(2);
         let lastRes = null;
-        for (let y = 0; y < Y; y++) {
+        for (let y = Y0; y < Y; y++) {
           // Glätten nur innerhalb desselben Abschnitts (Sprünge bleiben erhalten)
           let a;
           if (im.found[y]) {
             const near = [];
-            for (let j = Math.max(0, y - 4); j <= Math.min(Y - 1, y + 4); j++) {
+            for (let j = Math.max(Y0, y - 4); j <= Math.min(Y - 1, y + 4); j++) {
               if (im.found[j] && Math.abs(res[j] - res[y]) <= tol) near.push(res[j]);
             }
             lastRes = median(near);
@@ -453,16 +521,19 @@
           }
           im.vals[y] = this.readLine(mode, y, a, im.rate);
         }
-        for (let y = 0; y < Y; y++) if (this.damaged(y)) this.repair(y);
-        for (let y = 0; y < Y; y++) this.paintRow(y);
+        for (let y = Y0; y < Y; y++) if (this.damaged(y)) this.repair(y);
+        for (let y = Y0; y < Y; y++) this.paintRow(y);
         this.onDone({
           mode: mode, width: mode.width, height: mode.height, rgba: im.rgba,
-          partial: Y < mode.height, slantPpm: Math.round((im.rate - 1) * 1e6),
+          partial: Y < mode.height || Y0 > 0, firstLine: Y0, slantPpm: Math.round((im.rate - 1) * 1e6),
         });
       }
       this.img = null;
       this.state = 'idle';
       this.scan = Math.max(this.scan, Math.round(end));
+      this.ts = Math.max(this.ts, Math.round(end));
+      this.tRun = 0;
+      this.pulses = [];
       this.leaderRun = 0;
       this.sinceLeader = 1e9;
       this.prevSm = 0;

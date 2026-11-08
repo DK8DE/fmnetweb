@@ -27,7 +27,7 @@
 set -euo pipefail
 
 # Wird von make-release.sh mit der Programmversion abgeglichen.
-INSTALLER_VERSION="1.7.7"
+INSTALLER_VERSION="1.7.8"
 
 BASE_URL="${FMNW_BASE_URL:-https://df6ax.de/fmnetweb}"
 BASE_URL="${BASE_URL%/}"
