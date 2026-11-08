@@ -654,6 +654,9 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .sstv-row select { flex: 1 1 auto; min-height: 36px; border: 1px solid var(--line);
   border-radius: 7px; background: var(--panel); padding: 2px 6px; }
 .sstv-check { display: flex; align-items: center; gap: 6px; margin: 8px 2px 2px; font-size: 14px; }
+.sstv-text { display: block; width: 100%; box-sizing: border-box; min-height: 36px; margin-top: 6px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: inherit;
+  padding: 4px 8px; font-size: 15px; }
 .sstv-progress { height: 8px; margin-top: 8px; border-radius: 4px; background: var(--rx-dim); overflow: hidden; }
 .sstv-progress > div { height: 100%; width: 0; background: var(--ptt); }
 .sstv-preview { max-width: 240px; margin: 0 auto; }

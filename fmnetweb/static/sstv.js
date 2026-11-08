@@ -85,6 +85,7 @@
   if (!F || !S || !M || !ENC || !IMG) return;
 
   const LS_CALL = 'fmnw-sstv-callsign';
+  const LS_TEXT = 'fmnw-sstv-text';
   const MAX_EDGE = 1600;   // reicht für 320×256, spart Speicher am Handy
   const CONFIRM_MS = 2000;
   const MARGIN_S = 5;
@@ -147,6 +148,28 @@
     g.fillText(call, 6, 6);
   }
 
+  // Freitext unten mittig; Schrift wird verkleinert, bis er in die Breite passt
+  function drawText(g, w, h) {
+    const text = $('sstv-text').value.trim();
+    if (!text) return;
+    let size = Math.round(h / 12);
+    const min = Math.max(8, Math.round(h / 24));
+    for (;;) {
+      g.font = 'bold ' + size + 'px system-ui, sans-serif';
+      if (size <= min || g.measureText(text).width <= w - 12) break;
+      size--;
+    }
+    g.textAlign = 'center';
+    g.textBaseline = 'bottom';
+    g.lineJoin = 'round';
+    g.lineWidth = 3;
+    g.strokeStyle = '#000';
+    g.fillStyle = '#fff';
+    g.strokeText(text, w / 2, h - 6, w - 12);
+    g.fillText(text, w / 2, h - 6, w - 12);
+    g.textAlign = 'start';
+  }
+
   // Vorschau = genau das Bild, das gesendet wird
   function renderPreview() {
     const m = mode();
@@ -159,6 +182,7 @@
     const px = IMG.fitImage(source, m.width, m.height);
     g.putImageData(new ImageData(px, m.width, m.height), 0, 0);
     drawCallsign(g, m.width, m.height);
+    drawText(g, m.width, m.height);
   }
 
   function framePixels() {
@@ -210,6 +234,7 @@
     $('sstv-pick').disabled = on;
     $('sstv-mode').disabled = on;
     $('sstv-callsign').disabled = on;
+    $('sstv-text').disabled = on;
     if (!on) $('sstv-tx-bar').style.width = '0';
   }
 
@@ -311,6 +336,9 @@
     const cb = $('sstv-callsign');
     cb.checked = lsGet(LS_CALL) !== '0';
     cb.addEventListener('change', () => { lsSet(LS_CALL, cb.checked ? '1' : '0'); renderPreview(); });
+    const tf = $('sstv-text');
+    tf.value = lsGet(LS_TEXT) || '';
+    tf.addEventListener('input', () => { lsSet(LS_TEXT, tf.value); renderPreview(); });
     $('sstv-mode').addEventListener('change', () => { renderPreview(); update(); });
     $('sstv-pick').addEventListener('click', () => $('sstv-file').click());
     $('sstv-file').addEventListener('change', () => {
