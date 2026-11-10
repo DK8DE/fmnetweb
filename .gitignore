@@ -8,3 +8,4 @@ __pycache__/
 echo.wav
 tests/devtls/
 .playwright-mcp/
+tests/live.df6ax.local.json
