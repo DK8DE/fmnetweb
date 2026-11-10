@@ -1,6 +1,8 @@
-"""Live-Test gegen das FM-Funknetz: Login, TG 9990, 3 s Sinus senden, Echo aufnehmen.
+"""Live-Test gegen einen SvxReflector: Login, Test-TG (Standard 9990), 3 s Sinus senden,
+Echo aufnehmen.
 
 Aufruf: python tools/livetest.py tests/live.local.json [--seconds 30] [--out echo.wav]
+                                [--host H] [--port P] [--tg 9998]
 """
 from __future__ import annotations
 
@@ -51,7 +53,7 @@ def write_wav(path: Path, pcm: bytes) -> None:
 
 async def run(args: argparse.Namespace) -> int:
     cfg = C.load(Path(args.config))
-    cfg = dataclasses.replace(cfg, default_tg=TEST_TG, monitor_tgs=[TEST_TG])
+    cfg = dataclasses.replace(cfg, default_tg=args.tg, monitor_tgs=[args.tg])
     if args.host:
         cfg = dataclasses.replace(cfg, servers=[args.host])
     if args.port:
@@ -75,10 +77,10 @@ async def run(args: argparse.Namespace) -> int:
         print("Ereignis: %s %s" % (name, data))
         if name == "state" and data["state"] == "verbunden":
             connected.set()
-        elif name == "talker_start" and data["tg"] == TEST_TG \
+        elif name == "talker_start" and data["tg"] == args.tg \
                 and data["callsign"].upper() != own:
             state["talker_seen"] = True
-        elif name == "talker_stop" and data["tg"] == TEST_TG \
+        elif name == "talker_stop" and data["tg"] == args.tg \
                 and data["callsign"].upper() != own and pcm_chunks:
             echo_done.set()
 
@@ -118,12 +120,12 @@ async def run(args: argparse.Namespace) -> int:
         write_wav(Path(args.out), pcm)
         secs = len(pcm) / 2.0 / RATE
         if pcm:
-            result = "OK: Login, TG %d, Echo empfangen (%s s)" % (TEST_TG, _fmt_s(secs))
+            result = "OK: Login, TG %d, Echo empfangen (%s s)" % (args.tg, _fmt_s(secs))
             code = 0
         elif state["talker_seen"]:
-            result = "FEHLER: Sprecher auf TG %d, aber kein Audio empfangen" % TEST_TG
+            result = "FEHLER: Sprecher auf TG %d, aber kein Audio empfangen" % args.tg
         else:
-            result = "FEHLER: Kein Echo empfangen (Login ok, TG %d)" % TEST_TG
+            result = "FEHLER: Kein Echo empfangen (Login ok, TG %d)" % args.tg
     finally:
         await client.stop()
     print(result)
@@ -131,12 +133,13 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description="Live-Test FM-Funknetz")
+    ap = argparse.ArgumentParser(description="Live-Test SvxReflector")
     ap.add_argument("config", help="Config-JSON (Rufzeichen, Auth-Key)")
     ap.add_argument("--seconds", type=float, default=30.0, help="Gesamtzeit (Standard 30)")
     ap.add_argument("--out", default="echo.wav", help="Ausgabedatei (Standard echo.wav)")
     ap.add_argument("--host", help="Server überschreiben (Test)")
     ap.add_argument("--port", type=int, help="Port überschreiben (Test)")
+    ap.add_argument("--tg", type=int, default=TEST_TG, help="Test-TG (Standard 9990)")
     return ap.parse_args(argv)
 
 

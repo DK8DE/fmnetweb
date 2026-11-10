@@ -52,6 +52,24 @@ async def test_livetest_ok_against_fake(tmp_path, capsys):
     assert (P.TG_MONITOR, {"tgs": {9990}}) in fake.received
 
 
+async def test_livetest_uses_tg_option(tmp_path, capsys):
+    fake = FakeReflector(auth_key="geheim")
+    await fake.start()
+    echo = asyncio.ensure_future(_echo(fake, tg=9998))
+    try:
+        code = await livetest.run(livetest.parse_args(
+            [str(_cfg(tmp_path)), "--host", "127.0.0.1", "--port", str(fake.port),
+             "--seconds", "15", "--out", str(tmp_path / "e.wav"), "--tg", "9998"]))
+        await echo
+    finally:
+        await fake.stop()
+    text = capsys.readouterr().out
+    assert code == 0
+    assert "OK: Login, TG 9998, Echo empfangen" in text
+    assert (P.SELECT_TG, {"tg": 9998}) in fake.received
+    assert (P.TG_MONITOR, {"tgs": {9998}}) in fake.received
+
+
 async def test_livetest_fails_without_echo(tmp_path, capsys):
     fake = FakeReflector(auth_key="geheim")
     await fake.start()
