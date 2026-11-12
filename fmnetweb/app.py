@@ -417,7 +417,7 @@ class Station:
             if _is_int(tg):
                 self._talk_end[tg] = self._wall()
             self._history_stop(tg)
-            self.scanner.on_talker_stop(tg)
+            self.scanner.on_talker_stop(tg, self.reflector.current_tg)
         elif name == "state":
             if data.get("state") != CONNECTED:
                 self._rx_open.clear()  # Abbruch: kein talker_stop mehr zu erwarten

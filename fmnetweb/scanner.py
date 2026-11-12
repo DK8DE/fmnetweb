@@ -6,7 +6,12 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 
 class Scanner:
-    """Suchlauf: springt auf aktive TGs, haelt danach hold_s Sekunden.
+    """Suchlauf: springt auf aktive TGs und bleibt dort hold_s Sekunden.
+
+    Die Haltezeit zählt ab dem Sprung und wird nicht verlängert, wenn auf der
+    TG weiter gesprochen wird (sonst hinge der Suchlauf in jedem QSO fest).
+    Danach geht es zur nächsten aktiven TG, sobald auf der aktuellen gerade
+    niemand spricht.
 
     Zwei Quellen: die Monitor-TGs (Sprechermeldungen des Reflektors) oder das
     ganze Netz (Liste „Jetzt aktiv“, set_net_active). TGs in ``exclude``
@@ -56,31 +61,21 @@ class Scanner:
     def _jump(self, tg: int) -> None:
         self._select(tg)
         self.holding_tg = tg
-        self._hold_started = None
+        self._hold_started = self._clock()
 
     def on_talker_start(self, tg: int, current_tg: Optional[int]) -> None:
         self._talkers[tg] = True
-        if self.holding_tg == tg:
-            self._hold_started = None
-            return
         if self._can_jump(tg, current_tg):
             self._jump(tg)
 
-    def on_talker_stop(self, tg: int) -> None:
+    def on_talker_stop(self, tg: int, current_tg: Optional[int] = None) -> None:
         self._talkers[tg] = False
-        if self.holding_tg == tg:
-            self._hold_started = self._clock()
+        if current_tg is not None and tg == current_tg:
+            self.tick(current_tg)   # Haltezeit schon um: gleich weiter
 
     def set_net_active(self, tgs: Iterable[int], current_tg: Optional[int]) -> None:
-        """Aktive TGs im Netz (neueste zuerst). Im Netz-Modus wird sofort gesprungen.
-
-        Beim Sprung mitten in einen Durchgang meldet der Reflektor den Sprecher
-        nicht immer; endet der Betrieb laut Liste, beginnt die Haltezeit."""
+        """Aktive TGs im Netz (neueste zuerst). Im Netz-Modus wird sofort gesprungen."""
         self._net_active = list(dict.fromkeys(tgs))
-        h = self.holding_tg
-        if (h is not None and self._hold_started is None
-                and h not in self._net_active and not self._talkers.get(h, False)):
-            self._hold_started = self._clock()
         if self.net:
             self.tick(current_tg)
 
@@ -94,11 +89,11 @@ class Scanner:
 
     def tick(self, current_tg: Optional[int]) -> None:
         if self.holding_tg is not None:
-            if (self._hold_started is not None
-                    and self._clock() - self._hold_started >= self.hold_s):
-                self.holding_tg = None
-                self._hold_started = None
-            return
+            if (self._hold_started is None
+                    or self._clock() - self._hold_started < self.hold_s):
+                return
+            self.holding_tg = None
+            self._hold_started = None
         if not self.enabled:
             return
         for tg in self._candidates():

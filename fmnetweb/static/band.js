@@ -10,7 +10,7 @@
   const F = window.FMNW;
   if (!F || !$('band')) return;
 
-  const FADE_MS = 90 * 1000;         // so lange glimmt eine TG nach
+  const FADE_MS = 15 * 1000;         // so lange glimmt eine TG nach
   const ZOOMS = [0, 6, 12, 24];      // Streifenbreite in px, 0 = ganzes Band
   const HIT_PX = 16;                 // Fingerbreite für „nächster leuchtender Streifen“
   const LS_ZOOM = 'fmnw-band-zoom';

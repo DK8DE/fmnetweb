@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.8.0 · Frank, DF6AX · Lamspringe  
+Version 1.8.1 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -122,7 +122,7 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
-5. "📶 Scanner": ein Band mit einem Streifen je Talkgroup des FM-Funknetzes, nach Nummer sortiert. Wo gerade gesprochen wird, leuchtet der Streifen; nach dem Ende glimmt er noch etwa anderthalb Minuten nach. Die eingestellte TG hat weiße Balken oben und unten, eine TG, die der Suchlauf gerade hält, gelbe. Antippen wechselt auf die TG; es zählt der nächste leuchtende Streifen in Fingerbreite, du musst also nicht genau treffen. Mit der Maus zeigt die Zeile darunter TG, Name und Sprecher. "−", "Alles" und "+" zoomen das Band; vergrößert lässt es sich seitlich schieben. Darunter: "Suchlauf starten/stoppen" und die Wahl, worüber der Suchlauf läuft: "Monitor-TGs" (wie bisher) oder "Ganzes Netz" (jede TG, auf der gerade jemand spricht, außer TG 26599). Die Wahl bleibt gespeichert.
+5. "📶 Scanner": ein Band mit einem Streifen je Talkgroup des FM-Funknetzes, nach Nummer sortiert. Wo gerade gesprochen wird, leuchtet der Streifen; nach dem Ende glimmt er noch etwa 15 Sekunden nach. Die eingestellte TG hat weiße Balken oben und unten, eine TG, die der Suchlauf gerade hält, gelbe. Antippen wechselt auf die TG; es zählt der nächste leuchtende Streifen in Fingerbreite, du musst also nicht genau treffen. Mit der Maus zeigt die Zeile darunter TG, Name und Sprecher. "−", "Alles" und "+" zoomen das Band; vergrößert lässt es sich seitlich schieben. Darunter: "Suchlauf starten/stoppen" und die Wahl, worüber der Suchlauf läuft: "Monitor-TGs" (wie bisher) oder "Ganzes Netz" (jede TG, auf der gerade jemand spricht, außer TG 26599). Die Wahl bleibt gespeichert.
 6. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
 6. "Ton (Lautstärke, Mikrofon, Lautsprecher)": eingeklappt. Hier stellst du die Lautstärke ein und wählst Mikrofon und Lautsprecher. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
 7. "RC-28 Drehgeber": nur am PC in Chrome, Edge, Opera und Vivaldi (siehe unten).
@@ -144,7 +144,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
-- Suchlauf: wechselt über die Monitor-TGs oder, mit "Ganzes Netz" im Scanner, über alle aktiven TGs und bleibt bei Aktivität für die eingestellte Haltezeit.
+- Suchlauf: wechselt über die Monitor-TGs oder, mit "Ganzes Netz" im Scanner, über alle aktiven TGs. Auf jeder TG bleibt er die eingestellte Haltezeit, gezählt ab dem Wechsel; danach geht es zur nächsten aktiven TG, sobald auf der aktuellen gerade niemand spricht. Ein laufendes QSO verlängert die Haltezeit nicht.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
 
