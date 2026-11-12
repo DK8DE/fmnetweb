@@ -5,7 +5,7 @@ import pytest
 
 from tests.sstv_js import decode, edge_columns, mean_abs_diff, test_image
 
-SIZES = {"robot36": (320, 240), "martin1": (320, 256)}
+SIZES = {"robot36": (320, 240), "robot72": (320, 240), "martin1": (320, 256)}
 _ref: dict = {}
 
 
@@ -20,7 +20,7 @@ def edges_ok(rgba: bytes, mode: str, tol: int = 2) -> list:
     return [abs(c - w // 2) <= tol for c in edge_columns(rgba, w, h)]
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
 def test_roundtrip_clean(mode):
     r = decode("out(decodeAll(enc(%r)));" % mode)
     assert r["starts"] == [mode]
@@ -32,7 +32,7 @@ def test_roundtrip_clean(mode):
     assert all(edges_ok(d["rgba"], mode))
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
 @pytest.mark.parametrize("factor", [1.001, 0.999])
 def test_slant_plus_minus_01_percent(mode, factor):
     r = decode("out(decodeAll(resample(enc(%r), %r)));" % (mode, factor))
@@ -44,7 +44,7 @@ def test_slant_plus_minus_01_percent(mode, factor):
     assert abs(d["slantPpm"] - (1 / factor - 1) * 1e6) <= 200
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
 def test_dropped_blocks(mode):
     r = decode("out(decodeAll(dropBlocks(enc(%r), 0.02, 1)));" % mode)
     assert len(r["done"]) == 1
@@ -75,13 +75,13 @@ def _late(mode, frac, err_ms=0):
                   out(decodeAll(p.subarray(cut), { late: lateLineAt(cut / 16, %r) }));"""
                % (sig, frac, err_ms))
     w, h = SIZES[mode]
-    line_ms = {"robot36": 150.0, "martin1": 446.446}[mode]
+    line_ms = {"robot36": 150.0, "robot72": 300.0, "martin1": 446.446}[mode]
     total_ms = 910 + h * line_ms
     first = ceil((total_ms * frac - 910) / line_ms)
     return r, first
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
 def test_late_join_decodes_rest_at_right_place(mode):
     r, first = _late(mode, 0.4)
     assert len(r["done"]) == 1
@@ -96,7 +96,7 @@ def test_late_join_decodes_rest_at_right_place(mode):
     assert all(v == 0 for i, v in enumerate(d["rgba"][:y0 * w * 4]) if i % 4 != 3)
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
 def test_late_join_tolerates_timing_error(mode):
     r, first = _late(mode, 0.6, err_ms=300)
     assert len(r["done"]) == 1
@@ -192,7 +192,7 @@ def test_robot36_last_row_and_right_column_clean():
             assert max(d[i:i + 3]) <= 40, ("schwarzer Balken", x, y, tuple(d[i:i + 3]))
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
 def test_vis_with_long_start_bit(mode):
     # Gemessen an einer echten Sendung (DG2QAA-TRX, Martin 1, 2026-11-01): der Startton
     # nach dem Vorspann dauert 60 ms statt 30 ms, die Bits danach haben Normallänge.
@@ -206,3 +206,94 @@ def test_vis_with_long_start_bit(mode):
     assert d["partial"] is False
     assert mean_abs_diff(d["rgba"], ref(mode)) <= 6
     assert all(edges_ok(d["rgba"], mode))
+
+
+# --- Wiedereinstieg und Moduswechsel im laufenden Durchgang ----------------------
+
+def test_mode_switch_with_vis_mid_image():
+    # Martin-Bild nach 40 % abgebrochen, sofort Robot36 mit VIS (kein talker_stop dazwischen)
+    r = decode("""const m = enc('martin1');
+                  out(decodeAll(concat(m.subarray(0, Math.floor(m.length * 0.4)), enc('robot36'))));""")
+    assert r["starts"] == ["martin1", "robot36"]
+    assert [d["mode"] for d in r["done"]] == ["martin1", "robot36"]
+    assert r["done"][0]["partial"] is True
+    d = r["done"][1]
+    assert d["partial"] is False
+    assert mean_abs_diff(d["rgba"], ref("robot36")) <= 6
+
+
+def test_mode_switch_without_vis_mid_image():
+    # Martin-Bild läuft, dann Robot36-Zeilen ohne VIS: Wechsel am Zeilentakt
+    r = decode("""const m = enc('martin1'), p = enc('robot36'); const vis = 910 * 16;
+                  out(decodeAll(concat(m.subarray(0, Math.floor(m.length * 0.3)),
+                                       p.subarray(vis + 40 * 150 * 16)), { late: blindLineAt }));""")
+    assert r["starts"] == ["martin1", "robot36"]
+    d = r["done"][1]
+    assert d["mode"] == "robot36" and d["blind"] is True
+    w, h = SIZES["robot36"]
+    lo = (d["firstLine"] + 2) * w * 4
+    assert d["firstLine"] <= 42                     # letzte Zeile unten, also ab etwa Zeile 40
+    assert mean_abs_diff(d["rgba"][lo:], ref("robot36")[lo:]) <= 8
+
+
+def test_robot72_while_robot36_runs():
+    # Robot36 hat doppelt so viele Syncs: der Robot72-Takt darin zählt nicht, echtes Robot72 schon
+    r = decode("""const a = enc('robot36'), b = enc('robot72'); const vis = 910 * 16;
+                  out(decodeAll(concat(a.subarray(0, Math.floor(a.length * 0.5)), b.subarray(vis)),
+                                { late: blindLineAt }));""")
+    assert r["starts"] == ["robot36", "robot72"]
+    d = r["done"][1]
+    assert d["mode"] == "robot72" and d["firstLine"] == 0 and d["partial"] is False
+    assert mean_abs_diff(d["rgba"][4 * 320 * 4:], ref("robot72")[4 * 320 * 4:]) <= 8
+
+
+def test_robot36_alone_never_switches_to_robot72():
+    r = decode("out(decodeAll(enc('robot36'), { late: blindLineAt }));")
+    assert r["starts"] == ["robot36"]
+
+
+def test_second_image_in_same_transmission_without_vis():
+    # Zweites Bild im selben Durchgang, VIS verpasst: Lage unbekannt, Rest unten ausgerichtet
+    r = decode("""const p = enc('robot36'); const vis = 910 * 16;
+                  out(decodeAll(concat(p, p.subarray(vis + 100 * 150 * 16)), { late: blindLineAt }));""")
+    assert r["starts"] == ["robot36", "robot36"]
+    d = r["done"][1]
+    assert d["blind"] is True and abs(d["firstLine"] - 100) <= 2
+    w, h = SIZES["robot36"]
+    lo = (d["firstLine"] + 2) * w * 4
+    assert mean_abs_diff(d["rgba"][lo:], ref("robot36")[lo:]) <= 8
+    assert all(edges_ok(d["rgba"], "robot36"))
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+def test_late_join_with_implausible_time_still_decodes(mode):
+    # Zeitangabe weit hinter dem Bildende (z. B. lange Vorlaufzeit): früher kein Bild
+    r = decode("""const p = enc(%r); const cut = Math.floor(p.length * 0.5);
+                  out(decodeAll(p.subarray(cut), { late: lateLineAt(cut / 16, 600000) }));""" % mode)
+    assert len(r["done"]) == 1
+    d = r["done"][0]
+    assert d["blind"] is True
+    w, h = SIZES[mode]
+    lo = (d["firstLine"] + 2) * w * 4
+    assert mean_abs_diff(d["rgba"][lo:], ref(mode)[lo:]) <= 8
+
+
+def test_unknown_vis_reported():
+    # Scottie S1 (VIS 60) wird nicht unterstützt: Meldung statt Schweigen
+    r = decode("""const segs = FMNW_SSTV_MODES.visSegments(60);
+      const pcm = concat(tones(segs), tones([{ f: 1500, ms: 2000 }]));
+      const seen = [];
+      const d = new FMNW_SSTV_DEC.Decoder({ onUnknown: (u) => seen.push(u) });
+      for (let i = 0; i < pcm.length; i += 320) d.push(pcm.subarray(i, i + 320));
+      out({ starts: [], done: [], seen: seen });""")
+    assert r["seen"] == [{"vis": 60, "name": "Scottie S1"}]
+
+
+def test_active_flag_for_muting():
+    r = decode("""const p = enc('robot36'); const st = [];
+      const d = new FMNW_SSTV_DEC.Decoder({});
+      st.push(d.active); d.push(noise(1, -20, 3)); st.push(d.active);
+      d.push(p.subarray(0, 16000 * 5)); st.push(d.active);
+      d.finish(); st.push(d.active);
+      out({ starts: [], done: [], st: st });""")
+    assert r["st"] == [False, False, True, False]

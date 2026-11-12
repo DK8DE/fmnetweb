@@ -62,6 +62,12 @@ function dropBlocks(pcm, p, seed) { const r = rng(seed); const parts = [];
 function noise(seconds, dbfs, seed) { const r = rng(seed); const n = Math.round(seconds * 16000);
   const a = 32767 * Math.pow(10, dbfs / 20) * Math.sqrt(3); const o = new Int16Array(n);
   for (let i = 0; i < n; i++) o[i] = Math.round((r() * 2 - 1) * a); return o; }
+// Töne {f, ms} als PCM (z. B. ein VIS mit beliebigem Code)
+function tones(segs) { let n = 0; for (const s of segs) n += Math.round(s.ms * 16); const o = new Int16Array(n);
+  let k = 0, ph = 0; for (const s of segs) { const m = Math.round(s.ms * 16);
+  for (let i = 0; i < m; i++) { ph += 2 * Math.PI * s.f / 16000; o[k++] = Math.round(0.3 * 32767 * Math.sin(ph)); } } return o; }
+// Späteinstieg erlaubt, Lage unbekannt
+const blindLineAt = { add: () => {}, fn: () => NaN };
 function img(mode) { const m = FMNW_SSTV_MODES.MODES[mode]; return testImage(m.width, m.height); }
 function enc(mode) { return FMNW_SSTV_ENC.encode(mode, img(mode)); }
 // Später Einstieg: lineAt aus der wahren Zeit seit Sendebeginn (skipMs abgeschnitten, errMs Fehler)
@@ -76,7 +82,7 @@ function decodeAll(pcm, opts) { const o = opts || {}; const blk = o.block || 320
   d.finish();   // Sender fertig (talker_stop)
   if (o.then) { for (let i = 0; i < o.then.length; i += blk) d.push(o.then.subarray(i, i + blk)); d.finish(); }
   return { starts: starts, lines: lines, done: res.map((r) => ({ mode: r.mode.id, partial: r.partial,
-    firstLine: r.firstLine, slantPpm: r.slantPpm,
+    firstLine: r.firstLine, slantPpm: r.slantPpm, blind: !!r.blind,
     width: r.width, height: r.height, rgba: Buffer.from(r.rgba.buffer, r.rgba.byteOffset, r.rgba.byteLength).toString('base64') })) }; }
 """
 

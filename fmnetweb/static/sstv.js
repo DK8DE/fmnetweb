@@ -549,7 +549,10 @@
   // Später Einstieg: Beginn der laufenden Sendung (performance.now()) aus talker.elapsed_s
   let talkCall = null;
   let talkStart = null;
-  let lateOk = false;     // nur einmal je Sendung und nur, solange kein Bild begonnen hat
+  let imageInTalk = false; // schon ein Bild in diesem Durchgang: Lage des nächsten unbekannt
+  const LS_MUTE = 'fmnw-sstv-mute';
+  let muteOn = false;
+  let unmuteTimer = null;
   const canvas = $('sstv-rx-canvas');
   const g = canvas.getContext('2d');
 
@@ -560,19 +563,36 @@
     if (S.updateTx) S.updateTx();
   }
 
-  // Zeile, deren Sync vor ageMs begann, aus der Zeit seit Sendebeginn (VIS + Zeilen)
+  // Zeile, deren Sync vor ageMs begann, aus der Zeit seit Sendebeginn (VIS + Zeilen).
+  // null: kein Durchgang (kein Späteinstieg); NaN: Lage unbekannt (Decoder richtet am Ende aus)
   function lineAt(mode, ageMs) {
-    if (!lateOk || talkStart === null) return null;
+    if (!talkCall) return null;
+    if (imageInTalk || talkStart === null) return NaN;
     const el = performance.now() - talkStart - ageMs;
     return (el - M.VIS_MS) / mode.lineMs;
+  }
+
+  // Nur SSTV-Töne stumm: solange der Decoder ein Signal sieht. Der Empfangspuffer
+  // spielt noch nach, deshalb erst danach wieder laut.
+  function updateMute() {
+    const want = muteOn && dec.active;
+    if (want) {
+      clearTimeout(unmuteTimer);
+      unmuteTimer = null;
+      F.muteRx('sstv', true);
+    } else if (unmuteTimer === null) {
+      const s = F.state();
+      const ms = (s && s.rx_buffer_ms ? s.rx_buffer_ms : 120) + 300;
+      unmuteTimer = setTimeout(() => { unmuteTimer = null; if (!(muteOn && dec.active)) F.muteRx('sstv', false); }, ms);
+    }
   }
 
   const dec = new DEC.Decoder({
     lineAt: lineAt,
     onStart(info) {
       const m = info.mode;
-      lateOk = false;
-      late = info.y0 > 0 ? ' · ab Zeile ' + info.y0 : '';
+      imageInTalk = true;
+      late = info.blind ? ' · Einstieg mitten im Bild' : info.y0 > 0 ? ' · ab Zeile ' + info.y0 : '';
       const s = F.state();
       call = s && s.talker && s.talker.call ? s.talker.call : '';
       canvas.width = m.width; canvas.height = m.height;
@@ -598,6 +618,12 @@
           .then((rec) => { saved = rec; $('sstv-rx-save').classList.toggle('hidden', !rec); });
       }
     },
+    onUnknown(u) {
+      if (S.rxBusy) return;
+      const s = F.state();
+      const who = s && s.talker && s.talker.call ? ' · ' + s.talker.call : '';
+      status('Modus nicht unterstützt: ' + (u.name || 'unbekannt') + ' (VIS ' + u.vis + ')' + who);
+    },
   });
 
   // Ende eines Durchgangs oder TG-Wechsel: Teilbild abschließen
@@ -608,6 +634,7 @@
     } else if (reset) {
       dec.reset();
     }
+    updateMute();
   }
 
   F.on('audio', (pcm) => {
@@ -615,6 +642,7 @@
     if (!s || s.tg !== M.SSTV_TG) return;
     if (s.tx && s.tx.active && s.tx.owner_is_me) return;   // eigene Sendung
     dec.push(pcm);
+    updateMute();
   });
 
   F.on('state', (s) => {
@@ -626,7 +654,7 @@
     const el = on && s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
     if (talker !== talkCall) {
       talkCall = talker;
-      lateOk = !!talker;
+      imageInTalk = false;
       talkStart = talker && el !== null ? performance.now() - el * 1000 : null;
     } else if (talker && talkStart === null && el !== null) {
       talkStart = performance.now() - el * 1000;
@@ -636,4 +664,13 @@
   });
 
   $('sstv-rx-save').addEventListener('click', () => { if (saved && S.save) S.save(saved); });
+
+  const mb = $('sstv-mute');
+  try { muteOn = localStorage.getItem(LS_MUTE) === '1'; } catch (e) { muteOn = false; }
+  mb.checked = muteOn;
+  mb.addEventListener('change', () => {
+    muteOn = mb.checked;
+    try { localStorage.setItem(LS_MUTE, muteOn ? '1' : '0'); } catch (e) { /* egal */ }
+    updateMute();
+  });
 })();

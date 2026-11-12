@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
-/* FMNetWeb – SSTV: Modustabelle (Robot36, Martin M1), VIS, Farbumrechnung.
+/* FMNetWeb – SSTV: Modustabelle (Robot36, Robot72, Martin M1), VIS, Farbumrechnung.
  * Zeiten und Farbraum wie MMSSTV. Encoder und Decoder lesen dieselbe Tabelle:
  * mode.line(y) liefert die Segmente einer Zeile ab Beginn des Sync-Impulses,
- * entweder Ton {f, ms} oder Bildkanal {ch: 'y'|'u'|'v'|'r'|'g'|'b', ms}. */
+ * entweder Ton {f, ms} oder Bildkanal {ch: 'y'|'u'|'v'|'r'|'g'|'b', ms}.
+ * color: 'yuv420' (Chroma abwechselnd je Zeile), 'yuv' (beide je Zeile), 'rgb'. */
 'use strict';
 (function (root) {
   const SSTV_TG = 26599;
@@ -31,7 +32,7 @@
   // Robot36: Y in jeder Zeile, Chroma abwechselnd R-Y (gerade) / B-Y (ungerade)
   const ROBOT36 = {
     id: 'robot36', name: 'Robot36', vis: 8, width: 320, height: 240,
-    lineMs: 150, syncMs: 9,
+    lineMs: 150, syncMs: 9, color: 'yuv420',
     line(y) {
       const even = (y & 1) === 0;
       return [{ f: F_SYNC, ms: 9 }, { f: F_BLACK, ms: 3 }, { ch: 'y', ms: 88 },
@@ -40,10 +41,21 @@
     },
   };
 
+  // Robot72: Y, dann R-Y und B-Y in jeder Zeile
+  const ROBOT72 = {
+    id: 'robot72', name: 'Robot72', vis: 12, width: 320, height: 240,
+    lineMs: 300, syncMs: 9, color: 'yuv',
+    line() {
+      return [{ f: F_SYNC, ms: 9 }, { f: F_BLACK, ms: 3 }, { ch: 'y', ms: 138 },
+              { f: F_BLACK, ms: 4.5 }, { f: 1900, ms: 1.5 }, { ch: 'v', ms: 69 },
+              { f: F_WHITE, ms: 4.5 }, { f: 1900, ms: 1.5 }, { ch: 'u', ms: 69 }];
+    },
+  };
+
   // Martin M1: Sync, Porch, G, B, R mit Trennern
   const MARTIN1 = {
     id: 'martin1', name: 'Martin M1', vis: 44, width: 320, height: 256,
-    lineMs: 446.446, syncMs: 4.862,
+    lineMs: 446.446, syncMs: 4.862, color: 'rgb',
     line() {
       return [{ f: F_SYNC, ms: 4.862 }, { f: F_BLACK, ms: 0.572 },
               { ch: 'g', ms: 146.432 }, { f: F_BLACK, ms: 0.572 },
@@ -52,9 +64,22 @@
     },
   };
 
-  const MODES = { robot36: ROBOT36, martin1: MARTIN1 };
+  const MODES = { robot36: ROBOT36, robot72: ROBOT72, martin1: MARTIN1 };
   for (const m of Object.values(MODES)) {
     m.durationS = (VIS_MS + m.height * m.lineMs) / 1000;
+  }
+
+  // Namen bekannter, aber nicht unterstützter Modi (für die Meldung beim Empfang)
+  const VIS_NAMES = {
+    0: 'Robot12', 4: 'Robot24', 32: 'Martin M3', 36: 'Martin M4', 40: 'Martin M2',
+    48: 'Scottie S4', 52: 'Scottie S3', 55: 'Wraase SC2-180', 56: 'Scottie S2',
+    60: 'Scottie S1', 76: 'Scottie DX', 93: 'PD50', 94: 'PD290', 95: 'PD120',
+    96: 'PD180', 97: 'PD240', 98: 'PD160', 99: 'PD90',
+    113: 'Pasokon P3', 114: 'Pasokon P5', 115: 'Pasokon P7',
+  };
+  function visName(code) {
+    const m = byVis(code);
+    return m ? m.name : VIS_NAMES[code] || '';
   }
 
   function byVis(code) {
@@ -93,7 +118,7 @@
   function valueForFreq(f) { return (f - F_BLACK) * 255 / (F_WHITE - F_BLACK); }
 
   const api = {
-    SSTV_TG: SSTV_TG, MODES: MODES, byVis: byVis, visSegments: visSegments,
+    SSTV_TG: SSTV_TG, MODES: MODES, byVis: byVis, visName: visName, visSegments: visSegments,
     VIS_MS: VIS_MS, channels: channels, rgbToYuv: rgbToYuv, yuvToRgb: yuvToRgb,
     freqForValue: freqForValue, valueForFreq: valueForFreq,
     F_SYNC: F_SYNC, F_BLACK: F_BLACK, F_WHITE: F_WHITE,

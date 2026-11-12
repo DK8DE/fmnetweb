@@ -23,6 +23,11 @@ def robot36():
 
 
 @pytest.fixture(scope="module")
+def robot72():
+    return encode_pcm("robot72", 320, 240)
+
+
+@pytest.fixture(scope="module")
 def martin1():
     return encode_pcm("martin1", 320, 256)
 
@@ -52,7 +57,7 @@ def vis_expected(code: int) -> list:
     return seq
 
 
-@pytest.mark.parametrize("fixture,code", [("robot36", 8), ("martin1", 44)])
+@pytest.mark.parametrize("fixture,code", [("robot36", 8), ("robot72", 12), ("martin1", 44)])
 def test_vis_bits(request, fixture, code):
     pcm = request.getfixturevalue(fixture)
     for t0, t1, f in vis_expected(code):
@@ -132,3 +137,12 @@ def test_modes_table():
     assert r == {"tg": 26599, "r": [8, 320, 240], "m": [44, 320, 256],
                  "v8": "robot36", "v44": "martin1", "none": None,
                  "f0": 1500, "f255": 2300}
+
+
+def test_robot72_duration_and_line(robot72):
+    assert abs(len(robot72) / RATE - 72.91) <= 0.01
+    # Zeile 0: Sync, Porch, Y, Trenner 1500, Porch, R-Y, Trenner 2300, Porch, B-Y
+    t = 910.0
+    assert abs(freq(robot72, t, t + 9, 1.5) - 1200) <= 15
+    assert abs(freq(robot72, t + 150, t + 154.5, 1.0) - 1500) <= 30
+    assert abs(freq(robot72, t + 225, t + 229.5, 1.0) - 2300) <= 30

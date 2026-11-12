@@ -33,9 +33,9 @@
       }
       return out;
     }
-    // Chroma (Robot36): Mittel über das Zeilenpaar
-    const y0 = y & ~1;
-    const y1 = Math.min(y0 + 1, mode.height - 1);
+    // Chroma: Robot36 Mittel über das Zeilenpaar, Robot72 die Zeile selbst
+    const y0 = mode.color === 'yuv420' ? y & ~1 : y;
+    const y1 = mode.color === 'yuv420' ? Math.min(y0 + 1, mode.height - 1) : y;
     const k = ch === 'u' ? 1 : 2;
     for (let x = 0; x < w; x++) {
       const a = (y0 * w + x) * 4;
