@@ -101,6 +101,28 @@
   </div>
 
   <div class="col col-side">
+    <section class="card band-card" aria-label="Scanner">
+      <div class="card-title">📶 Scanner <small>(leuchtenden Streifen antippen = dort hören)</small></div>
+      <div id="band-wrap" class="band-wrap">
+        <div id="band" class="band" aria-hidden="true"></div>
+      </div>
+      <div class="band-line">
+        <span id="band-info" class="band-info">Band wird geladen …</span>
+        <span class="band-zoom">
+          <button id="band-out" class="sstv-mini" type="button" aria-label="Band verkleinern">−</button>
+          <button id="band-all" class="sstv-mini" type="button">Alles</button>
+          <button id="band-in" class="sstv-mini" type="button" aria-label="Band vergrößern">+</button>
+        </span>
+      </div>
+      <div class="band-line">
+        <button id="band-scan" class="sstv-mini band-scan" type="button" aria-pressed="false">Suchlauf starten</button>
+        <span class="seg" role="group" aria-label="Suchlauf über">
+          <button id="scan-src-mon" class="sstv-mini" type="button" aria-pressed="true">Monitor-TGs</button>
+          <button id="scan-src-net" class="sstv-mini" type="button" aria-pressed="false">Ganzes Netz</button>
+        </span>
+      </div>
+    </section>
+
     <section class="card active-card">
       <div class="card-title">📡 Jetzt aktiv <small>(antippen = wechseln)</small></div>
       <div class="active-box">
@@ -131,6 +153,8 @@
           <span id="sstv-rx-status" class="sstv-status">Warte auf Bild …</span>
           <button id="sstv-rx-save" class="sstv-mini hidden" type="button">Speichern</button>
         </div>
+        <label class="sstv-check" title="Nur die SSTV-Töne, Sprache auf TG 26599 bleibt hörbar. Der Empfang läuft weiter.">
+          <input id="sstv-mute" type="checkbox"> SSTV-Töne stumm</label>
       </section>
       <div class="sstv-side">
         <section class="card sstv-tx" aria-label="Senden">
@@ -219,6 +243,7 @@
 <script src="/static/sstv-image.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/sstv.js"></script>
+<script src="/static/band.js"></script>
 <!-- Chat vorerst deaktiviert (chat.fm-funknetz.de ist nicht der Main-Chat wie in JTRX); chat.js bleibt liegen -->
 </body>
 </html>

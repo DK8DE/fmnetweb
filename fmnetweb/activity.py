@@ -56,6 +56,10 @@ class TgNames:
     def name(self, tg: int) -> str:
         return self._names.get(tg, "")
 
+    def all(self) -> List[Tuple[int, str]]:
+        """Alle bekannten TGs mit Namen, nach Nummer sortiert."""
+        return sorted(self._names.items())
+
     async def refresh(self) -> bool:
         try:
             async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as s:

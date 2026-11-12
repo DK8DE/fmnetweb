@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.7.8 · Frank, DF6AX · Lamspringe  
+Version 1.8.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -122,7 +122,8 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
-5. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
+5. "📶 Scanner": ein Band mit einem Streifen je Talkgroup des FM-Funknetzes, nach Nummer sortiert. Wo gerade gesprochen wird, leuchtet der Streifen; nach dem Ende glimmt er noch etwa anderthalb Minuten nach. Die eingestellte TG hat weiße Balken oben und unten, eine TG, die der Suchlauf gerade hält, gelbe. Antippen wechselt auf die TG; es zählt der nächste leuchtende Streifen in Fingerbreite, du musst also nicht genau treffen. Mit der Maus zeigt die Zeile darunter TG, Name und Sprecher. "−", "Alles" und "+" zoomen das Band; vergrößert lässt es sich seitlich schieben. Darunter: "Suchlauf starten/stoppen" und die Wahl, worüber der Suchlauf läuft: "Monitor-TGs" (wie bisher) oder "Ganzes Netz" (jede TG, auf der gerade jemand spricht, außer TG 26599). Die Wahl bleibt gespeichert.
+6. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
 6. "Ton (Lautstärke, Mikrofon, Lautsprecher)": eingeklappt. Hier stellst du die Lautstärke ein und wählst Mikrofon und Lautsprecher. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
 7. "RC-28 Drehgeber": nur am PC in Chrome, Edge, Opera und Vivaldi (siehe unten).
 8. Monitor.
@@ -143,7 +144,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
-- Suchlauf: wechselt über die Monitor-TGs und bleibt bei Aktivität für die eingestellte Haltezeit.
+- Suchlauf: wechselt über die Monitor-TGs oder, mit "Ganzes Netz" im Scanner, über alle aktiven TGs und bleibt bei Aktivität für die eingestellte Haltezeit.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
 
@@ -179,7 +180,8 @@ Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26
 
 - Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf TG 26599 und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
 - Ein roter, pulsierender Punkt am Reiter "📷 SSTV" zeigt, dass gerade jemand auf TG 26599 sendet, auch wenn du auf einer anderen TG bist. Fährst du mit der Maus darüber, steht dort das Rufzeichen. In "Jetzt aktiv" erscheint TG 26599 nicht.
-- Empfang: Sendet jemand auf TG 26599 ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf TG 26599, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Erkannt werden Robot36 und Martin M1, wie bei MMSSTV. Schaltest du mitten in ein Bild hinein, wird der Rest trotzdem an der richtigen Stelle aufgebaut; der verpasste obere Teil bleibt schwarz.
+- Empfang: Sendet jemand auf TG 26599 ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf TG 26599, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Erkannt werden Robot36, Robot72 und Martin M1, wie bei MMSSTV. Schaltest du mitten in ein Bild hinein, wird der Rest trotzdem an der richtigen Stelle aufgebaut; der verpasste obere Teil bleibt schwarz. Das klappt auch beim zweiten Bild im selben Durchgang und wenn der Sender mitten im Bild den Modus wechselt; ist die Lage unbekannt, wird der Rest am Ende unten ins Bild gesetzt. Sendet jemand einen Modus, den FMNetWeb nicht kann, steht unter dem Bild z. B. "Modus nicht unterstützt: Scottie S1 (VIS 60)".
+- "SSTV-Töne stumm" (unter dem Empfangsbild): schaltet den Lautsprecher nur ab, solange ein SSTV-Signal läuft, vom VIS-Vorspann bis zum Bildende. Sprache auf TG 26599 bleibt hörbar, das Bild wird trotzdem empfangen. Die Einstellung gilt für dieses Gerät und bleibt gespeichert.
 - Senden: "Bild wählen", Modus wählen (voreingestellt ist Martin M1 mit knapp 2 Minuten, Robot36 dauert 37 Sekunden) und "Senden" drücken. Die Vorschau zeigt genau das Bild, das gesendet wird: auf das richtige Format zugeschnitten und, wenn eingeschaltet, mit deinem Rufzeichen oben links. Im Textfeld darunter kannst du zusätzlich einen kurzen Text eingeben (bis 40 Zeichen, z. B. "73 de DL1ABC · JO51"); er erscheint unten mittig im Bild und bleibt für die nächste Sendung gespeichert. Gesendet wird nur, wenn gerade niemand auf TG 26599 spricht. "Abbrechen" beendet die Sendung sofort.
 - Lass den Bildschirm während des Sendens an und die Seite geöffnet.
 - Galerie: die letzten 20 Bilder, empfangene und eigene ("gesendet"). Antippen zeigt das Bild groß, "Speichern" lädt es als PNG herunter. Die Galerie gibt es nur in diesem Browser auf diesem Gerät.

@@ -73,7 +73,8 @@ class Station:
         self.reflector = reflector_factory(self.cfg, self._on_reflector_event)
         self.reflector.set_monitor(self._refl_monitor(self.cfg))
         self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
-                               self._scan_select, clock)
+                               self._scan_select, clock, net=self.cfg.scan_net,
+                               exclude={SSTV_TG})
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
         self.activity = activity_factory(self._on_active, self._on_lastheard)
         self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
@@ -146,6 +147,7 @@ class Station:
             try:
                 if await self.tgnames.refresh():
                     self._broadcast_state()
+                    self._send_all(self._tglist())
                     self._on_active(self.activity.active())
             except asyncio.CancelledError:
                 raise
@@ -332,6 +334,7 @@ class Station:
         put_bounded(q, dict(self.snapshot(client_id), type="state"))
         put_bounded(q, {"type": "active", "items": self._named(self.activity.active())})
         put_bounded(q, {"type": "lastheard", "items": self._named(self.activity.lastheard())})
+        put_bounded(q, self._tglist())
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
         cid = self._subs.pop(q, None)
@@ -374,6 +377,12 @@ class Station:
 
     def _on_active(self, items: List[dict]) -> None:
         self._send_all({"type": "active", "items": self._named(items)})
+        tgs = [e["tg"] for e in items if isinstance(e, dict) and _is_int(e.get("tg"))]
+        self.scanner.set_net_active(tgs, self.reflector.current_tg)
+
+    def _tglist(self) -> Dict[str, Any]:
+        """Alle TGs mit Namen für das Band (Scanner-Anzeige)."""
+        return {"type": "tglist", "items": [[tg, n] for tg, n in self.tgnames.all()]}
 
     def _on_lastheard(self, items: List[dict]) -> None:
         self._send_all({"type": "lastheard", "items": self._named(items)})
@@ -521,6 +530,22 @@ class Station:
             self.scanner.set_enabled(bool(msg.get("enabled")))
             self._broadcast_state()
             return None
+        if cmd == "scan_net":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                return "Ungültige Nachricht"
+            if on != self.cfg.scan_net:
+                new = dataclasses.replace(self.cfg, scan_net=on)
+                try:
+                    C.save(new, self.cfg_path)
+                except OSError as exc:
+                    log.error("Suchlauf-Einstellung nicht speicherbar: %s", exc)
+                    return "Speichern fehlgeschlagen"
+                self.cfg = new
+            self.scanner.set_net(on)
+            self.scanner.tick(self.reflector.current_tg)
+            self._broadcast_state()
+            return None
         if cmd == "link":
             on = msg.get("on")
             if not isinstance(on, bool):
@@ -641,6 +666,7 @@ class Station:
             self.aprs.trigger()
         self.scanner.set_monitor(cfg.monitor_tgs)
         self.scanner.set_hold(cfg.scan_hold_s)
+        self.scanner.set_net(cfg.scan_net)
         self.txguard.max_tx_s = cfg.max_tx_s
         if changed(_POS_FIELDS):
             self._resend_lists()

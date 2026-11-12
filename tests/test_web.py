@@ -164,6 +164,9 @@ class FakeNames:
     def name(self, tg: int) -> str:
         return self.names.get(tg, "")
 
+    def all(self):
+        return sorted(self.names.items())
+
     async def refresh(self) -> bool:
         self.refreshed += 1
         return True
@@ -1243,6 +1246,51 @@ async def test_history_last_six_on_current_tg(env):
     assert h[0]["duration"] == 16 and h[0]["own"] is True
     assert h[4]["name"] == "Anna" and h[4]["location"] == "Lamspringe"
     assert h[4]["locator"] == "JO51ax" and isinstance(h[4]["ts"], float)
+
+
+async def test_tglist_sent_on_connect(env):
+    ws = await env.ws()
+    msg = await recv_json(ws, lambda d: d.get("type") == "tglist")
+    assert msg["items"] == [[91, "Weltweit"], [262, "Deutschland"], [9990, "Echotest"]]
+    await ws.close()
+
+
+async def test_scan_net_jumps_to_any_active_tg_and_is_saved(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "scan_net", "on": True})
+    st = await recv_json(ws, lambda d: is_state(d) and d["scan"]["net"])
+    assert env.station.cfg.scan_net is True
+    assert C.load(env.station.cfg_path).scan_net is True
+    await ws.send_json({"cmd": "scan", "enabled": True})
+    await recv_json(ws, lambda d: is_state(d) and d["scan"]["enabled"])
+    # TG 91 ist keine Monitor-TG; im Netz-Modus springt der Suchlauf trotzdem hin
+    env.station.activity.on_change([{"tg": 91, "call": "DL3AAA", "since": 7.0}])
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 91)
+    assert env.refl.selected == [91]
+    assert st["scan"]["holding_tg"] == 91
+    await ws.send_json({"cmd": "scan_net", "on": "ja"})
+    err = await recv_json(ws, lambda d: d.get("type") == "notice")
+    assert err["text"] == "Ungültige Nachricht"
+    await ws.close()
+
+
+async def test_scan_monitor_mode_ignores_net_activity(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "scan", "enabled": True})
+    await recv_json(ws, lambda d: is_state(d) and d["scan"]["enabled"])
+    env.station.activity.on_change([{"tg": 91, "call": "DL3AAA", "since": 7.0}])
+    await asyncio.sleep(0.05)
+    assert env.refl.selected == []
+    await ws.close()
+
+
+async def test_scan_net_never_jumps_to_sstv_tg(env):
+    env.station.command("c", {"cmd": "scan_net", "on": True})
+    env.station.command("c", {"cmd": "scan", "enabled": True})
+    env.station.activity.on_change([{"tg": 26599, "call": "DL1PIC", "since": 7.0}])
+    assert env.refl.selected == []
 
 
 async def test_history_ignores_other_tgs_and_scan(env):

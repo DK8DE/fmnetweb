@@ -34,6 +34,7 @@
   let rxBufferMs = null;
   let rxLevel = 0;
   let micLevel = 0;
+  const rxMutes = new Set();   // Gründe für stummen Empfang (z. B. 'sstv')
 
   // Sende-Taste
   let pttDown = false;
@@ -194,7 +195,7 @@
   }
 
   // Schnittstelle für Zusatzmodule (SSTV): Ereignisse und Senden
-  const hooks = { state: [], audio: [], notice: [], open: [] };
+  const hooks = { state: [], audio: [], notice: [], open: [], active: [], tglist: [] };
   function emit(ev, arg) {
     for (const fn of hooks[ev]) {
       try { fn(arg); } catch (e) { console.error('FMNW-Hook ' + ev, e); }
@@ -212,6 +213,13 @@
     notice: (text) => showNotice(text),
     releasePtt: () => { if (pttDown) releasePtt(); },
     sstvView: false,      // SSTV-Ansicht offen: Mikrofon-PTT gesperrt
+    // Empfangston stumm schalten (key: Grund); Lautstärke-Regler bleibt unberührt
+    muteRx(key, on) {
+      const had = rxMutes.has(key);
+      if (on === had) return;
+      if (on) rxMutes.add(key); else rxMutes.delete(key);
+      if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+    },
   };
   window.FMNW = FMNW;
 
@@ -319,6 +327,10 @@
         renderActive();
         renderBuddyBar();
         renderMonitor();
+        emit('active', activeItems);
+        break;
+      case 'tglist':
+        emit('tglist', Array.isArray(msg.items) ? msg.items : []);
         break;
       case 'lastheard':
         lhItems = Array.isArray(msg.items) ? msg.items : [];
@@ -954,7 +966,7 @@
         await ctx.audioWorklet.addModule('/static/rx-worklet.js');
         await ctx.audioWorklet.addModule('/static/tx-worklet.js');
         gain = ctx.createGain();
-        gain.gain.value = Number($('vol').value) / 100;
+        gain.gain.value = rxGain();
         if (sinkMode === 'element') {
           // Ausgabe über ein <audio>-Element, dessen Ausgabegerät wählbar ist
           const dest = ctx.createMediaStreamDestination();
@@ -1269,13 +1281,15 @@
     const applyVol = () => {
       const v = Number(vol.value);
       $('vol-out').textContent = v + ' %';
-      if (gain && ctx) gain.gain.setTargetAtTime(v / 100, ctx.currentTime, 0.02);
+      if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
       try { localStorage.setItem('fmnw-vol', String(v)); } catch (e) { /* egal */ }
     };
     vol.addEventListener('input', applyVol);
     applyVol();
 
   }
+
+  function rxGain() { return rxMutes.size ? 0 : Number($('vol').value) / 100; }
 
   // --- Ton-Freigabe ohne Overlay --------------------------------------------
   // Browser lassen Ton oft erst nach einer Nutzeraktion zu. Die erste Aktion

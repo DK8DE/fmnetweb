@@ -782,3 +782,49 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   .buddy-nm, .buddy-sp { display: none; }
   .buddy-go { padding: 9px 8px; gap: 6px; }
 }
+
+/* --- Scanner-Band ------------------------------------------------------- */
+.app .band-card { order: 4; }
+.band-wrap {
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  border-radius: 6px; background: var(--rx-bg);
+}
+.band {
+  display: flex; align-items: stretch; gap: 1px;
+  height: 46px; padding: 4px; cursor: pointer; touch-action: pan-x;
+  width: max-content; min-width: 100%;
+}
+.band.fit { width: 100%; }
+.band-s {
+  flex: 0 0 var(--w, 6px); min-width: 1px;
+  border-radius: 1px; background: var(--rx-dim);
+}
+.band.fit { gap: 0; }
+.band.fit .band-s { flex: 1 1 0; min-width: 0; border-radius: 0; }
+.band-s.rec { background: var(--rx-fg); opacity: var(--a, .4); }
+.band-s.on {
+  background: var(--rx-fg); opacity: 1;
+  box-shadow: 0 0 6px 2px rgba(125, 255, 125, .55);
+  position: relative; z-index: 1;
+}
+/* Aktuelle TG: weiße Balken oben und unten, auch auf schmalen Streifen sichtbar */
+.band-s.cur { border-top: 5px solid #fff; border-bottom: 5px solid #fff; opacity: 1;
+  min-width: 3px; position: relative; z-index: 2; }
+.band-s.cur.hold { border-color: var(--warn); }
+.band.fit .band-s.cur { flex: 0 0 4px; }
+.band-line { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.band-info {
+  flex: 1 1 160px; min-width: 0; min-height: 19px; font-size: 13px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.band-zoom { display: inline-flex; gap: 4px; flex: none; }
+.band-zoom .sstv-mini { min-width: 36px; }
+.band-line .sstv-mini:disabled { opacity: .45; cursor: default; }
+.band-scan { flex: 1 1 auto; }
+.band-scan[aria-pressed="true"], .seg .sstv-mini[aria-pressed="true"] {
+  background: var(--btn-active); border-color: var(--row-own-line); font-weight: bold;
+}
+.seg { display: inline-flex; flex: none; }
+.seg .sstv-mini { border-radius: 0; }
+.seg .sstv-mini:first-child { border-radius: 7px 0 0 7px; }
+.seg .sstv-mini:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
