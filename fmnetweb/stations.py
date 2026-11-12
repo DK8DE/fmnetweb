@@ -140,6 +140,20 @@ def parse_status(data: Any) -> Dict[str, Entry]:
         e = parse_node(node)
         if e is not None and isinstance(call, str) and call:
             out[call] = e
+    # Twin-Betrieb (seit 11/2026): die Stationen des Partner-Reflektors stehen
+    # als Liste unter twin.nodes, das Rufzeichen im Feld „callsign“.
+    twin = data.get("twin")
+    tnodes = twin.get("nodes") if isinstance(twin, dict) else None
+    if isinstance(tnodes, list):
+        for node in tnodes:
+            if not isinstance(node, dict) or node.get("hidden") is True:
+                continue
+            call = node.get("callsign")
+            if not isinstance(call, str) or not call or call in out:
+                continue
+            e = parse_node(node)
+            if e is not None:
+                out[call] = e
     return out
 
 
@@ -278,8 +292,9 @@ class StationDirectory:
         if not ok:
             return None
         if ok < len(self.urls):
-            # Teilerfolg: Einträge der ausgefallenen Seite(n) behalten
-            combined = dict(old)
+            # Teilerfolg: Einträge der ausgefallenen Seite(n) behalten – für Name
+            # und Ort, aber ohne TG (sonst zählte das Auge veraltete Stände)
+            combined = {c: dict(e, tg=0) for c, e in old.items()}
             combined.update(merged)
             merged = combined
         if self._cache_saved is None or ts - self._cache_saved >= CACHE_SAVE_S:

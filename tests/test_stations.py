@@ -405,3 +405,34 @@ async def test_refresh_every_minute_cache_every_five(tmp_path):
     now[0] = 1300.0
     await d.refresh()
     assert json.loads(cache.read_text(encoding="utf-8"))["ts"] == 1300.0
+
+
+
+def test_twin_nodes_are_read():
+    # Reflektor im Twin-Betrieb (2.reflector-network.eu, 12.11.2026): eigene Nodes
+    # unter nodes, die des Partners als Liste unter twin.nodes
+    data = {"nodes": {"DA6QAB-HS": {"Location": "Hessen", "tg": 262}},
+            "twin": {"connected": True, "nodes": [
+                {"callsign": "DB0QAE", "Location": "Musterau", "SysOp": "Horst, DD7QAA",
+                 "LAT": "48.10000", "LONG": "12.60000", "tg": 2628},
+                {"callsign": "DL0GEHEIM", "hidden": True, "tg": 262},
+                {"callsign": "DA6QAB-HS", "Location": "anders", "tg": 91},
+                {"tg": 262}, "kaputt"]}}
+    out = parse_status(data)
+    assert sorted(out) == ["DA6QAB-HS", "DB0QAE"]
+    assert out["DB0QAE"]["tg"] == 2628 and out["DB0QAE"]["name"] == "Horst, DD7QAA"
+    assert out["DA6QAB-HS"]["location"] == "Hessen"   # eigene Nodes gehen vor
+
+
+async def test_station_of_failed_page_not_counted_on_old_tg(tmp_path):
+    a, b = DEFAULT_URLS
+    first = {"nodes": {"DL1AAA": {"Location": "Ort A", "tg": 262}}}
+    second = {"nodes": {"DL2BBB": {"Location": "Ort B", "tg": 262}}}
+    fetch = FakeFetch({a: first, b: second})
+    sd = StationDirectory(cache_path=tmp_path / "s.json", fetch=fetch)
+    await sd.refresh()
+    assert sd.on_tg(262) == ["DL1AAA", "DL2BBB"]
+    fetch.results[a] = OSError("weg")
+    await sd.refresh()
+    assert sd.on_tg(262) == ["DL2BBB"]               # alter Stand zählt nicht mehr
+    assert sd.lookup("DL1AAA")["location"] == "Ort A"  # Name/Ort bleiben
