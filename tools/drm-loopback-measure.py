@@ -8,7 +8,8 @@ tests/test_drm_loopback.py MEASURE_JS):
   - BER vor RS: Bitfehler der ausgegebenen Pakete nach MSD/Viterbi
   - Paketfehler: Anteil der ausgegebenen Pakete mit mindestens einem Bitfehler (die Paket-CRC verwirft sie)
   - Segmentquote: verschiedene Body-Segmente mit mindestens einem fehlerfreien Paket / Segmentzahl
-  - Datei: 1 = genau ein 'file' (mit RS2 entscheidet die RS-Dekodierung), lost / Akquisitionen, CPU ms je s Audio
+  - Datei: genau ein 'file', bytegleich mit dem Gesendeten (Datei + RS-Nullfüllung nach rsSafeSize); dazu lost,
+    Akquisitionen, CPU ms je s Audio
 Abschnitte:
   matrix  9 Kanäle × 3 Profile (B/2,5/16 Standard, A/2,5/64, E/2,2/4) × 3 Seeds
   iter    MSD-Iterationen 2 gegen 4 über Opus voice (B/2,5/16, dazu A/2,5/64 und E/2,2/4), 3 Seeds
@@ -91,7 +92,7 @@ def _f(x: float, nd: int = 1) -> str:
 
 
 def table_matrix(res: list) -> str:
-    lines = ["| Kanal | Profil | Datei (Seeds) | Segmentquote min | Paketfehler Mittel | BER vor RS Mittel | lost | Akq. | CPU ms/s |",
+    lines = ["| Kanal | Profil | Datei bytegleich (Seeds) | Segmentquote min | Paketfehler Mittel | BER vor RS Mittel | lost | Akq. | CPU ms/s |",
              "|---|---|---|---|---|---|---|---|---|"]
     for ch in CHANNELS:
         for pk in PROFILES:
@@ -99,7 +100,7 @@ def table_matrix(res: list) -> str:
             if not rs:
                 continue
             lines.append("| %s | %s | %d/%d | %s %% | %s %% | %.1e | %s | %s | %s |" % (
-                ch, pk, sum(1 for r in rs if r["files"] == 1), len(rs), _pct(min(r["segQuote"] for r in rs)),
+                ch, pk, sum(1 for r in rs if r["ok"]), len(rs), _pct(min(r["segQuote"] for r in rs)),
                 _pct(sum(r["per"] for r in rs) / len(rs)), sum(r["ber"] for r in rs) / len(rs),
                 ",".join(str(r["lost"]) for r in rs), ",".join(str(r["acq"]) for r in rs),
                 _f(sum(r["cpuMs"] / r["seconds"] for r in rs) / len(rs))))
@@ -107,7 +108,7 @@ def table_matrix(res: list) -> str:
 
 
 def table_iter(res: list) -> str:
-    lines = ["| Profil | Iterationen | Datei (Seeds) | Segmentquote je Seed | Paketfehler Mittel | BER vor RS Mittel | CPU ms/s |",
+    lines = ["| Profil | Iterationen | Datei bytegleich (Seeds) | Segmentquote je Seed | Paketfehler Mittel | BER vor RS Mittel | CPU ms/s |",
              "|---|---|---|---|---|---|---|"]
     for pk in PROFILES:
         for it in (2, 4):
@@ -115,14 +116,14 @@ def table_iter(res: list) -> str:
             if not rs:
                 continue
             lines.append("| %s | %d | %d/%d | %s | %s %% | %.1e | %s |" % (
-                pk, it, sum(1 for r in rs if r["files"] == 1), len(rs), " / ".join(_pct(r["segQuote"]) + " %" for r in rs),
+                pk, it, sum(1 for r in rs if r["ok"]), len(rs), " / ".join(_pct(r["segQuote"]) + " %" for r in rs),
                 _pct(sum(r["per"] for r in rs) / len(rs)), sum(r["ber"] for r in rs) / len(rs),
                 _f(sum(r["cpuMs"] / r["seconds"] for r in rs) / len(rs))))
     return "\n".join(lines)
 
 
 def table_curves(res: list) -> str:
-    lines = ["| QAM | Verlust | Pakete | BER vor RS Mittel (max) | Paketfehler Mittel | Segmentquote min | Datei (Seeds) |",
+    lines = ["| QAM | Verlust | Pakete | BER vor RS Mittel (max) | Paketfehler Mittel | Segmentquote min | Datei bytegleich (Seeds) |",
              "|---|---|---|---|---|---|---|"]
     for q in (4, 16, 64):
         for loss in (0.0, 0.02, 0.05):
@@ -132,14 +133,14 @@ def table_curves(res: list) -> str:
             lines.append("| %d | %d %% | %d | %.1e (%.1e) | %s %% | %s %% | %d/%d |" % (
                 q, round(100 * loss), sum(r["packets"] for r in rs) // len(rs), sum(r["ber"] for r in rs) / len(rs),
                 max(r["ber"] for r in rs), _pct(sum(r["per"] for r in rs) / len(rs)),
-                _pct(min(r["segQuote"] for r in rs)), sum(1 for r in rs if r["files"] == 1), len(rs)))
+                _pct(min(r["segQuote"] for r in rs)), sum(1 for r in rs if r["ok"]), len(rs)))
     return "\n".join(lines)
 
 
 CPU_JS = r"""
 const b = require('fs').readFileSync(%s), pcm = new Int16Array(b.buffer, b.byteOffset, b.length >> 1);
 const res = rxAll(pcm, { iterations: %d });
-out({ cpuMs: res.cpuMs, seconds: res.seconds, files: res.evs.filter((x) => x.type === 'file').length });
+out({ cpuMs: res.cpuMs, seconds: res.seconds });
 """
 
 

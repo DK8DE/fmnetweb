@@ -11,12 +11,20 @@
  * DrmRx({onEvent, now = Date.now, iterations = 2, onPacket}):
  *   .push(pcm16k: Int16Array)   beliebige Brockengröße (1 Sample … 10 s und mehr). Intern wird an festen absoluten
  *                               Grenzen (alle BLOCK = 320 Samples ab dem ersten push bzw. reset) geschnitten, sodass
- *                               die Ereignisfolge nicht von der Brockengröße abhängt (Review Focus 4).
+ *                               die Ereignisfolge nicht von der Brockengröße abhängt (Review Focus 4). Sehr kleine
+ *                               Brocken (1 Sample) bleiben korrekt, kosten aber je push einen festen Aufwand
+ *                               (Umtaster-, Hilbert- und Puffer-Aufrufe); ab etwa 20 ms je Brocken fällt er nicht ins Gewicht.
  *   .end()                      talker_stop: füllt PAD_S Sekunden Nullen nach, damit der Tracker das letzte Symbol und
  *                               der Schätzer die letzten y Symbole ausgibt, leert Schätzer und Rahmenschicht und meldet
- *                               'incomplete', wenn ein Teilbestand offen ist. Danach wird neu gesucht; die Segmente
- *                               bleiben (eine Wiederholung derselben Sendung kann sie ergänzen).
- *   .reset()                    TG-Wechsel: alles verwerfen, auch Segmente und die Liste gelieferter TIDs.
+ *                               'incomplete', wenn ein Teilbestand dieses Durchgangs offen ist: nur die TID, die seit
+ *                               dem letzten end()/reset() als letzte ein neues Segment bekam, und nur, wenn sie in
+ *                               diesem Durchgang nicht geliefert wurde. Ein älterer Teilbestand wird also nicht bei
+ *                               jedem talker_stop erneut gemeldet, und nach einem gelieferten Bild auch nicht. Danach wird neu gesucht; die Segmente bleiben (eine Wiederholung derselben
+ *                               Sendung kann sie ergänzen).
+ *   .reset()                    TG-Wechsel: alles verwerfen, auch Segmente und die Liste gelieferter TIDs. Aus onEvent
+ *                               heraus aufgerufen (also mitten in push/end) wird es aufgeschoben: Ab dem Aufruf gehen
+ *                               keine Ereignisse mehr hinaus, zurückgesetzt wird an der nächsten 320er-Grenze, der Rest
+ *                               des Brockens läuft danach schon im neuen Zustand; ein end() endet dann ohne 'incomplete'.
  *   .active                     synchron und ein gültiges FAC in den letzten ACTIVE_MS (für die Stummschaltung)
  *   now                         Uhr in ms. Die Zeit eines Ereignisses wird auf den Teilblock zurückgerechnet:
  *                               now() beim push minus Dauer der danach noch folgenden Samples des Brockens. Ein
@@ -62,7 +70,15 @@
   }
 
   DrmRx.prototype.reset = function () {
+    if (this._busy) { this._resetPending = true; return; }
+    this._doReset();
+  };
+
+  DrmRx.prototype._doReset = function () {
     const M = D();
+    this._resetPending = false;
+    this._passLast = null;       // TID mit dem jüngsten neuen Segment seit dem letzten end()/reset()
+    this._passDone = new Set();  // in diesem Durchgang gelieferte TIDs
     this._clock = this._now();
     this._mot = new M.M.MotAssembler({ now: () => this._clock });
     this._rs = new M.RS.Resampler(RATE, 12000);
@@ -90,37 +106,47 @@
     get: function () { return this._synced && this._now() - this._lastFacT <= ACTIVE_MS; },
   });
 
-  DrmRx.prototype._emit = function (e) { this._onEvent(e); };
+  // Nach einem aus onEvent angeforderten reset() geht nichts mehr hinaus, bis es ausgeführt ist
+  DrmRx.prototype._emit = function (e) { if (!this._resetPending) this._onEvent(e); };
 
   DrmRx.prototype.push = function (pcm) {
     const n = pcm ? pcm.length : 0, t0 = this._now();
     let i = 0;
-    while (i < n) {
-      const m = Math.min(BLOCK - this._pos % BLOCK, n - i), x = new Float32Array(m);
-      for (let k = 0; k < m; k++) x[k] = pcm[i + k] / 32768;
-      i += m; this._pos += m;
-      this._clock = t0 - (n - i) * 1000 / RATE;
-      this._feed(this._an.push(this._rs.push(x)));
-    }
+    this._busy = true;
+    try {
+      while (i < n) {
+        const m = Math.min(BLOCK - this._pos % BLOCK, n - i), x = new Float32Array(m);
+        for (let k = 0; k < m; k++) x[k] = pcm[i + k] / 32768;
+        i += m; this._pos += m;
+        this._clock = t0 - (n - i) * 1000 / RATE;
+        this._feed(this._an.push(this._rs.push(x)));
+        if (this._resetPending) this._doReset();
+      }
+    } finally { this._busy = false; }
     this._clock = t0;
     this._mot.expire();
   };
 
   DrmRx.prototype.end = function () {
-    this._ending = true;
     const t0 = this._now();
-    this._clock = t0;
-    let left = Math.round(PAD_S * RATE);
-    while (left > 0) {
-      const m = Math.min(BLOCK - this._pos % BLOCK, left);
-      left -= m; this._pos += m;
-      this._feed(this._an.push(this._rs.push(new Float32Array(m))));
-    }
-    if (this._sd) this._flush();
-    this._ending = false;
+    this._busy = true; this._ending = true;
+    try {
+      this._clock = t0;
+      let left = Math.round(PAD_S * RATE);
+      while (left > 0) {
+        const m = Math.min(BLOCK - this._pos % BLOCK, left);
+        left -= m; this._pos += m;
+        this._feed(this._an.push(this._rs.push(new Float32Array(m))));
+      }
+      if (this._sd) this._flush();
+    } finally { this._busy = false; this._ending = false; }
+    if (this._resetPending) { this._doReset(); return; }
     this._clock = t0;
     const inc = this._mot.incomplete();
-    if (inc) this._emit({ type: 'incomplete', tid: inc.tid, name: inc.name, got: inc.got, total: inc.total });
+    if (inc && inc.tid === this._passLast && !this._passDone.has(inc.tid)) {
+      this._emit({ type: 'incomplete', tid: inc.tid, name: inc.name, got: inc.got, total: inc.total });
+    }
+    this._passLast = null; this._passDone.clear();
     this._search();
   };
 
@@ -201,6 +227,8 @@
     this.diag.packets++;
     if (this._onPacket) this._onPacket(ev);
     for (const m of this._mot.pushPacket(ev.bytes, { callsign: this._callsign })) {
+      if (m.type === 'segment') this._passLast = m.tid;
+      if (m.type === 'file') this._passDone.add(m.tid);
       if (m.type === 'segment') this._emit({ type: 'segment', tid: m.tid, name: m.name, got: m.got, total: m.total, rs: m.rs });
       else if (m.type === 'file') {
         this._emit({ type: 'file', tid: m.tid, name: m.name, ext: m.ext, bytes: m.bytes, rs: m.rs, callsign: m.callsign,

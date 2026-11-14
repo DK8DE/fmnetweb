@@ -61,11 +61,16 @@ function acquire(c, opts, block) {
 }
 // Empfang über die Fassade DrmRx. Brocken: fest o.chunk (Voreinstellung 320) oder mit o.seed zufällig 1 … o.chunk
 // (log-gleichverteilt, damit kleine und große Brocken vorkommen). Uhr = gefütterte Samples / 16 (ms), deterministisch.
-// o.resetAt: reset() genau bei diesem Sample; o.end === false: kein end(); o.iterations; o.onPacket (Messung).
-// Ergebnis: evs (Dateien als hex, at = Sample-Position beim Ereignis), cpuMs (nur Empfang), diag, active am Ende.
+// o.resetAt: reset() genau bei diesem Sample; o.endsAt: [Samples], dort end() (talker_stop mitten im Strom);
+// o.end === false: kein end() am Schluss; o.iterations; o.onPacket (Messung).
+// Ergebnis: evs (Dateien als hex, at = Sample-Position beim Ereignis; 'reset'/'end' markieren die Aufrufe), cpuMs (nur
+// Empfang), diag, active am Ende.
 function rxAll(pcm, opts) {
   const o = opts || {}, evs = [], chunk = o.chunk || 320, r = o.seed ? rng(o.seed) : null;
-  let pos = 0, didReset = false;
+  const ops = (o.endsAt || []).map((a) => ({ at: a, op: 'end' }));
+  if (o.resetAt !== undefined) ops.push({ at: o.resetAt, op: 'reset' });
+  ops.sort((a, b) => a.at - b.at);
+  let pos = 0;
   const rx = new FMNW_DRM_RX.DrmRx({ now: () => pos / 16, iterations: o.iterations, onPacket: o.onPacket,
     onEvent: (e) => {
       const c = Object.assign({}, e);
@@ -73,11 +78,14 @@ function rxAll(pcm, opts) {
       c.at = pos; evs.push(c);
     } });
   const c0 = process.cpuUsage();
-  let i = 0, activeSeen = false, chunks = 0;
+  let i = 0, activeSeen = false, chunks = 0, k = 0;
   while (i < pcm.length) {
-    if (o.resetAt !== undefined && !didReset && i >= o.resetAt) { rx.reset(); didReset = true; evs.push({ type: 'reset', at: pos }); }
+    while (k < ops.length && i >= ops[k].at) {
+      if (ops[k].op === 'reset') rx.reset(); else rx.end();
+      evs.push({ type: ops[k].op, at: pos }); k++;
+    }
     let m = r ? Math.max(1, Math.min(chunk, Math.floor(Math.exp(r() * Math.log(chunk + 1))))) : chunk;
-    if (o.resetAt !== undefined && !didReset && i < o.resetAt) m = Math.min(m, o.resetAt - i);
+    if (k < ops.length) m = Math.min(m, ops[k].at - i);
     const c = pcm.subarray(i, i + m);
     pos += c.length; i += c.length; chunks++;
     rx.push(c);

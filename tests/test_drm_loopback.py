@@ -245,6 +245,59 @@ def test_reset_drops_partial():
     assert len(inc) == 1 and inc[0]["got"] < inc[0]["total"]
 
 
+def _marks(res):
+    return [(e["type"], e.get("name")) for e in res["evs"] if e["type"] in ("incomplete", "end", "file")]
+
+
+def test_incomplete_only_current_pass():
+    """'incomplete' nur für einen Teilbestand des laufenden Durchgangs (seit dem letzten end()), nicht erneut nach einem
+    Rausch-Durchgang und nicht nach einem gelieferten Bild einer anderen TID (Review-Fix I1)."""
+    p = drm_js.join(tx_pcm(payload(N_STD, 31), PROFILE_DEFAULT, 0, "P.jpg"), 0.3)
+    q = tx_pcm(payload(3000, 32), PROFILE_DEFAULT, 2, "Q.jpg")
+    noise = drm_js.run_drm_bytes("outBytes(noise(8, -30, 5));")
+    # P (Teilbestand), end, 8 s Rauschen, end, Q (vollständig), end am Schluss
+    r = rx_all(p + noise + q, endsAt=[len(p) // 2, (len(p) + len(noise)) // 2])
+    print(_marks(r))
+    assert _marks(r) == [("incomplete", "P.jpg"), ("end", None), ("end", None), ("file", "Q.jpg")]
+    inc = kinds(r, "incomplete")[0]
+    assert 0 < inc["got"] < inc["total"]
+    # P und Q im selben Durchgang (ohne end dazwischen): nach dem gelieferten Q kein 'incomplete' für P
+    r2 = rx_all(p + q)
+    print(_marks(r2))
+    assert _marks(r2) == [("file", "Q.jpg")]
+
+
+def test_reset_inside_on_event():
+    """reset() aus onEvent heraus (mitten in push): aufgeschoben bis zur nächsten 320er-Grenze, danach keine
+    Ereignisse aus dem alten Zustand, und der Empfang läuft weiter (zweite Sendung wird geliefert)."""
+    a = tx_pcm(payload(3000, 41), PROFILE_DEFAULT, 2, "A.jpg")
+    b = tx_pcm(payload(3000, 42), PROFILE_DEFAULT, 2, "B.jpg")
+    import os
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix=".pcm")
+    with os.fdopen(fd, "wb") as f:
+        f.write(a + bytes(2 * RATE) + b)
+    try:
+        r = run_drm("""const buf = require('fs').readFileSync(%s), pcm = new Int16Array(buf.buffer, buf.byteOffset, buf.length >> 1);
+let pos = 0, didReset = false, resetAt = -1;
+const evs = [];
+const rx = new FMNW_DRM_RX.DrmRx({ now: () => pos / 16, onEvent: (e) => {
+  evs.push({ type: e.type, name: e.name || null, at: pos });
+  if (e.type === 'file' && !didReset) { didReset = true; resetAt = pos; rx.reset(); } } });
+for (let i = 0; i < pcm.length; i += 4000) { const c = pcm.subarray(i, i + 4000); pos += c.length; rx.push(c); }
+rx.end();
+out({ evs: evs, resetAt: resetAt });""" % json.dumps(path))
+    finally:
+        os.unlink(path)
+    evs = r["evs"]
+    files = [e["name"] for e in evs if e["type"] == "file"]
+    assert files[0] == "A.jpg" and "B.jpg" in files[1:]
+    # Nach dem Aufruf im selben Brocken (bis pos = resetAt) kommt nichts mehr aus dem alten Zustand
+    i = next(k for k, e in enumerate(evs) if e["type"] == "file")
+    assert all(e["at"] > r["resetAt"] for e in evs[i + 1:])
+    assert not [e for e in evs if e["type"] == "incomplete"]
+
+
 def test_end_flushes_last_frame():
     """end() (talker_stop) direkt am Sendeende: Nachlauf und flush liefern auch das letzte Paket (Task-12-Review).
     Langer Interleaver: dekodierbar sind die Datenrahmen 0 … frames − 5 (der Sender leert seinen Interleaver nicht)."""
@@ -328,10 +381,12 @@ def measure_run(pcm: bytes, data: bytes, profile: dict, rs: int, name: str = "T.
             f.write(pcm)
         return run_drm(MEASURE_JS + """
 const b = require('fs').readFileSync(%s), pcm = new Int16Array(b.buffer, b.byteOffset, b.length >> 1);
-const ref = txRef(Buffer.from(%s, 'hex'), %s, %d, %s), got = [];
+const data = Buffer.from(%s, 'hex'), P = %s, RS = %d, ref = txRef(data, P, RS, %s), got = [];
 const res = rxAll(pcm, { iterations: %d, onPacket: (e) => got.push(e.bytes) });
 const m = evalPackets(ref, got), fl = res.evs.filter((x) => x.type === 'file');
-m.files = fl.length; m.lost = res.diag.lost; m.acq = res.diag.acquisitions; m.facfail = res.diag.facfail;
+const want = Buffer.concat([data, Buffer.alloc(RS ? FMNW_DRM_RSC.rsSafeSize(data.length, RS) : 0)]).toString('hex');
+m.files = fl.length; m.ok = fl.length === 1 && fl[0].hex === want;   // ok: bytegleich mit dem Gesendeten
+m.lost = res.diag.lost; m.acq = res.diag.acquisitions; m.facfail = res.diag.facfail;
 m.cpuMs = res.cpuMs; m.seconds = res.seconds;
 out(m);""" % (json.dumps(path), json.dumps(data.hex()), json.dumps(profile), rs, json.dumps(name), iterations),
             timeout=900)
@@ -351,10 +406,10 @@ def test_measure_curves():
 
     with ThreadPoolExecutor(max_workers=5) as ex:
         res = list(ex.map(one, jobs))
-    lines = ["| QAM | Verlust | Pakete | BER vor RS | Paketfehler | Segmentquote | Datei | lost |",
+    lines = ["| QAM | Verlust | Pakete | BER vor RS | Paketfehler | Segmentquote | Datei bytegleich | lost |",
              "|---|---|---|---|---|---|---|---|"]
     for (q, loss), m in zip(jobs, res):
         lines.append("| %d | %.0f %% | %d | %.2e | %.1f %% | %.1f %% | %d | %d |" % (
-            q, 100 * loss, m["packets"], m["ber"], 100 * m["per"], 100 * m["segQuote"], m["files"], m["lost"]))
+            q, 100 * loss, m["packets"], m["ber"], 100 * m["per"], 100 * m["segQuote"], int(m["ok"]), m["lost"]))
     print("\n" + "\n".join(lines))
     assert all(m["packets"] > 0 for m in res)
