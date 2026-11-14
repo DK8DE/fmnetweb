@@ -97,6 +97,10 @@ pre {
 }
 pre code { background: none; padding: 0; border-radius: 0; }
 figure.shot { margin: 4mm 0 5mm; text-align: center; break-inside: avoid; }
+table { border-collapse: collapse; margin: 3mm 0; font-size: 9pt; break-inside: avoid; }
+th, td { border: .4pt solid #c9d3e3; padding: 1mm 2.5mm; text-align: left; }
+th { background: #eceff4; }
+th:last-child, td:last-child { text-align: right; }
 figure.shot img { max-width: 100%%; height: auto; border: .5pt solid #c9d3e3; border-radius: 2mm; }
 figure.shot.phone img { width: 58mm; }
 figure.shot.narrow img { width: 75mm; }
