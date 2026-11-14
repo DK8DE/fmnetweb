@@ -8,6 +8,7 @@ import pytest
 from tests.test_web import Env, FRAME, env, is_state, recv_json, wait_for  # noqa: F401
 
 SSTV_TG = 26599
+SSTV_TG2 = 265990
 
 
 def is_notice(d: dict) -> bool:
@@ -31,7 +32,9 @@ async def test_view_on_selects_26599_and_pauses_scan(env):
     st = await _view(ws, True)
     assert st["tg"] == SSTV_TG
     assert st["scan"]["enabled"] is False
-    assert st["sstv"] == {"tg": SSTV_TG, "session": True, "in_session": True, "busy": None}
+    assert st["sstv"] == {"tg": SSTV_TG, "tgs": [SSTV_TG, SSTV_TG2], "session": True,
+                          "in_session": True, "busy": None,
+                          "activity": {"26599": None, "265990": None}}
     await ws.close()
 
 
@@ -117,7 +120,7 @@ async def test_sstv_ptt_wrong_tg_refused(env):
     await recv_json(ws, is_state)
     await ws.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
     n = await recv_json(ws, is_notice)
-    assert n["text"] == "SSTV nur auf TG 26599"
+    assert n["text"] == "SSTV nur auf TG 26599 oder 265990"
     assert n.get("ptt_refused") is True
     assert env.station.txguard.active is False
     await ws.close()
@@ -224,7 +227,7 @@ async def test_sstv_ptt_refused_while_own_voice_tx(env):
 # --- Betrieb auf der SSTV-TG anzeigen (roter Punkt am Reiter) ---------------
 
 def test_reflector_always_monitors_sstv_tg(env):
-    assert env.refl.monitor == [262, 9990, SSTV_TG]
+    assert env.refl.monitor == [262, 9990, SSTV_TG, SSTV_TG2]
     assert SSTV_TG not in env.station.scanner.monitor_tgs
 
 
@@ -233,7 +236,7 @@ async def test_monitor_change_keeps_sstv_tg(env):
     cfg = C.load(env.cfg_path)
     cfg.monitor_tgs = [91]
     await env.station.apply_config(cfg)
-    assert env.refl.monitor == [91, SSTV_TG]
+    assert env.refl.monitor == [91, SSTV_TG, SSTV_TG2]
     assert env.station.scanner.monitor_tgs == [91]
 
 
@@ -270,3 +273,149 @@ async def test_busy_survives_leaving_sstv_view(env):
     assert st["tg"] == 262
     assert st["sstv"]["busy"] == {"call": "DL1PIC"}
     await ws.close()
+
+
+# --- zweite SSTV-TG 265990 --------------------------------------------------
+
+async def _set_tg(ws, tg: int) -> None:
+    await ws.send_json({"cmd": "sstv_tg", "tg": tg})
+
+
+async def test_sstv_tg_switch_in_session(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, SSTV_TG2)
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    assert st["sstv"]["tg"] == SSTV_TG2
+    st = await _view(ws, False)
+    assert st["tg"] == 262
+    await ws.close()
+
+
+async def test_sstv_tg_remembered_for_next_session(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _set_tg(ws, SSTV_TG2)
+    await recv_json(ws, lambda d: is_state(d) and d["sstv"]["tg"] == SSTV_TG2)
+    assert env.refl.current_tg == 262
+    st = await _view(ws, True)
+    assert st["tg"] == SSTV_TG2
+    await ws.close()
+
+
+async def test_sstv_tg_invalid_refused(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, 91)
+    n = await recv_json(ws, is_notice)
+    assert n["text"] == "SSTV nur auf TG 26599 oder 265990"
+    assert env.refl.current_tg == SSTV_TG
+    assert env.station.snapshot()["sstv"]["tg"] == SSTV_TG
+    await ws.close()
+
+
+async def test_sstv_ptt_allowed_on_265990(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, SSTV_TG2)
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    await ws.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["owner_is_me"])
+    assert env.refl.tx_profiles[-1] == "sstv"
+    await ws.close()
+
+
+async def test_sstv_ptt_refused_on_91(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "select_tg", "tg": 91})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 91)
+    await ws.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
+    n = await recv_json(ws, is_notice)
+    assert n["text"] == "SSTV nur auf TG 26599 oder 265990"
+    assert env.station.txguard.active is False
+    await ws.close()
+
+
+async def test_sstv_busy_text_names_current_tg(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, SSTV_TG2)
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    env.refl.emit("talker_start", {"tg": SSTV_TG2, "callsign": "DL1ABC"})
+    await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
+    await ws.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
+    n = await recv_json(ws, is_notice)
+    assert n["text"] == "Senden nicht möglich: auf TG 265990 spricht gerade DL1ABC"
+    await ws.close()
+
+
+def test_reflector_monitors_both_sstv_tgs(env):
+    assert SSTV_TG in env.refl.monitor and SSTV_TG2 in env.refl.monitor
+
+
+def test_scan_skips_both_sstv_tgs(env):
+    assert SSTV_TG not in env.station.scanner.monitor_tgs
+    assert SSTV_TG2 not in env.station.scanner.monitor_tgs
+    assert env.station.scanner.exclude >= {SSTV_TG, SSTV_TG2}
+
+
+async def test_scan_does_not_jump_to_265990(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _scan_on(ws)
+    env.refl.emit("talker_start", {"tg": SSTV_TG2, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["activity"]["265990"])
+    assert st["tg"] == 262 and env.refl.selected == []
+    await ws.close()
+
+
+async def test_activity_other_tg(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    env.refl.emit("talker_start", {"tg": SSTV_TG2, "callsign": "DL1ABC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["activity"]["265990"])
+    assert st["sstv"]["tg"] == SSTV_TG
+    assert st["sstv"]["activity"]["265990"] == {"call": "DL1ABC"}
+    assert st["sstv"]["activity"]["26599"] is None
+    assert st["sstv"]["busy"] is None
+    await ws.close()
+
+
+async def test_sstv_tg_switch_stops_own_sstv_tx(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await ws.send_json({"cmd": "ptt", "on": True, "mode": "sstv"})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["owner_is_me"])
+    await _set_tg(ws, SSTV_TG2)
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    assert st["tx"]["active"] is False
+    assert env.refl.end_tx_calls == 1
+    assert env.refl.tx_profiles[-1] == "voice"
+    await ws.send_bytes(FRAME)
+    await asyncio.sleep(0.1)
+    assert env.refl.sent == []
+    await ws.close()
+
+
+async def test_view_off_from_265990_restores_prev_26599(tmp_path):
+    e = Env(tmp_path, monitor_tgs=[262, 9990])
+    await e.start()
+    try:
+        ws = await e.ws()
+        await recv_json(ws, is_state)
+        await ws.send_json({"cmd": "select_tg", "tg": SSTV_TG})
+        await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+        await _view(ws, True)
+        await _set_tg(ws, SSTV_TG2)
+        await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+        st = await _view(ws, False)
+        assert st["tg"] == SSTV_TG
+        await ws.close()
+    finally:
+        await e.close()

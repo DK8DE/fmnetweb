@@ -31,9 +31,9 @@ TG_MAX = 99_999_999
 HISTORY_LEN = 6  # Durchgänge je TG unter dem Display
 CONNECTED = "verbunden"
 RELEASED = "losgelassen"
-SSTV_TG = 26599  # SSTV-Bilder nur auf dieser TG (vorerst fest)
-TXT_SSTV_TG = "SSTV nur auf TG %d" % SSTV_TG
-TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %%s" % SSTV_TG
+SSTV_TGS = (26599, 265990)  # SSTV-Bilder nur auf diesen TGs
+TXT_SSTV_TG = "SSTV nur auf TG 26599 oder 265990"
+TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %s"
 
 # Änderungen an diesen Feldern erfordern eine neue Reflektor-Anmeldung.
 _REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
@@ -74,7 +74,7 @@ class Station:
         self.reflector.set_monitor(self._refl_monitor(self.cfg))
         self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
                                self._scan_select, clock, net=self.cfg.scan_net,
-                               exclude={SSTV_TG})
+                               exclude=set(SSTV_TGS))
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
         self.activity = activity_factory(self._on_active, self._on_lastheard)
         self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
@@ -91,6 +91,7 @@ class Station:
         self._last_periodic = 0.0
         # SSTV-Sitzung: Clients mit offener SSTV-Ansicht, gemerkte TG + Suchlauf
         self._sstv_clients: Set[str] = set()
+        self._sstv_tg: int = SSTV_TGS[0]  # gewählte SSTV-TG (nur im Speicher)
         self._sstv_prev: Optional[Tuple[Optional[int], bool]] = None
         # Reflektor-Verbindung (Ein/Aus-Knopf in der Kopfzeile, nur bis zum Neustart)
         self.link_enabled = True
@@ -163,13 +164,15 @@ class Station:
         Der Reflektor meldet Sprecher auf überwachten TGs, so zeigt der
         SSTV-Reiter Betrieb auf TG 26599 auch an, wenn man woanders ist. Der
         Suchlauf nutzt weiter nur cfg.monitor_tgs."""
-        return list(dict.fromkeys(list(cfg.monitor_tgs) + [SSTV_TG]))
+        return list(dict.fromkeys(list(cfg.monitor_tgs) + list(SSTV_TGS)))
 
-    def _sstv_busy(self) -> Optional[Dict[str, Any]]:
-        """Wer gerade auf der SSTV-TG sendet (oder None)."""
-        if SSTV_TG in self._talkers:
-            return {"call": self._talkers[SSTV_TG] or ""}
-        act = self._active_on(SSTV_TG)
+    def _sstv_busy(self, tg: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        """Wer gerade auf der (gewählten) SSTV-TG sendet (oder None)."""
+        if tg is None:
+            tg = self._sstv_tg
+        if tg in self._talkers:
+            return {"call": self._talkers[tg] or ""}
+        act = self._active_on(tg)
         return {"call": act["call"]} if act is not None else None
 
     def _talker(self) -> Optional[Dict[str, Any]]:
@@ -308,10 +311,12 @@ class Station:
             "history": self._history_items(tg),
             "link": self.link_enabled,
             "chat_url": self.cfg.chat_url,
-            "sstv": {"tg": SSTV_TG, "session": bool(self._sstv_clients),
+            "sstv": {"tg": self._sstv_tg, "tgs": list(SSTV_TGS),
+                     "session": bool(self._sstv_clients),
                      "in_session": client_id is not None
                      and client_id in self._sstv_clients,
-                     "busy": self._sstv_busy()},
+                     "busy": self._sstv_busy(),
+                     "activity": {str(t): self._sstv_busy(t) for t in SSTV_TGS}},
         }
 
     def _aprs_info(self) -> Dict[str, Any]:
@@ -473,7 +478,7 @@ class Station:
         self.reflector.select_tg(tg)
         if old != tg:
             self._rx_open.pop(old, None)  # nicht mehr fest eingestellt
-            if old not in self.cfg.monitor_tgs and old != SSTV_TG:
+            if old not in self.cfg.monitor_tgs and old not in SSTV_TGS:
                 self._talkers.pop(old, None)  # für diese TG kommen keine Meldungen mehr
                 self._talk_since.pop(old, None)
         if broadcast:
@@ -561,6 +566,16 @@ class Station:
             else:
                 self._sstv_leave(client_id)
             return None
+        if cmd == "sstv_tg":
+            tg = msg.get("tg")
+            if type(tg) is not int or tg not in SSTV_TGS:
+                return TXT_SSTV_TG
+            self._sstv_tg = tg
+            if client_id in self._sstv_clients:
+                self._select(tg)
+            else:
+                self._broadcast_state()
+            return None
         if cmd == "ptt":
             if msg.get("on"):
                 return self._ptt_on(client_id, sstv=msg.get("mode") == "sstv")
@@ -577,7 +592,7 @@ class Station:
         if not self._sstv_clients:
             self._sstv_prev = (self.reflector.current_tg, self._scanning())
             self._sstv_clients.add(client_id)
-            self._select(SSTV_TG)  # hält auch den Suchlauf an
+            self._select(self._sstv_tg)  # hält auch den Suchlauf an
             return
         self._sstv_clients.add(client_id)
         self._broadcast_state()
@@ -590,9 +605,9 @@ class Station:
             self._broadcast_state()
             return
         prev, self._sstv_prev = self._sstv_prev, None
-        if prev is not None and self.reflector.current_tg == SSTV_TG:
+        if prev is not None and self.reflector.current_tg in SSTV_TGS:
             tg, scan = prev
-            if tg is not None and tg != SSTV_TG:
+            if tg is not None and tg != self.reflector.current_tg:
                 self._select(tg, broadcast=False)  # ein state erst mit Suchlauf
             if scan:
                 self.scanner.set_enabled(True)
@@ -612,11 +627,11 @@ class Station:
         if not r.current_tg:
             return "Senden nicht möglich: keine Talkgroup gewählt"
         if sstv:
-            if r.current_tg != SSTV_TG:
+            if r.current_tg not in SSTV_TGS:
                 return TXT_SSTV_TG
             talker = self._talker()
             if talker is not None:
-                return TXT_SSTV_BUSY % talker["call"]
+                return TXT_SSTV_BUSY % (r.current_tg, talker["call"])
         err = self.txguard.try_start(client_id)
         if err:
             return err
