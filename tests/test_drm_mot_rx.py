@@ -211,7 +211,8 @@ out({ ev: ev.filter((e) => e.type !== 'segment'), inc: a.incomplete() });""")
 def test_expiry():
     r = js(r"""
 function run(pause) { const f = data(6000, 12), pk = send(f, 'X_10.jpg', PB, 0), a = mkAsm();
-  const h = Math.floor(pk.length / 2), ev = feed(a, pk.slice(0, h)), got = a.incomplete().got;
+  // Schnitt so, dass das letzte Paket vorher und das erste danach neue Segmente sind (Ablauf zählt ab neuem Segment)
+  const h = pk.findIndex((p) => segOf(p) === 30), ev = feed(a, pk.slice(0, h)), got = a.incomplete().got;
   a.clk.t += pause; a.expire(); const inc = a.incomplete();
   feed(a, pk.slice(h), ev); return { got: got, inc: inc, n: files(ev).length }; }
 out({ keep: run(179000), gone: run(181000) });""")
@@ -314,3 +315,68 @@ const badS = split(S, 2); badS[1] = pkt(false, true, 5, S.subarray(37, 74));
 const e1 = files(feed(mkAsm(), good)), e2 = files(feed(mkAsm(), split(H, 0).concat(badS)));
 out({ ok: e1.length === 1 && same(e1[0].bytes, f), bad: e2.length });""")
     assert r["ok"] and r["bad"] == 0
+
+
+# --- Härtung (Review-Minors) ---
+
+def test_hold_capped():
+    """Datengruppe über mehrere Pakete: bis 8 Pakete zusammengesetzt, ab 9 verworfen (Speichergrenze)."""
+    r = js(r"""
+const C = FMNW_DRM_CRC, fb = 12, cap = fb - 3;
+function pkt(first, last, cont, chunk) { const o = new Uint8Array(fb); o[0] = (first ? 128 : 0) | (last ? 64 : 0) | (cont & 7);
+  o.set(chunk, 1); const c = C.crc16(o.subarray(0, fb - 2)); o[fb - 2] = c >> 8; o[fb - 1] = c & 255; return o; }
+function split(dg, c0) { const out = []; for (let i = 0, k = 0; i < dg.length; i += cap, k++)
+  out.push(pkt(i === 0, i + cap >= dg.length, c0 + k, dg.subarray(i, i + cap))); return out; }
+function run(nPk) { const f = data(40, 21), name = 'H.jpg', tid = MT.transportId(name);
+  const H = MT.dataGroup({ type: 3, cont: 0, segNo: 0, last: true, tid: tid, payload: MT.motHeader(f.length, name), padTo: 4 * cap - 11 });
+  const S = MT.dataGroup({ type: 4, cont: 0, segNo: 0, last: true, tid: tid, payload: f, padTo: nPk * cap - 11 });
+  const fl = files(feed(mkAsm(), split(H, 0).concat(split(S, 4)))); return fl.length === 1 && same(fl[0].bytes, f); }
+out({ ok8: run(8), ok9: run(9) });""")
+    assert r["ok8"] is True and r["ok9"] is False
+
+
+def test_body_size_limit():
+    r = js(r"""
+const fb = T.frameBytes(PB);
+function hdrOnly(size) { const name = 'G.jpg', a = mkAsm();
+  const dg = MT.dataGroup({ type: 3, cont: 0, segNo: 0, last: true, tid: MT.transportId(name), payload: MT.motHeader(size, name) });
+  const ev = feed(a, [MT.packet(dg, fb, 0)]); return { ev: ev.length, inc: a.incomplete() }; }
+out({ ok: hdrOnly(2 * 1024 * 1024), big: hdrOnly(2 * 1024 * 1024 + 1) });""")
+    assert r["ok"]["ev"] == 1 and r["ok"]["inc"]["name"] == "G.jpg"
+    assert r["big"]["ev"] == 0 and r["big"]["inc"] is None
+
+
+def test_segment_number_limit():
+    r = js(r"""
+const fb = T.frameBytes(PB);
+function seg(no) { const a = mkAsm();
+  const dg = MT.dataGroup({ type: 4, cont: 0, segNo: no, last: false, tid: 4711, payload: data(116, no) });
+  const ev = feed(a, [MT.packet(dg, fb, 0)]); return { ev: ev.length, inc: a.incomplete() }; }
+out({ ok: seg(4095), big: seg(4096) });""")
+    assert r["ok"]["ev"] == 1 and r["ok"]["inc"]["got"] == 1
+    assert r["big"]["ev"] == 0 and r["big"]["inc"] is None
+
+
+def test_expiry_counts_new_segments_only():
+    """Wiederholte Header/Segmente verlängern den Bestand nicht; incomplete() lässt Abgelaufenes selbst fallen."""
+    r = js(r"""
+const pk = send(data(6000, 22), 'X_14.jpg', PB, 0), h = pk.findIndex((p) => segOf(p) === 30);
+const a = mkAsm(); feed(a, pk.slice(0, h));
+const rep = pk.slice(0, 2);                     // Header und letztes Segment: schon bekannt
+for (let i = 0; i < 4; i++) { a.clk.t += 50000; feed(a, rep); }   // 200 s nur Wiederholungen
+const gone = a.incomplete();                    // alter Bestand weg; nur die letzten Wiederholungen neu gesammelt
+const b = mkAsm(); feed(b, pk.slice(0, h)); b.clk.t += 181000; const gone2 = b.incomplete();
+const c = mkAsm(); feed(c, pk.slice(0, h)); c.clk.t += 179000; const kept = c.incomplete();
+out({ gone: gone, gone2: gone2, kept: kept && kept.got });""")
+    assert r["gone"]["got"] == 1 and r["gone2"] is None and r["kept"] > 1
+
+
+def test_ignored_tid_released_by_normal_header():
+    r = js(r"""
+const tid = MT.transportId('bsr.bin'), a = mkAsm();
+const ev = feed(a, send(new TextEncoder().encode('1 H_OK 116 0\n-99\n'), 'bsr.bin', PB, 0));
+const f = data(3000, 23), ev2 = feed(a, send(f, 'Y.jpg', PB, 0).map((p) => retid(p, tid)));
+const fl = files(ev2);
+out({ bsr: ev.filter((e) => e.reason === 'bsr').length, n: fl.length, same: fl.length === 1 && same(fl[0].bytes, f),
+      tid: fl[0] && fl[0].tid, want: tid });""")
+    assert r["bsr"] == 1 and r["n"] == 1 and r["same"] and r["tid"] == r["want"]

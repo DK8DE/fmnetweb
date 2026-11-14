@@ -241,3 +241,16 @@ in 0 von 6 Fällen. Offen ist, ob EasyPal schon unter 63 % dekodiert, Segmente m
 aus einer Sendung mit FIX-Segmenten anderer Segmentgröße zusammensetzt (wir beginnen dann neu).
 Prüfung: Eine EasyPal-Aufnahme mit RS2 ab verschiedenen Einstiegspunkten in QSSTV und unserem Empfänger abspielen und
 vergleichen, ab welchem Anteil das Bild erscheint. Stelle: `_complete` in `drm/drm-mot-rx.js`.
+
+### MOT-HYBRID
+
+Frage: Woran erkennen QSSTV und EasyPal eine Hybrid-Übertragung, und erkennen wir sie genauso? Bei Hybrid sendet die
+Station per DRM nur eine verschlüsselte FTP-Zugangsinfo, das Bild liegt auf einem Server (Ref. §2.9). QSSTV erkennt das
+nur am Dateinamen: `fileName.left(3) == ".de"` oder `"de_"` (`sourcedecoder.cpp`, `saveImage`). Wir übernehmen dieses
+Präfix (`isHybrid` in `drm/drm-mot-rx.js`), melden `ignored/hybrid` und verarbeiten die Segmente nicht.
+Risiko: Eine normale Bilddatei, deren Name zufällig mit `de_` oder `.de` beginnt, würde ebenfalls verworfen. Unsere
+eigenen Namen beginnen mit dem Rufzeichen. Offen ist, ob EasyPal weitere Hybrid-Kennungen verwendet, etwa den
+ContentType oder andere Präfixe.
+Prüfung: Eine Hybrid-Sendung aus EasyPal oder QSSTV als WAV aufnehmen (nur lokal, nichts senden) und prüfen, dass unser
+Empfänger `hybrid` meldet. Eine normale Datei mit dem Namen `de_test.jpg` in QSSTV senden (WAV) und vergleichen, ob QSSTV
+sie ebenfalls als Hybrid behandelt. Stelle: `isHybrid` in `drm/drm-mot-rx.js`.

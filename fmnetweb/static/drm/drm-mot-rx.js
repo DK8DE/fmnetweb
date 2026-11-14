@@ -8,8 +8,9 @@
  * MotAssembler({now: () => ms}):
  *   .pushPacket(bytes, info?) -> MotEvent[]   bytes: ein DRM-Datenpaket (frameBytes lang, mit CRC-16);
  *                                             info.callsign: Rufzeichen aus dem letzten FAC mit applied = true
- *   .incomplete() -> {tid, name, got, total, rs, callsign} | null   (zuletzt aktiver Teilbestand)
- *   .expire()   verwirft Teilbestände, deren letztes Paket mehr als 180 s zurückliegt (läuft auch in pushPacket)
+ *   .incomplete() -> {tid, name, got, total, rs, callsign} | null   (zuletzt aktiver Teilbestand; ruft expire())
+ *   .expire()   verwirft Teilbestände, deren letztes neues Segment (oder erster Header) mehr als 180 s zurückliegt
+ *               (läuft auch in pushPacket und incomplete)
  *   .reset()    verwirft alles, auch die Liste gelieferter TIDs (TG-Wechsel)
  * MotEvent:
  *   {type: 'segment', tid, name: string|null, got, total: number|null, rs: 0..4|null, callsign}  (neues Segment/Header)
@@ -28,6 +29,9 @@
   const RS_PCT = 63;            // sourcedecoder.cpp:491-503
   const MAX_SETS = 16;          // gleichzeitige Teilbestände
   const MAX_DONE = 64;          // gemerkte gelieferte bzw. ignorierte TIDs
+  const MAX_HOLD = 8;           // Pakete je Datengruppe (HamDRM: immer 1)
+  const MAX_BODY = 2 * 1024 * 1024;   // Plausibilitätsgrenze BodySize (Byte)
+  const MAX_SEG = 4096;         // Plausibilitätsgrenze Segmentnummer
   const NN = 255;
 
   function rsLevel(name) {
@@ -35,6 +39,9 @@
     return m ? +m[1] : 0;
   }
 
+  // INTEROP: MOT-HYBRID – Hybrid-Erkennung am Namenspräfix wie QSSTV (sourcedecoder.cpp saveImage: „de_“ oder „.de“);
+  // eine normale Datei mit diesem Präfix würde verworfen, und ob EasyPal weitere Kennungen nutzt, ist nur gegen
+  // Fremdsoftware prüfbar
   function isHybrid(name) { return /^(de_|\.de)/.test(name || ''); }
 
   // MSC-Datengruppe (Ref. §2.3, sourcedecoder.cpp setupDataPacket). Datengruppen-CRC über die ganze Gruppe, auch über
@@ -128,7 +135,9 @@
     for (const [tid, s] of this._sets) if (t - s.seen > EXPIRE_MS) this._sets.delete(tid);
   };
 
+  // Ruft expire() selbst auf, damit ein abgelaufener Teilbestand nie mehr angezeigt wird (kein Timer nötig).
   MotAssembler.prototype.incomplete = function () {
+    this.expire();
     let best = null;
     for (const s of this._sets.values()) if (!best || s.seen >= best.seen) best = s;
     if (!best) return null;
@@ -154,7 +163,7 @@
     } else chunk = bytes.subarray(1, n - 2);
     if (first) { this._hold = [chunk]; this._cont = cont; }
     else {
-      if (!this._hold || cont !== ((this._cont + 1) & 7)) { this._hold = null; return ev; }
+      if (!this._hold || cont !== ((this._cont + 1) & 7) || this._hold.length >= MAX_HOLD) { this._hold = null; return ev; }
       this._cont = cont;
       this._hold.push(chunk);
     }
@@ -195,11 +204,14 @@
   MotAssembler.prototype._group = function (g, info, ev) {
     const t = this._now(), tid = g.tid;
     const hdr = g.type === 3 ? parseHeader(g.payload) : null;
-    if (g.type === 3 && !hdr) return;
+    if (g.type === 3 && (!hdr || hdr.bodySize > MAX_BODY)) return;
+    if (g.type === 4 && g.segNo >= MAX_SEG) return;
     // bsr.bin (TID 0…2 in QSSTV) und Hybrid-Zugangsdaten (de_…) nur erkennen, nicht verarbeiten (Ref. §2.8–2.9)
     if (tid <= 2) { this._ignore(tid, 'bsr', 'bsr.bin', ev); return; }
     if (hdr && hdr.name === 'bsr.bin') { this._ignore(tid, 'bsr', hdr.name, ev); return; }
     if (hdr && isHybrid(hdr.name)) { this._ignore(tid, 'hybrid', hdr.name, ev); return; }
+    // Ein normaler Header gibt eine früher ignorierte TID wieder frei (anderer Name, gleiche TID)
+    if (hdr && hdr.name) this._ign.delete(tid);
     const ig = this._ign.get(tid);
     if (ig) { once(ig, t, ev, { type: 'ignored', reason: ig.reason, name: ig.name }); return; }
     // Schon geliefert: Wiederholung (Karussell, zweite Sendung, FIX) ergibt höchstens ein 'duplicate' je Durchgang.
@@ -220,7 +232,6 @@
         this._sets.delete(old.tid);
       }
     }
-    s.seen = t;
     if (cs) s.callsign = cs;
     let changed = false;
     if (hdr) {
@@ -245,6 +256,7 @@
       }
     }
     if (!changed) return;
+    s.seen = t;   // Spec §6.4: Ablauf zählt ab dem letzten NEUEN Segment (bzw. erstem Header), nicht ab Wiederholungen
     ev.push({ type: 'segment', tid: tid, name: s.hdr ? s.hdr.name : null, got: s.segs.size, total: s.total,
               rs: s.hdr ? rsLevel(s.hdr.name) : null, callsign: s.callsign });
     this._complete(s, ev);
