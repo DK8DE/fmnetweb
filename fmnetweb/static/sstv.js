@@ -150,6 +150,8 @@
   const M = window.FMNW_SSTV_MODES;
   const ENC = window.FMNW_SSTV_ENC;
   const IMG = window.FMNW_SSTV_IMG;
+  const CAM = window.FMNW_SSTV_CAM;
+  const LS_CAM = 'fmnw-sstv-cam';
   if (!F || !S || !M || !ENC || !IMG) return;
 
   const LS_CALL = 'fmnw-sstv-callsign';
@@ -326,6 +328,7 @@
     $('sstv-cancel').classList.toggle('hidden', !on);
     $('sstv-tx-progress').classList.toggle('hidden', !on);
     $('sstv-pick').disabled = on;
+    $('sstv-cam').disabled = on;
     $('sstv-mode').disabled = on;
     $('sstv-callsign').disabled = on;
     $('sstv-text').disabled = on;
@@ -341,6 +344,7 @@
 
   function start() {
     if (tx || blockReason()) { update(); return; }
+    camClose();
     const m = mode();
     const s0 = F.state();
     const rgba = framePixels();
@@ -427,7 +431,83 @@
     update();
   }
 
+  // --- Kamera ------------------------------------------------------------------
+  let camOn = false;
+  let camSeq = 0;   // verwirft späte Antworten von open(), wenn inzwischen geschlossen wurde
+  function camClose() {
+    camSeq++;
+    camOn = false;
+    if (CAM) CAM.close();
+    $('sstv-cam-video').classList.add('hidden');
+    $('sstv-cam-bar').classList.add('hidden');
+    $('sstv-tx-canvas').classList.remove('hidden');
+  }
+  function camError(e) {
+    camClose();
+    const n = e && e.name;
+    lastMsg = n === 'NotAllowedError' ? 'Kamera nicht freigegeben'
+      : n === 'NotFoundError' ? 'Keine Kamera gefunden' : 'Kamera nicht verfügbar';
+    update();
+    $('sstv-tx-status').textContent = lastMsg;   // auch wenn gerade ein anderer Grund angezeigt wird
+  }
+  async function camOpen(deviceId) {
+    const seq = ++camSeq;
+    const v = $('sstv-cam-video');
+    try {
+      const r = await CAM.open(v, deviceId);
+      if (seq !== camSeq) { CAM.close(); return; }   // inzwischen abgebrochen
+      camOn = true;
+      lastMsg = '';
+      v.classList.remove('hidden');
+      $('sstv-tx-canvas').classList.add('hidden');
+      $('sstv-cam-bar').classList.remove('hidden');
+      const sel = $('sstv-cam-dev');
+      sel.textContent = '';
+      r.devices.forEach((d, i) => {
+        const o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = d.label || ('Kamera ' + (i + 1));
+        sel.appendChild(o);
+      });
+      const cur = v.srcObject && v.srcObject.getVideoTracks()[0];
+      const curId = cur && cur.getSettings ? cur.getSettings().deviceId : '';
+      if (curId) sel.value = curId;
+      sel.classList.toggle('hidden', r.devices.length < 2);
+      update();
+    } catch (e) {
+      if (seq === camSeq) camError(e);
+    }
+  }
+  function camShot() {
+    try {
+      source = CAM.capture($('sstv-cam-video'), MAX_EDGE);
+      lastMsg = '';
+    } catch (e) {
+      camError(e);
+      return;
+    }
+    camClose();
+    renderPreview();
+    update();
+  }
+  function setupCamera() {
+    const btn = $('sstv-cam');
+    if (!CAM || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
+    btn.classList.remove('hidden');
+    btn.addEventListener('click', () => { if (!tx && !camOn) camOpen(lsGet(LS_CAM) || undefined); });
+    $('sstv-cam-shot').addEventListener('click', camShot);
+    $('sstv-cam-stop').addEventListener('click', camClose);
+    $('sstv-cam-dev').addEventListener('change', () => {
+      lsSet(LS_CAM, $('sstv-cam-dev').value);
+      camOpen($('sstv-cam-dev').value);
+    });
+    S.onLeave(camClose);
+    window.addEventListener('pagehide', camClose);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') camClose(); });
+  }
+
   function setup() {
+    setupCamera();
     const cb = $('sstv-callsign');
     cb.checked = lsGet(LS_CALL) !== '0';
     cb.addEventListener('change', () => { lsSet(LS_CALL, cb.checked ? '1' : '0'); renderPreview(); });

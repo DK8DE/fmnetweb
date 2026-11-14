@@ -1431,6 +1431,17 @@ def test_index_has_sstv_tg_switch():
         assert 'id="%s"' % ident in html
 
 
+def test_index_has_sstv_camera():
+    # Kamera als Bildquelle: Script vor sstv.js, Knöpfe und Video vorhanden
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    cam = '<script src="/static/sstv-camera.js"></script>'
+    assert cam in html
+    assert html.index(cam) < html.index('<script src="/static/sstv.js"></script>')
+    for ident in ("sstv-cam", "sstv-cam-video", "sstv-cam-shot", "sstv-cam-stop", "sstv-cam-dev"):
+        assert 'id="%s"' % ident in html
+
+
 async def test_talker_from_active_list_when_joining_mid_transmission(env):
     # TG ohne Monitor: der Reflektor meldet den laufenden Sprecher nicht nach
     import time as _time
