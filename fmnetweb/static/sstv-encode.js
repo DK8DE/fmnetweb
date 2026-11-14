@@ -16,24 +16,55 @@
 
   function totalSeconds(modeId) { return getMode(modeId).durationS; }
 
-  // Kanalwerte einer Zeile (0..255) für ch in y,u,v,r,g,b
-  function rowValues(mode, rgba, y, ch) {
+  // Kanalwerte einer Sync-Periode p (0..255) für ch in y,y2,u,v,r,g,b,l
+  function rowValues(mode, rgba, p, ch) {
     const w = mode.width;
     const out = new Float32Array(w);
-    const base = y * w * 4;
+    if (ch === 'l') {
+      const base = p * w * 4;
+      for (let x = 0; x < w; x++) {
+        const i = base + x * 4;
+        out[x] = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+      }
+      return out;
+    }
     if (ch === 'r' || ch === 'g' || ch === 'b') {
+      const base = p * w * 4;
       const k = ch === 'r' ? 0 : ch === 'g' ? 1 : 2;
       for (let x = 0; x < w; x++) out[x] = rgba[base + x * 4 + k];
       return out;
     }
+    if (mode.color === 'pd') {
+      // y: Zeile 2p, y2: Zeile 2p+1, u/v: Mittel über beide Zeilen
+      const r0 = 2 * p;
+      const r1 = 2 * p + 1;
+      if (ch === 'y' || ch === 'y2') {
+        const base = (ch === 'y' ? r0 : r1) * w * 4;
+        for (let x = 0; x < w; x++) {
+          const i = base + x * 4;
+          out[x] = M.rgbToYuv(rgba[i], rgba[i + 1], rgba[i + 2])[0];
+        }
+        return out;
+      }
+      const k = ch === 'u' ? 1 : 2;
+      for (let x = 0; x < w; x++) {
+        const a = (r0 * w + x) * 4;
+        const b = (r1 * w + x) * 4;
+        out[x] = (M.rgbToYuv(rgba[a], rgba[a + 1], rgba[a + 2])[k]
+                + M.rgbToYuv(rgba[b], rgba[b + 1], rgba[b + 2])[k]) / 2;
+      }
+      return out;
+    }
+    const y = p;
     if (ch === 'y') {
+      const base = y * w * 4;
       for (let x = 0; x < w; x++) {
         const i = base + x * 4;
         out[x] = M.rgbToYuv(rgba[i], rgba[i + 1], rgba[i + 2])[0];
       }
       return out;
     }
-    // Chroma: Robot36 Mittel über das Zeilenpaar, Robot72 die Zeile selbst
+    // Chroma: Robot36 Mittel über das Zeilenpaar, sonst die Zeile selbst
     const y0 = mode.color === 'yuv420' ? y & ~1 : y;
     const y1 = mode.color === 'yuv420' ? Math.min(y0 + 1, mode.height - 1) : y;
     const k = ch === 'u' ? 1 : 2;
@@ -87,10 +118,11 @@
       }
     }
 
-    for (const s of M.visSegments(mode.vis)) tone(s.f, s.ms);
-    for (let y = 0; y < mode.height; y++) {
-      for (const s of mode.line(y)) {
-        if (s.ch) scan(rowValues(mode, rgba, y, s.ch), s.ms);
+    for (const s of M.visSegments(mode.vis, mode.visExt)) tone(s.f, s.ms);
+    for (const s of mode.lead) tone(s.f, s.ms);
+    for (let p = 0; p < mode.lines; p++) {
+      for (const s of mode.line(p)) {
+        if (s.ch) scan(rowValues(mode, rgba, p, s.ch), s.ms);
         else tone(s.f, s.ms);
       }
     }

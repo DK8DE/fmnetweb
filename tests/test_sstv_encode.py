@@ -32,6 +32,21 @@ def martin1():
     return encode_pcm("martin1", 320, 256)
 
 
+@pytest.fixture(scope="module")
+def scottie1():
+    return encode_pcm("scottie1", 320, 256)
+
+
+@pytest.fixture(scope="module")
+def pd50():
+    return encode_pcm("pd50", 320, 256)
+
+
+@pytest.fixture(scope="module")
+def bw8():
+    return encode_pcm("bw8", 160, 120)
+
+
 def freq(pcm: list, t0_ms: float, t1_ms: float, edge_ms: float = 3.0) -> float:
     """Frequenz über Nulldurchgänge (mit Interpolation) im Inneren des Segments."""
     a = int((t0_ms + edge_ms) * RATE / 1000)
@@ -93,7 +108,7 @@ def test_sync_positions_exact(robot36, line):
     assert abs(best) <= 2  # Messverfahren: Nachbarfrequenzen verschieben das Zelt leicht
 
 
-@pytest.mark.parametrize("fixture", ["robot36", "martin1"])
+@pytest.mark.parametrize("fixture", ["robot36", "martin1", "scottie1", "pd50", "bw8"])
 def test_no_phase_jumps(request, fixture):
     pcm = request.getfixturevalue(fixture)
     limit = 2 * math.sin(math.pi * 2300 / RATE) * 0.3 * 32767 + 2
@@ -146,3 +161,63 @@ def test_robot72_duration_and_line(robot72):
     assert abs(freq(robot72, t, t + 9, 1.5) - 1200) <= 15
     assert abs(freq(robot72, t + 150, t + 154.5, 1.0) - 1500) <= 30
     assert abs(freq(robot72, t + 225, t + 229.5, 1.0) - 2300) <= 30
+
+
+NEW_IDS = ["robot24", "bw8", "bw12", "martin2", "scottie1", "scottie2", "scottiedx",
+           "pd50", "pd90", "pd120", "pd160", "pd180", "pd240", "pd290",
+           "p3", "p5", "p7", "mp73", "mp115", "mp140", "mp175"]
+
+
+@pytest.mark.parametrize("mode", NEW_IDS)
+def test_durations_new(mode):
+    r = run_js("const p = enc(%r); out([p.length, FMNW_SSTV_MODES.MODES[%r].durationS]);"
+               % (mode, mode), "modes", "enc")
+    assert abs(r[0] / RATE - r[1]) <= 0.01
+
+
+def sync_time(mode: str, p: int) -> float:
+    return run_js("out(FMNW_SSTV_MODES.syncTimeMs(FMNW_SSTV_MODES.MODES[%r], %d));" % (mode, p),
+                  "modes")
+
+
+def test_scottie_sync_mid_line(scottie1):
+    assert abs(freq(scottie1, 910, 919, 1.5) - 1200) <= 15  # Start-Sync vor Periode 0
+    for p in (0, 1, 255):
+        t = sync_time("scottie1", p)
+        assert abs(freq(scottie1, t, t + 9, 1.5) - 1200) <= 15, p
+
+
+def test_pd_sync_positions():
+    pcm = encode_pcm("pd120", 640, 496)
+    for p in (0, 1, 247):
+        t = sync_time("pd120", p)
+        assert abs(freq(pcm, t, t + 20, 1.5) - 1200) <= 15, p
+
+
+def test_ext_vis_bits():
+    pcm = encode_pcm("mp73", 320, 256)
+    assert abs(freq(pcm, 610, 640) - 1200) <= 15  # Startbit
+    word = 0
+    for i in range(16):
+        t = 640 + 30 * i
+        f = freq(pcm, t, t + 30)
+        assert min(abs(f - 1100), abs(f - 1300)) <= 15, i
+        if f < 1200:
+            word |= 1 << i
+    assert word == 0x2523
+    assert abs(freq(pcm, 1120, 1150) - 1200) <= 15  # Stoppbit
+
+
+def test_mono_gray_levels():
+    raw = run_js_bytes("""
+      const w = 160, h = 120, d = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const v = x < w / 2 ? 0 : 255, i = (y * w + x) * 4;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+      outBytes(FMNW_SSTV_ENC.encode('bw8', d));""", "modes", "enc")
+    pcm = list(struct.unpack("<%dh" % (len(raw) // 2), raw))
+    t = sync_time("bw8", 10)
+    # Sync 6, Porch 0,5, Helligkeit 59,4 ms: linke Hälfte 29,7 ms, rechte danach
+    l0 = t + 6.5
+    assert abs(freq(pcm, l0, l0 + 29.7, 3) - 1500) <= 30
+    assert abs(freq(pcm, l0 + 29.7, l0 + 59.4, 3) - 2300) <= 30
