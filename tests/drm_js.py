@@ -7,7 +7,6 @@ import os
 import random
 import struct
 import tempfile
-import wave
 from typing import Any
 
 import pytest
@@ -17,7 +16,7 @@ from tests.sstv_js import ROOT, run_js, run_js_bytes
 
 # Ladereihenfolge der Schlüssel aus sstv_js.MODULES. Spätere Tasks hängen ihre Module an.
 DRM_MODULES = ["drm_tables", "drm_fft", "drm_resample", "drm_crc", "drm_conv", "drm_interleave", "drm_fac", "drm_mlc", "drm_ofdm_tx", "drm_rs", "drm_mot_tx", "drm_tx",
-               "drm_acquire", "drm_track", "drm_chanest", "drm_frame", "drm_mot_rx"]
+               "drm_acquire", "drm_track", "drm_chanest", "drm_frame", "drm_mot_rx", "drm_rx"]
 
 
 # JS-Helfer für Sendetests: txPcm(bytes, opts) -> encodeFile-Ergebnis (Standardprofil, RS2, DF6AX).
@@ -60,6 +59,36 @@ function acquire(c, opts, block) {
   }
   return { res: null, at: c.length / 2 };
 }
+// Empfang über die Fassade DrmRx. Brocken: fest o.chunk (Voreinstellung 320) oder mit o.seed zufällig 1 … o.chunk
+// (log-gleichverteilt, damit kleine und große Brocken vorkommen). Uhr = gefütterte Samples / 16 (ms), deterministisch.
+// o.resetAt: reset() genau bei diesem Sample; o.end === false: kein end(); o.iterations; o.onPacket (Messung).
+// Ergebnis: evs (Dateien als hex, at = Sample-Position beim Ereignis), cpuMs (nur Empfang), diag, active am Ende.
+function rxAll(pcm, opts) {
+  const o = opts || {}, evs = [], chunk = o.chunk || 320, r = o.seed ? rng(o.seed) : null;
+  let pos = 0, didReset = false;
+  const rx = new FMNW_DRM_RX.DrmRx({ now: () => pos / 16, iterations: o.iterations, onPacket: o.onPacket,
+    onEvent: (e) => {
+      const c = Object.assign({}, e);
+      if (e.bytes) { c.hex = Buffer.from(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength).toString('hex'); delete c.bytes; }
+      c.at = pos; evs.push(c);
+    } });
+  const c0 = process.cpuUsage();
+  let i = 0, activeSeen = false, chunks = 0;
+  while (i < pcm.length) {
+    if (o.resetAt !== undefined && !didReset && i >= o.resetAt) { rx.reset(); didReset = true; evs.push({ type: 'reset', at: pos }); }
+    let m = r ? Math.max(1, Math.min(chunk, Math.floor(Math.exp(r() * Math.log(chunk + 1))))) : chunk;
+    if (o.resetAt !== undefined && !didReset && i < o.resetAt) m = Math.min(m, o.resetAt - i);
+    const c = pcm.subarray(i, i + m);
+    pos += c.length; i += c.length; chunks++;
+    rx.push(c);
+    if (rx.active) activeSeen = true;
+  }
+  const activeAtEnd = rx.active;
+  if (o.end !== false) rx.end();
+  const cu = process.cpuUsage(c0);
+  return { evs: evs, cpuMs: (cu.user + cu.system) / 1000, diag: rx.diag, activeSeen: activeSeen, activeAtEnd: activeAtEnd,
+           activeAfterEnd: rx.active, chunks: chunks, seconds: pcm.length / 16000 };
+}
 // OFDM mit zufälligen QPSK-Zellen über OfdmTx/PcmOut (für Pilot-Varianten und Formung), Int16 16 kHz
 function ofdmPcm(mode, so, variant, shapeFrac, frames, seed) {
   const T = FMNW_DRM_TABLES, O = FMNW_DRM_OFDM_TX, r = rng(seed || 5);
@@ -86,6 +115,48 @@ def run_drm(body: str, timeout: float = 300, extra=()) -> Any:
 def run_drm_bytes(body: str, timeout: float = 300) -> bytes:
     """Wie run_drm, Ergebnis als Binärdaten (outBytes)."""
     return run_js_bytes(TX_HELPERS_JS + RX_HELPERS_JS + body, *DRM_MODULES, timeout=timeout)
+
+
+def payload(n: int, seed: int = 1) -> bytes:
+    """Zufällige Datei mit JPEG-Kopf (SOI/APP0) und -Ende (EOI), n Byte."""
+    b = bytearray(random.Random(seed).randbytes(n))
+    b[0:4] = bytes([0xFF, 0xD8, 0xFF, 0xE0])
+    b[-2:] = bytes([0xFF, 0xD9])
+    return bytes(b)
+
+
+PROFILE_DEFAULT = {"mode": "B", "so": 1, "qam": 16, "prot": 0, "longIl": True}
+
+
+def tx_pcm(data: bytes, profile: dict | None = None, rs: int = 2, name: str = "T.jpg", callsign: str = "DF6AX") -> bytes:
+    """Sendung über drm-tx.js (encodeFile) als PCM 16 kHz Int16 little-endian."""
+    return run_drm_bytes("const e = txPcm(Buffer.from(%s, 'hex'), %s); outBytes(e.pcm);" % (
+        json.dumps(data.hex()), json.dumps({"profile": profile or PROFILE_DEFAULT, "rs": rs, "name": name,
+                                            "callsign": callsign})))
+
+
+def rx_all(pcm: bytes, timeout: float = 600, **opts) -> dict:
+    """Empfang über DrmRx (JS-Helfer rxAll); opts wie dort (chunk, seed, resetAt, end, iterations)."""
+    fd, path = tempfile.mkstemp(suffix=".pcm")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(pcm)
+        return run_drm("const b = require('fs').readFileSync(%s);"
+                       "const pcm = new Int16Array(b.buffer, b.byteOffset, b.length >> 1);"
+                       "out(rxAll(pcm, %s));" % (json.dumps(path), json.dumps(opts)), timeout=timeout)
+    finally:
+        os.unlink(path)
+
+
+def files_of(res: dict) -> list:
+    """file-Ereignisse aus rx_all mit bytes statt hex."""
+    out = []
+    for e in res["evs"]:
+        if e["type"] == "file":
+            e = dict(e)
+            e["bytes"] = bytes.fromhex(e.pop("hex"))
+            out.append(e)
+    return out
 
 
 def _wav_tool():
@@ -170,47 +241,7 @@ def join(pcm: bytes, frac: float) -> bytes:
     return pcm[2 * int(len(pcm) // 2 * frac):]
 
 
-# Tiefpass für 48 -> 16 kHz: gefensterter Sinc (Blackman), 95 Taps, Grenze 7 kHz, Verstärkung 1.
-_DEC_TAPS = 95
-
-
-def _dec_filter():
-    m = (_DEC_TAPS - 1) / 2
-    fc = 7000 / 48000
-    h = []
-    for n in range(_DEC_TAPS):
-        t = n - m
-        s = 2 * fc if t == 0 else math.sin(2 * math.pi * fc * t) / (math.pi * t)
-        w = 0.42 - 0.5 * math.cos(2 * math.pi * n / (_DEC_TAPS - 1)) + 0.08 * math.cos(4 * math.pi * n / (_DEC_TAPS - 1))
-        h.append(s * w)
-    g = sum(h)
-    return [v / g for v in h]
-
-
 def read_wav(path) -> bytes:
-    """WAV -> 16 kHz mono Int16. 48 kHz (mono oder Stereo, linker Kanal) wird gefiltert und x3 heruntergetastet."""
-    with wave.open(str(path), "rb") as w:
-        ch, sw, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-        raw = w.readframes(n)
-    if sw != 2:
-        raise ValueError("nur 16 Bit")
-    x = _unpack(raw)
-    if ch > 1:
-        x = x[::ch]
-    if rate == 16000:
-        return _pack(x)
-    if rate != 48000:
-        raise ValueError("nur 16000 oder 48000 Hz")
-    h = _dec_filter()
-    m = (_DEC_TAPS - 1) // 2
-    nx = len(x)
-    out = []
-    for i in range(0, nx, 3):            # Ausgang i/3 gehört zur Zeit i (verzögerungsfrei, symmetrisch)
-        acc = 0.0
-        lo = i - m
-        for k in range(_DEC_TAPS):
-            j = lo + k
-            if 0 <= j < nx:
-                acc += h[k] * x[j]
-        out.append(acc)
-    return _pack(out)
+    """WAV -> 16 kHz mono Int16. 48 kHz (mono oder Stereo, linker Kanal) wird gefiltert und x3 heruntergetastet
+    (tools/drm-wav.py read_wav, dieselbe Umsetzung wie im Werkzeug „decode“)."""
+    return _wav_tool().read_wav(path)
