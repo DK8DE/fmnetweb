@@ -170,10 +170,13 @@ class DevReflector:
                             loop.create_task(self._simulate(1, 4.0))]
 
     cycle = False
-    sstv_demo: Optional[bytes] = None     # --sstv: Robot36-Demobild (PCM)
+    sstv_demo: Optional[bytes] = None     # --sstv: Demobild als PCM (Robot36 oder --sstv-mode, auch easypal)
     SSTV_TG = 26599
     SSTV_TGS = (26599, 265990)
     sstv_tg = 26599                       # TG des Demobilds
+    # EasyPal: vor jeder weiteren Demo neu erzeugen (neuer Dateiname -> neue TID; dieselbe TID meldet der Empfänger
+    # als Wiederholung eines schon empfangenen Bildes und zeigt kein neues)
+    sstv_factory: Optional[Callable[[], bytes]] = None
     sstv_other = False                    # --sstv: ab und zu Sprecher auf der anderen SSTV-TG
     echo_call = "DL1ABC-ECHO"             # --echo-call: Absender des SSTV-Echos
 
@@ -297,8 +300,11 @@ class DevReflector:
             while self.sstv_tg in self._talkers:
                 await asyncio.sleep(1.0)
             log.info("FAKE SSTV-Demobild auf TG %d", self.sstv_tg)
-            await self._talk(self.sstv_tg, "DL1ABC", 0, self.sstv_demo)
-            await asyncio.sleep(90.0)
+            demo = self.sstv_demo
+            await self._talk(self.sstv_tg, "DL1ABC", 0, demo)
+            if self.sstv_factory is not None:
+                self.sstv_demo = await asyncio.to_thread(self.sstv_factory)
+            await asyncio.sleep(len(demo) / 2 / RATE + 30.0)   # Pause: Dauer der Demo + 30 s
 
     async def _sstv_other_loop(self) -> None:
         """Sprecher auf der SSTV-TG, auf der gerade nicht gehört wird („andere TG“-Hinweis)."""
@@ -345,6 +351,29 @@ class DevReflector:
                 self.activity.talk(tg, call, False)
             if heard:
                 self._emit("talker_stop", {"tg": tg, "callsign": call})
+
+
+def easypal_demo(callsign: str = "DL1ABC") -> bytes:
+    """EasyPal-Demo (HamDRM): Testbild 320×240 als JPEG (Qualität 0,7, Pillow), über drm-tx.js encodeFile mit dem
+    Standardprofil und RS2 zu PCM 16 kHz. Nur lokal (Fake-Reflektor), es wird nichts gesendet."""
+    import io
+
+    from PIL import Image
+
+    from tests import drm_js
+    from tests.sstv_js import test_image
+
+    im = Image.frombytes("RGBA", (320, 240), test_image(320, 240)).convert("RGB")
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=70)
+    data = buf.getvalue()
+    pcm = drm_js.run_drm_bytes(
+        "const d = Buffer.from(%s, 'hex');"
+        "const e = FMNW_DRM_TX.encodeFile(Uint8Array.from(d), FMNW_DRM_TX.fileName(%s, Date.now()),"
+        " { profile: FMNW_DRM_TX.PROFILE_DEFAULT, rs: FMNW_DRM_TX.RS_DEFAULT, callsign: %s });"
+        "outBytes(e.pcm);" % (json.dumps(data.hex()), json.dumps(callsign), json.dumps(callsign)))
+    log.info("EasyPal-Demo: JPEG %d Byte, %.0f s", len(data), len(pcm) / 2 / RATE)
+    return pcm
 
 
 # --- Einrichtung -------------------------------------------------------------
@@ -461,10 +490,10 @@ def main() -> None:
     p.add_argument("--cycle", action="store_true",
                    help="statt Zufalls-Sprechern: „Jetzt aktiv“ zyklisch 0 → 6 → 0 (Layout-Test)")
     p.add_argument("--sstv", action="store_true",
-                   help="alle 90 s ein Demobild auf TG 26599 (braucht node), dazu ab und zu "
+                   help="ein Demobild auf TG 26599, danach Pause (Dauer + 30 s; braucht node), dazu ab und zu "
                         "ein Sprecher auf TG 265990")
     p.add_argument("--sstv-mode", default="robot36",
-                   help="Modus des Demobilds (z. B. pd120, scottie1, martin1), Standard robot36")
+                   help="Modus des Demobilds (z. B. pd120, scottie1, martin1, easypal), Standard robot36")
     p.add_argument("--sstv-demo-tg", type=int, default=26599, choices=(26599, 265990),
                    help="TG des Demobilds, Standard 26599")
     p.add_argument("--callsign", default="DF6AX",
@@ -477,8 +506,12 @@ def main() -> None:
     DEV_CALLSIGN = args.callsign
     DevReflector.cycle = args.cycle
     if args.sstv:
-        from tests.sstv_js import run_js_bytes
-        DevReflector.sstv_demo = run_js_bytes("outBytes(enc(%r));" % args.sstv_mode, "modes", "enc")
+        if args.sstv_mode == "easypal":
+            DevReflector.sstv_demo = easypal_demo("DL1ABC")
+            DevReflector.sstv_factory = staticmethod(lambda: easypal_demo("DL1ABC"))
+        else:
+            from tests.sstv_js import run_js_bytes
+            DevReflector.sstv_demo = run_js_bytes("outBytes(enc(%r));" % args.sstv_mode, "modes", "enc")
         DevReflector.sstv_tg = args.sstv_demo_tg
         DevReflector.sstv_other = True
     password = not args.no_password

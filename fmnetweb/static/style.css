@@ -677,6 +677,17 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   border-radius: 6px; background: var(--btn-active); border: 1px solid var(--row-own-line); font-size: 14px; }
 .sstv-other > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .sstv-rx .seg .sstv-mini:disabled { opacity: .55; cursor: default; }
+/* EasyPal-Karte: statt des analogen Live-Bildes, im Stil des Displays */
+.sstv-drm { margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; background: var(--rx-bg); color: var(--rx-fg);
+  font-size: 14px; min-width: 0; }
+.sstv-drm-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sstv-drm-head strong { font-size: 18px; letter-spacing: .02em; }
+.sstv-drm-head span { font-weight: 600; overflow-wrap: anywhere; }
+.sstv-drm-profile { margin-top: 2px; opacity: .85; overflow-wrap: anywhere; }
+.sstv-drm .sstv-progress { background: var(--rx-dim); }
+.sstv-drm .sstv-progress > div { background: var(--rx-fg); transition: width .3s; }
+.sstv-drm-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px;
+  font-size: 13px; font-variant-numeric: tabular-nums; }
 .sstv-row select { min-width: 0; }
 .sstv-thumbs { list-style: none; margin: 0; padding: 0; display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }

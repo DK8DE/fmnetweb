@@ -157,6 +157,12 @@
           <span id="sstv-other-text"></span>
           <button id="sstv-other-go" class="sstv-mini" type="button">Umschalten</button>
         </div>
+        <div id="sstv-drm" class="sstv-drm hidden" role="status" aria-label="EasyPal-Empfang">
+          <div class="sstv-drm-head"><strong>EasyPal</strong><span id="sstv-drm-call"></span></div>
+          <div id="sstv-drm-profile" class="sstv-drm-profile"></div>
+          <div class="sstv-progress"><div id="sstv-drm-bar"></div></div>
+          <div class="sstv-drm-foot"><span id="sstv-drm-progress">Segmente 0/?</span><span id="sstv-drm-quality"></span></div>
+        </div>
         <canvas id="sstv-rx-canvas" class="sstv-canvas" width="320" height="256"></canvas>
         <div class="sstv-rx-line">
           <span id="sstv-rx-status" class="sstv-status">Warte auf Bild …</span>
@@ -256,6 +262,9 @@
 <script src="/static/sstv-image.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/sstv-camera.js"></script>
+<script src="/static/drm/drm-tables.js"></script>
+<script src="/static/drm/drm-image.js"></script>
+<script src="/static/sstv-drm.js"></script>
 <script src="/static/sstv.js"></script>
 <script src="/static/band.js"></script>
 <!-- Chat vorerst deaktiviert (chat.fm-funknetz.de ist nicht der Main-Chat wie in JTRX); chat.js bleibt liegen -->

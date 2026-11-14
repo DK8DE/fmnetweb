@@ -723,6 +723,9 @@
   const S = window.FMNW_SSTV;
   const M = window.FMNW_SSTV_MODES;
   const DEC = window.FMNW_SSTV_DEC;
+  const DRMV = window.FMNW_SSTV_DRM;    // EasyPal-Anzeige (sstv-drm.js)
+  const DIMG = window.FMNW_DRM_IMG;     // Bildformate (drm/drm-image.js)
+  const DTAB = window.FMNW_DRM_TABLES;  // Profilbezeichnung
   if (!F || !S || !M || !DEC) return;
 
   let call = '';          // Rufzeichen des laufenden Bildes
@@ -738,14 +741,24 @@
   const LS_MUTE = 'fmnw-sstv-mute';
   let muteOn = false;
   let unmuteTimer = null;
+  let anaBusy = false;    // analoges Bild läuft
+  let drmBusy = false;    // EasyPal-Karte offen
+  let drmWorker = null;   // drm/drm-rx-worker.js, nur solange die SSTV-Ansicht offen ist
+  let drmDrawn = false;   // EasyPal-Bild im Canvas
   const canvas = $('sstv-rx-canvas');
   const g = canvas.getContext('2d');
 
   function status(t) { $('sstv-rx-status').textContent = t; }
 
-  function busy(on) {
-    S.rxBusy = on;
+  // S.rxBusy sperrt das Senden: analoges Bild oder EasyPal-Empfang
+  function applyBusy() {
+    S.rxBusy = anaBusy || drmBusy;
     if (S.updateTx) S.updateTx();
+  }
+
+  function busy(on) {
+    anaBusy = on;
+    applyBusy();
   }
 
   // Zeile, deren Sync vor ageMs begann, aus der Zeit seit Sendebeginn (VIS + Zeilen).
@@ -756,10 +769,11 @@
     return M.periodAtTime(mode, performance.now() - talkStart - ageMs);
   }
 
-  // Nur SSTV-Töne stumm: solange der Decoder ein Signal sieht. Der Empfangspuffer
-  // spielt noch nach, deshalb erst danach wieder laut.
+  // Nur SSTV-Töne stumm: solange der analoge Decoder ein Signal sieht oder der EasyPal-Empfänger
+  // synchron ist. Der Empfangspuffer spielt noch nach, deshalb erst danach wieder laut.
+  function sstvActive() { return dec.active || !!(drm && drm.active); }
   function updateMute() {
-    const want = muteOn && dec.active;
+    const want = muteOn && sstvActive();
     if (want) {
       clearTimeout(unmuteTimer);
       unmuteTimer = null;
@@ -767,7 +781,7 @@
     } else if (unmuteTimer === null) {
       const s = F.state();
       const ms = (s && s.rx_buffer_ms ? s.rx_buffer_ms : 120) + 300;
-      unmuteTimer = setTimeout(() => { unmuteTimer = null; if (!(muteOn && dec.active)) F.muteRx('sstv', false); }, ms);
+      unmuteTimer = setTimeout(() => { unmuteTimer = null; if (!(muteOn && sstvActive())) F.muteRx('sstv', false); }, ms);
     }
   }
 
@@ -813,13 +827,90 @@
     },
   });
 
+  // --- EasyPal (HamDRM): Empfänger im Worker, Anzeige über sstv-drm.js ---------
+  const drm = DRMV ? DRMV.createDrmView({
+    status: status,
+    showCard(on) {
+      if (on) { drmDrawn = false; $('sstv-rx-save').classList.add('hidden'); }
+      $('sstv-drm').classList.toggle('hidden', !on);
+      canvas.classList.toggle('hidden', on && !drmDrawn);   // statt des analogen Live-Bildes
+    },
+    setInfo(i) {
+      $('sstv-drm-profile').textContent = i.profile && DTAB ? DTAB.profileLabel(i.profile) : '';
+      $('sstv-drm-call').textContent = i.callsign || '';
+      $('sstv-drm-quality').textContent = typeof i.snrDb === 'number' && isFinite(i.snrDb)
+        ? 'Signalgüte ' + Math.round(i.snrDb) + ' dB' : '';
+    },
+    setProgress(got, total) {
+      $('sstv-drm-bar').style.width = total ? Math.min(100, 100 * got / total).toFixed(1) + '%' : '0';
+      $('sstv-drm-progress').textContent = 'Segmente ' + got + '/' + (total || '?');
+    },
+    decodeImage(bytes) {
+      return DIMG ? DIMG.decodeImage(bytes) : Promise.reject(new Error('Bildformate nicht geladen'));
+    },
+    draw(rgba, w, h) {
+      canvas.width = w; canvas.height = h;
+      canvas.classList.toggle('sstv-pixel', w < 320);
+      const px = rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba);
+      g.putImageData(new ImageData(px, w, h), 0, 0);
+      drmDrawn = true;
+      canvas.classList.remove('hidden');
+    },
+    addToGallery(e) {
+      saved = null;
+      if (!S.addToGallery) return Promise.resolve(null);
+      return S.addToGallery(e).then((rec) => {
+        saved = rec;
+        $('sstv-rx-save').classList.toggle('hidden', !rec);
+        return rec;
+      });
+    },
+    tg() { const s = F.state(); return s && s.tg ? s.tg : 26599; },
+    busy(on) { drmBusy = on; applyBusy(); },
+  }) : null;
+
+  function drmCmd(cmd) { if (drmWorker) drmWorker.postMessage({ cmd: cmd }); }
+
+  function drmStop() {
+    if (!drmWorker) return;
+    drmWorker.terminate();
+    drmWorker = null;
+    drm.reset();
+    updateMute();
+  }
+
+  function drmStart() {
+    if (drmWorker || !drm || typeof Worker !== 'function') return;
+    try {
+      drmWorker = new Worker('/static/drm/drm-rx-worker.js');
+    } catch (e) {
+      drmWorker = null;
+      return;
+    }
+    drmWorker.onmessage = (ev) => {
+      drm.onEvent(ev.data);
+      updateMute();
+    };
+    drmWorker.onerror = (ev) => {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      drmStop();
+      status('EasyPal-Empfang ausgefallen');
+    };
+  }
+
   // Ende eines Durchgangs oder TG-Wechsel: Teilbild abschließen
   function close(reset) {
-    if (S.rxBusy) {
+    if (anaBusy) {
       dec.finish();       // ruft ggf. onDone
-      if (S.rxBusy) { busy(false); status('Warte auf Bild …'); }
+      if (anaBusy) { busy(false); status('Warte auf Bild …'); }
     } else if (reset) {
       dec.reset();
+    }
+    if (reset) {
+      drmCmd('reset');    // Teilbestand verwerfen (Spec §6.4)
+      if (drm) drm.reset();
+    } else {
+      drmCmd('end');      // talker_stop: Nachlauf, ggf. „unvollständig“
     }
     updateMute();
   }
@@ -829,6 +920,10 @@
     if (!S.onSstvTg(s)) return;
     if (s.tx && s.tx.active && s.tx.owner_is_me) return;   // eigene Sendung
     dec.push(pcm);
+    if (drmWorker) {
+      const c = pcm.slice();   // dieselbe PCM, eigener Puffer für den Worker
+      drmWorker.postMessage({ cmd: 'pcm', buf: c.buffer }, [c.buffer]);
+    }
     updateMute();
   });
 
@@ -839,7 +934,7 @@
     // Verlassen der SSTV-TGs oder Wechsel zwischen ihnen: Teilbild abschließen
     if (lastTg !== null && tg !== lastTg) close(true);
     else if (on && lastTalker && !talker) close(false);
-    if (on && talker && S.rxBusy && !call) call = talker;
+    if (on && talker && anaBusy && !call) call = talker;
     const el = on && s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
     if (lastTg !== null && tg !== lastTg) talkCall = undefined;   // TG gewechselt: neu zuordnen
     if (talker !== talkCall) {
@@ -854,6 +949,10 @@
   });
 
   $('sstv-rx-save').addEventListener('click', () => { if (saved && S.save) S.save(saved); });
+  S.onEnter(drmStart);
+  S.onLeave(drmStop);
+  window.addEventListener('pagehide', drmStop);
+  if (S.viewOn) drmStart();
 
   const mb = $('sstv-mute');
   try { muteOn = localStorage.getItem(LS_MUTE) === '1'; } catch (e) { muteOn = false; }

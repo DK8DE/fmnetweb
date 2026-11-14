@@ -1442,6 +1442,33 @@ def test_index_has_sstv_camera():
         assert 'id="%s"' % ident in html
 
 
+def test_index_has_easypal_receive():
+    # EasyPal-Empfang: Karte in der Empfangskarte, sstv-drm.js (und die Bildformate) vor sstv.js
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    for ident in ("sstv-drm", "sstv-drm-profile", "sstv-drm-call", "sstv-drm-progress", "sstv-drm-quality"):
+        assert 'id="%s"' % ident in html
+    view = '<script src="/static/sstv-drm.js"></script>'
+    sstv = html.index('<script src="/static/sstv.js"></script>')
+    assert view in html and html.index(view) < sstv
+    for dep in ("drm/drm-tables.js", "drm/drm-image.js"):
+        tag = '<script src="/static/%s"></script>' % dep
+        assert tag in html and html.index(tag) < sstv
+
+
+def test_drm_rx_worker_loads_all_receive_modules():
+    # Der Worker lädt per importScripts jedes Empfangsmodul unter static/drm/ (alles außer Senden und Bildformaten)
+    import re
+    d = Path(__file__).resolve().parent.parent / "fmnetweb/static/drm"
+    src = (d / "drm-rx-worker.js").read_text(encoding="utf-8")
+    calls = re.findall(r"importScripts\(([^)]*)\)", src)
+    loaded = set(re.findall(r"'([\w.-]+\.js)'", " ".join(calls)))
+    want = {p.name for p in d.glob("drm-*.js")
+            if not p.name.endswith("-tx.js") and p.name not in ("drm-image.js", "drm-rx-worker.js")}
+    assert "drm-rx.js" in want and "drm-mot-rx.js" in want and "drm-rs.js" in want
+    assert want <= loaded, sorted(want - loaded)
+    assert {n for n in loaded if n.endswith("-tx.js")} == set()
+
+
 async def test_talker_from_active_list_when_joining_mid_transmission(env):
     # TG ohne Monitor: der Reflektor meldet den laufenden Sprecher nicht nach
     import time as _time
