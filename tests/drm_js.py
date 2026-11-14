@@ -17,7 +17,7 @@ from tests.sstv_js import ROOT, run_js, run_js_bytes
 
 # Ladereihenfolge der Schlüssel aus sstv_js.MODULES. Spätere Tasks hängen ihre Module an.
 DRM_MODULES = ["drm_tables", "drm_fft", "drm_resample", "drm_crc", "drm_conv", "drm_interleave", "drm_fac", "drm_mlc", "drm_ofdm_tx", "drm_rs", "drm_mot_tx", "drm_tx",
-               "drm_acquire", "drm_track"]
+               "drm_acquire", "drm_track", "drm_chanest"]
 
 
 # JS-Helfer für Sendetests: txPcm(bytes, opts) -> encodeFile-Ergebnis (Standardprofil, RS2, DF6AX).

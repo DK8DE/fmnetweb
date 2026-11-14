@@ -48,6 +48,8 @@ also nicht. Bei SO 1 steht in beiden Tabellen 6.
 Prüfung: wie oben. Stelle: `TX_VARIANT.aBoost` in `drm/drm-tables.js`.
 Empfänger: Für die Akquisition ohne Belang, sie wertet nur Pilotphasen aus (der Randpilot
 unterscheidet sich nur in der Amplitude).
+Kanalschätzung (`drm/drm-chanest.js`): erkennt die Amplitude an Träger 6 im ersten Rahmen
+(`ChannelEstimator.aBoost`, 4 oder 6) und rechnet danach mit ihr; beide Varianten werden angenommen.
 
 ### CRC-BYTEORDER
 
