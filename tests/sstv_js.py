@@ -25,6 +25,25 @@ MODULES = {
 GLOBALS = {"modes": "FMNW_SSTV_MODES", "enc": "FMNW_SSTV_ENC",
            "dec": "FMNW_SSTV_DEC", "img": "FMNW_SSTV_IMG"}
 
+# EasyPal/HamDRM-Module unter static/drm/ (Schlüssel = Kurzname, Ladereihenfolge
+# bestimmt der Aufrufer, siehe tests/drm_js.py). Nicht jede Datei gibt es von Anfang an;
+# geladen wird nur, was ein Test anfordert.
+_DRM = {
+    "drm_tables": ("drm-tables.js", "TABLES"), "drm_fft": ("drm-fft.js", "FFT"),
+    "drm_resample": ("drm-resample.js", "RESAMPLE"), "drm_crc": ("drm-crc.js", "CRC"),
+    "drm_conv": ("drm-conv.js", "CONV"), "drm_interleave": ("drm-interleave.js", "INTERLEAVE"),
+    "drm_fac": ("drm-fac.js", "FAC"), "drm_mlc": ("drm-mlc.js", "MLC"),
+    "drm_ofdm_tx": ("drm-ofdm-tx.js", "OFDM_TX"), "drm_rs": ("drm-rs.js", "RS"),
+    "drm_mot_tx": ("drm-mot-tx.js", "MOT_TX"), "drm_tx": ("drm-tx.js", "TX"),
+    "drm_acquire": ("drm-acquire.js", "ACQUIRE"), "drm_track": ("drm-track.js", "TRACK"),
+    "drm_chanest": ("drm-chanest.js", "CHANEST"), "drm_frame": ("drm-frame.js", "FRAME"),
+    "drm_mot_rx": ("drm-mot-rx.js", "MOT_RX"), "drm_rx": ("drm-rx.js", "RX"),
+    "drm_image": ("drm-image.js", "IMAGE"),
+}
+for _k, (_f, _g) in _DRM.items():
+    MODULES[_k] = "drm/" + _f
+    GLOBALS[_k] = "FMNW_DRM_" + _g
+
 # Testbild als JS-Funktion, damit Python und Node dasselbe Bild haben.
 TEST_IMAGE_JS = r"""
 function testImage(w, h) {

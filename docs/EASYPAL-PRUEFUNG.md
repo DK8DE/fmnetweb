@@ -1,0 +1,40 @@
+# EasyPal / HamDRM – Interop-Prüfliste
+
+Einige Stellen des Modems lassen sich nur gegen Fremdsoftware (QSSTV, EasyPal) oder
+echte Aufnahmen prüfen. Jede solche Stelle trägt im Code den Kommentar
+`// INTEROP: <ID> – <was offen ist>` und hat hier einen Abschnitt `### <ID>`.
+`tests/test_drm_interop.py` achtet darauf, dass beides zusammenpasst.
+
+Nichts davon wird im Netz gesendet. Geprüft wird per WAV-Datei (QSSTV „From file“) und mit
+Referenzaufnahmen.
+
+## Prüfpunkte
+
+1. Pilot-Varianten (Phasensprung Modus E, Zeitreferenz Modus B, Randpilot Modus A)
+2. FAC-Belegung und Rufzeichen
+3. Reed-Solomon-Konvention (RS1–RS4)
+4. Karussell und Segmentreihenfolge
+5. Bildformate (JP2, J2K, JPEG)
+
+## Code-Stellen
+
+### PILOT-E-JUMP
+
+Frage: Haben in Modus E die Frequenzpiloten in ungeraden Symbolen einen Phasensprung von 512?
+Der QSSTV-Sender setzt ihn (`CellMappingTable.cpp`, Regel aus Mode D), der QSSTV-Empfänger
+nur für Mode D (`demodulator.cpp:670`).
+Prüfung: Aufnahme eines QSSTV- und eines EasyPal-Senders in Modus E gegen beide Varianten
+korrelieren (`RX_VARIANTS`). Stelle: `TX_VARIANT.eJump` in `drm/drm-tables.js`.
+
+### PILOT-B-TIMEREF
+
+Frage: Ist die letzte Zeitreferenz in Modus B 944 (QSSTV-Sender, `TableCarMap.h`) oder 950
+(QSSTV-Empfänger, `drm.cpp:39`)?
+Prüfung: wie oben. Stelle: `TX_VARIANT.bTimeLast` in `drm/drm-tables.js`.
+
+### PILOT-A-BOOST
+
+Frage: Ist in Modus A, SO 0, der zweite Randpilot bei Träger 4 (QSSTV-Sender) oder 6
+(QSSTV-Empfänger)? Träger 4 ist kein Platz eines verstreuten Piloten, die Senderangabe wirkt
+also nicht. Bei SO 1 steht in beiden Tabellen 6.
+Prüfung: wie oben. Stelle: `TX_VARIANT.aBoost` in `drm/drm-tables.js`.
