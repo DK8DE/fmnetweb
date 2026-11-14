@@ -1,17 +1,25 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
-/* FMNetWeb – EasyPal/HamDRM-Empfang in der SSTV-Ansicht: Anzeige-Logik ohne DOM (in Node testbar).
- * Vorlage: Empfangsteil von sstv.js (Statuszeilen, Galerie-Eintrag, Belegt-Anzeige).
+/* FMNetWeb – EasyPal/HamDRM-Empfang auf den SSTV-TGs: Anzeige-Logik und Stummschaltung ohne DOM (in Node testbar).
+ * Vorlage: Empfangsteil von sstv.js (Statuszeilen, Galerie-Eintrag, Belegt-Anzeige, updateMute).
  *
- * createDrmView(deps) -> {onEvent(ev), reset(), active, busy}
+ * createDrmView(deps) -> {onEvent(ev), reset() -> seq, active, busy}
  *   deps: status(text), showCard(on), setInfo({profile, callsign, snrDb}), setProgress(got, total),
  *         decodeImage(bytes) -> Promise<{width, height, rgba}>, draw(rgba, w, h), addToGallery(entry) -> Promise,
- *         tg() -> number, busy(on) (optional: S.rxBusy, sperrt das Senden)
- *   onEvent nimmt die DrmRx-Ereignisse aus drm-rx-worker.js unverändert, dazu {type: 'active', on}.
- *     Für 'file' gibt es das Promise des Dekodierens zurück (Tests), sonst undefined.
- *   reset()  TG-Wechsel oder Worker beendet: Karte zu, ein laufendes Dekodieren wird verworfen (kein Bild, kein Eintrag).
+ *         tg() -> number, busy(on) (optional: S.rxBusy, sperrt das Senden),
+ *         hint(callsign) (optional: einmal je Signal beim ersten FAC, Hinweis in der Funk-Ansicht)
+ *   onEvent nimmt die DrmRx-Ereignisse aus drm-rx-worker.js unverändert, dazu {type: 'active', on} und das Echo
+ *     {type: 'reset', seq}. Für 'file' gibt es das Promise des Dekodierens zurück (Tests), sonst undefined.
+ *   reset()  TG-Wechsel oder neuer Worker: Karte zu, ein laufendes Dekodieren wird verworfen (kein Bild, kein Eintrag).
+ *            Gibt eine Folgenummer zurück, die der Aufrufer als {cmd: 'reset', seq} an den Worker schickt. Bis dessen
+ *            Echo {type: 'reset', seq} ankommt, werden alle Ereignisse verworfen: Sie stammen noch aus dem alten Zustand
+ *            (vor dem reset abgeschickt) und dürfen weder die Karte öffnen noch ein Bild unter der neuen TG speichern.
  *   active   DRM-Empfänger synchron (für „SSTV-Töne stumm“)
  *   busy     Karte offen (Empfang läuft)
+ *
+ * createMuteGate({enabled(), active(), mute(on), delayMs(), setTimeout?, clearTimeout?}) -> {update()}
+ *   „SSTV-Töne stumm“: stumm, solange enabled() und active() (analog ODER EasyPal). Laut erst delayMs() nach dem
+ *   letzten aktiven Zustand (der Empfangspuffer spielt nach), und nur, wenn dann keine Quelle mehr aktiv ist.
  * Regeln: Die Karte öffnet bei 'sync' und schließt, wenn der Empfänger nicht mehr aktiv ist und keine Datei mehr
  * dekodiert wird. Nur ein vollständig dekodiertes Bild kommt in die Galerie, nie ein Teilbestand (Spec §6.4). */
 (function (root) {
@@ -19,7 +27,8 @@
 
   function createDrmView(deps) {
     const d = deps;
-    let shown = false, active = false, decoding = 0, gen = 0, call = '', final = false;
+    let shown = false, active = false, decoding = 0, gen = 0, call = '', final = false, hinted = false;
+    let seq = 0, waitSeq = 0;   // waitSeq > 0: Echo des reset mit dieser Nummer steht noch aus
 
     function setBusy(on) {
       if (shown === on) return;
@@ -64,11 +73,17 @@
 
     function onEvent(ev) {
       if (!ev || typeof ev.type !== 'string') return undefined;
+      if (ev.type === 'reset') {
+        if (ev.seq === waitSeq) waitSeq = 0;
+        return undefined;
+      }
+      if (waitSeq) return undefined;   // noch aus dem Zustand vor dem reset
       switch (ev.type) {
         case 'sync':
           active = true;
           final = false;
           call = '';             // neues Signal: Rufzeichen kommt mit dem FAC
+          hinted = false;
           setBusy(true);
           d.setInfo({ profile: ev.profile || null, callsign: call, snrDb: ev.snrDb });
           d.setProgress(0, 0);
@@ -77,6 +92,10 @@
         case 'fac':
           if (ev.callsign) call = String(ev.callsign);
           d.setInfo({ profile: ev.profile || null, callsign: call, snrDb: ev.snrDb });
+          if (!hinted && shown) {
+            hinted = true;
+            if (typeof d.hint === 'function') d.hint(call);
+          }
           break;
         case 'segment':
           d.setProgress(ev.got, ev.total);
@@ -113,8 +132,11 @@
       decoding = 0;
       active = false;
       call = '';
+      hinted = false;
       if (shown) { setBusy(false); status('Warte auf Bild …', false); }
       final = false;
+      waitSeq = ++seq;
+      return waitSeq;
     }
 
     return {
@@ -124,7 +146,23 @@
     };
   }
 
-  const api = { createDrmView: createDrmView };
+  function createMuteGate(o) {
+    const st = o.setTimeout || ((f, ms) => setTimeout(f, ms));
+    const ct = o.clearTimeout || ((t) => clearTimeout(t));
+    let timer = null;
+    function want() { return !!o.enabled() && !!o.active(); }
+    function update() {
+      if (want()) {
+        if (timer !== null) { ct(timer); timer = null; }
+        o.mute(true);
+      } else if (timer === null) {
+        timer = st(() => { timer = null; if (!want()) o.mute(false); }, o.delayMs());
+      }
+    }
+    return { update: update };
+  }
+
+  const api = { createDrmView: createDrmView, createMuteGate: createMuteGate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMNW_SSTV_DRM = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,9 +2,11 @@
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – EasyPal/HamDRM-Empfang im Worker (die Oberfläche bleibt bedienbar, Anti-Ziel „Browser hängt“).
  * Vorlage: sstv-tx-worker.js (Worker-Rahmen und Nachrichten).
- * Haupt -> Worker: {cmd: 'pcm', buf: ArrayBuffer(Int16, 16 kHz)}, {cmd: 'end'} (talker_stop), {cmd: 'reset'} (TG-Wechsel)
+ * Haupt -> Worker: {cmd: 'pcm', buf: ArrayBuffer(Int16, 16 kHz)}, {cmd: 'end'} (talker_stop),
+ *   {cmd: 'reset', seq} (TG-Wechsel, neuer Worker)
  * Worker -> Haupt: die DrmRx-Ereignisse unverändert ('file' mit übertragenem bytes-Puffer), dazu {type: 'active', on}
- *   bei jeder Änderung von DrmRx.active. Die Uhr ist die echte (Date.now); .active wird auch ohne neue PCM alle
+ *   bei jeder Änderung von DrmRx.active und nach jedem reset das Echo {type: 'reset', seq}: Alles danach stammt aus
+ *   dem neuen Zustand (sstv-drm.js verwirft Ereignisse bis zum Echo). Die Uhr ist die echte (Date.now); .active wird auch ohne neue PCM alle
  *   CHECK_MS geprüft, damit „SSTV-Töne stumm“ nach einem Abbruch ohne talker_stop nicht hängen bleibt. */
 'use strict';
 importScripts('drm-tables.js', 'drm-fft.js', 'drm-resample.js', 'drm-crc.js', 'drm-conv.js', 'drm-interleave.js',
@@ -36,7 +38,7 @@ self.onmessage = (ev) => {
   const d = ev.data || {};
   if (d.cmd === 'pcm' && d.buf instanceof ArrayBuffer) rx.push(new Int16Array(d.buf));
   else if (d.cmd === 'end') rx.end();
-  else if (d.cmd === 'reset') rx.reset();
+  else if (d.cmd === 'reset') { rx.reset(); self.postMessage({ type: 'reset', seq: d.seq }); }
   else return;
   checkActive();
 };

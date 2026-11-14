@@ -259,3 +259,106 @@ out({ syncAt: syncAt, allOn: between.every(([, a]) => a), n: between.length, off
     assert r["syncAt"] > 0 and r["n"] > 100
     assert r["allOn"]
     assert r["offAt"] is not None and r["offAt"] - len(sig) // 2 <= 2.5 * RATE
+
+
+# --- Nachträge: Ereignisse nach reset, Hinweis, Stummschaltung ODER ---
+
+def test_view_drops_events_until_reset_echo():
+    """TG-Wechsel: Was der Worker vor dem reset abgeschickt hat ('sync', 'file' aus dem alten Zustand), öffnet die
+    Karte nicht und landet nicht in der Galerie (schon gar nicht unter der neuen TG). Erst nach dem Echo der
+    Folgenummer zählen Ereignisse wieder; ein veraltetes Echo hebt die Sperre nicht auf."""
+    r = run_view(r"""
+const { v, log } = fakeView();
+v.onEvent({ type: 'sync', profile: PROF, snrDb: 20 });
+v.onEvent({ type: 'fac', profile: PROF, callsign: 'DL1ABC', snrDb: 20 });
+const s1 = v.reset();                                                   // TG-Wechsel
+const cardAfterReset = log.card.slice();
+const p1 = v.onEvent({ type: 'file', tid: 1, name: 'A.jpg', ext: 'jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff]), rs: 2, callsign: 'DL1ABC', profile: PROF });
+v.onEvent({ type: 'sync', profile: PROF, snrDb: 20 });                  // noch alt: keine Karte
+v.onEvent({ type: 'active', on: true });
+const activeBeforeEcho = v.active;
+const s2 = v.reset();                                                   // zweiter Wechsel vor dem ersten Echo
+v.onEvent({ type: 'reset', seq: s1 });                                  // veraltetes Echo
+v.onEvent({ type: 'sync', profile: PROF, snrDb: 20 });                  // weiterhin verworfen
+const cardBeforeEcho = log.card.slice();
+v.onEvent({ type: 'reset', seq: s2 });                                  // Echo: ab hier neuer Zustand
+v.onEvent({ type: 'sync', profile: PROF, snrDb: 20 });
+await v.onEvent({ type: 'file', tid: 2, name: 'B.jpg', ext: 'jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff]), rs: 2, callsign: 'DL2NEW', profile: PROF });
+await tick();
+out({ log: log, p1: p1 === undefined, s: [s1, s2], cardAfterReset: cardAfterReset, cardBeforeEcho: cardBeforeEcho,
+      activeBeforeEcho: activeBeforeEcho });
+""")
+    assert r["p1"] is True
+    assert r["s"][1] > r["s"][0] > 0
+    assert r["cardAfterReset"] == [True, False]
+    assert r["cardBeforeEcho"] == [True, False]
+    assert r["activeBeforeEcho"] is False
+    assert len(r["log"]["gallery"]) == 1 and r["log"]["gallery"][0]["call"] == "DL2NEW"
+    assert r["log"]["card"] == [True, False, True]
+
+
+def test_view_hint_once_per_signal():
+    """Funk-Ansicht: genau ein Hinweis je Signal, beim ersten FAC (mit Rufzeichen, falls gesendet)."""
+    r = run_view(r"""
+const hints = [];
+const { v, log } = fakeView();
+const v2 = FMNW_SSTV_DRM.createDrmView(Object.assign({}, { status() {}, showCard() {}, setInfo() {}, setProgress() {},
+  decodeImage: () => Promise.reject(new Error('x')), draw() {}, addToGallery: () => Promise.resolve(null), tg: () => 26599,
+  hint: (c) => hints.push(c) }));
+v2.onEvent({ type: 'fac', profile: PROF, callsign: 'XX0XX', snrDb: 9 });   // ohne sync: kein Hinweis
+v2.onEvent({ type: 'sync', profile: PROF, snrDb: 9 });
+v2.onEvent({ type: 'fac', profile: PROF, callsign: 'DL1ABC', snrDb: 9 });
+v2.onEvent({ type: 'fac', profile: PROF, callsign: 'DL1ABC', snrDb: 9 });
+v2.onEvent({ type: 'lost' });
+v2.onEvent({ type: 'sync', profile: PROF, snrDb: 9 });
+v2.onEvent({ type: 'fac', profile: PROF, callsign: '', snrDb: 9 });
+out(hints);
+""")
+    assert r == ["DL1ABC", ""]
+
+
+MUTE_JS = r"""
+function gate() {
+  const st = { enabled: true, ana: false, drm: false, muted: [], timers: [] };
+  const g = FMNW_SSTV_DRM.createMuteGate({ enabled: () => st.enabled, active: () => st.ana || st.drm,
+    mute: (on) => { if (st.muted[st.muted.length - 1] !== on) st.muted.push(on); }, delayMs: () => 420,
+    setTimeout: (f, ms) => { st.timers.push({ f: f, ms: ms, live: true }); return st.timers.length - 1; },
+    clearTimeout: (i) => { st.timers[i].live = false; } });
+  st.fire = () => { for (const t of st.timers) if (t.live) { t.live = false; t.f(); } };
+  st.g = g;
+  return st;
+}
+"""
+
+
+def test_mute_or_logic():
+    """„SSTV-Töne stumm“: Das Ende der einen Quelle hebt die Stummschaltung nicht auf, solange die andere aktiv ist
+    (analog endet, EasyPal läuft; und umgekehrt). Laut erst, wenn beide still sind und die Nachlaufzeit vorbei ist."""
+    r = run_view(MUTE_JS + r"""
+const res = {};
+for (const first of ['ana', 'drm']) {
+  const other = first === 'ana' ? 'drm' : 'ana', st = gate();
+  st[first] = true; st.g.update();
+  st[other] = true; st.g.update();
+  st[first] = false; st.g.update();        // eine Quelle endet
+  st.fire();                                // Nachlaufzeit vorbei
+  const afterFirst = st.muted.slice();
+  st[other] = false; st.g.update();
+  const beforeFire = st.muted.slice();
+  st.fire();
+  res[first] = { afterFirst: afterFirst, beforeFire: beforeFire, end: st.muted.slice(), ms: st.timers.map((t) => t.ms) };
+}
+// abgeschaltet: nie stumm; wieder aktiv vor Ablauf: Timer gelöscht, bleibt stumm
+const st = gate(); st.enabled = false; st.drm = true; st.g.update(); st.fire();
+const off = st.muted.slice();
+const s2 = gate(); s2.drm = true; s2.g.update(); s2.drm = false; s2.g.update(); s2.ana = true; s2.g.update(); s2.fire();
+res.off = off; res.reactivated = s2.muted.slice();
+out(res);
+""")
+    for k in ("ana", "drm"):
+        assert r[k]["afterFirst"] == [True], r[k]
+        assert r[k]["beforeFire"] == [True], r[k]
+        assert r[k]["end"] == [True, False], r[k]
+        assert set(r[k]["ms"]) == {420}
+    assert r["off"] == [False]
+    assert r["reactivated"] == [True]

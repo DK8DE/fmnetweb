@@ -102,9 +102,10 @@
 
   // Hinweis in der Funk-Ansicht, wenn ein Bild ankommt
   let hintText = '';
-  function incomingHint(call) {
+  // kind: Bildart im Text, Voreinstellung „SSTV-Bild“ (EasyPal: „EasyPal-Bild“)
+  function incomingHint(call, kind) {
     if (viewOn) return;
-    hintText = '📷 SSTV-Bild von ' + (call || 'unbekannt') + ' kommt an – antippen zum Ansehen';
+    hintText = '📷 ' + (kind || 'SSTV-Bild') + ' von ' + (call || 'unbekannt') + ' kommt an – antippen zum Ansehen';
     F.notice(hintText);
   }
 
@@ -726,7 +727,7 @@
   const DRMV = window.FMNW_SSTV_DRM;    // EasyPal-Anzeige (sstv-drm.js)
   const DIMG = window.FMNW_DRM_IMG;     // Bildformate (drm/drm-image.js)
   const DTAB = window.FMNW_DRM_TABLES;  // Profilbezeichnung
-  if (!F || !S || !M || !DEC) return;
+  if (!F || !S || !M || !DEC || !DRMV) return;
 
   let call = '';          // Rufzeichen des laufenden Bildes
   let late = '';          // Statuszusatz bei spätem Einstieg
@@ -740,11 +741,11 @@
   let imageInTalk = false; // schon ein Bild in diesem Durchgang: Lage des nächsten unbekannt
   const LS_MUTE = 'fmnw-sstv-mute';
   let muteOn = false;
-  let unmuteTimer = null;
   let anaBusy = false;    // analoges Bild läuft
   let drmBusy = false;    // EasyPal-Karte offen
-  let drmWorker = null;   // drm/drm-rx-worker.js, nur solange die SSTV-Ansicht offen ist
+  let drmWorker = null;   // drm/drm-rx-worker.js, solange das Gerät auf einer SSTV-TG ist (wie der analoge Decoder)
   let drmDrawn = false;   // EasyPal-Bild im Canvas
+  let drmBroken = false;  // Worker ließ sich nicht starten oder ist abgestürzt: bis zum Neuladen nicht erneut
   const canvas = $('sstv-rx-canvas');
   const g = canvas.getContext('2d');
 
@@ -770,20 +771,14 @@
   }
 
   // Nur SSTV-Töne stumm: solange der analoge Decoder ein Signal sieht oder der EasyPal-Empfänger
-  // synchron ist. Der Empfangspuffer spielt noch nach, deshalb erst danach wieder laut.
-  function sstvActive() { return dec.active || !!(drm && drm.active); }
-  function updateMute() {
-    const want = muteOn && sstvActive();
-    if (want) {
-      clearTimeout(unmuteTimer);
-      unmuteTimer = null;
-      F.muteRx('sstv', true);
-    } else if (unmuteTimer === null) {
-      const s = F.state();
-      const ms = (s && s.rx_buffer_ms ? s.rx_buffer_ms : 120) + 300;
-      unmuteTimer = setTimeout(() => { unmuteTimer = null; if (!(muteOn && sstvActive())) F.muteRx('sstv', false); }, ms);
-    }
-  }
+  // synchron ist. Der Empfangspuffer spielt noch nach, deshalb erst danach wieder laut (sstv-drm.js).
+  const muteGate = DRMV.createMuteGate({
+    enabled: () => muteOn,
+    active: () => dec.active || drm.active,
+    mute: (on) => F.muteRx('sstv', on),
+    delayMs: () => { const s = F.state(); return (s && s.rx_buffer_ms ? s.rx_buffer_ms : 120) + 300; },
+  });
+  function updateMute() { muteGate.update(); }
 
   const dec = new DEC.Decoder({
     lineAt: lineAt,
@@ -828,7 +823,7 @@
   });
 
   // --- EasyPal (HamDRM): Empfänger im Worker, Anzeige über sstv-drm.js ---------
-  const drm = DRMV ? DRMV.createDrmView({
+  const drm = DRMV.createDrmView({
     status: status,
     showCard(on) {
       if (on) { drmDrawn = false; $('sstv-rx-save').classList.add('hidden'); }
@@ -867,9 +862,19 @@
     },
     tg() { const s = F.state(); return s && s.tg ? s.tg : 26599; },
     busy(on) { drmBusy = on; applyBusy(); },
-  }) : null;
+    // Funk-Ansicht: Hinweis wie beim analogen Bild (S.incomingHint tut in der SSTV-Ansicht nichts)
+    hint(c) {
+      const s = F.state();
+      S.incomingHint(c || (s && s.talker && s.talker.call) || '', 'EasyPal-Bild');
+    },
+  });
 
   function drmCmd(cmd) { if (drmWorker) drmWorker.postMessage({ cmd: cmd }); }
+  // Ereignisse, die der Worker vor dem reset abgeschickt hat, verwirft die Anzeige bis zum Echo der Folgenummer
+  function drmReset() {
+    const seq = drm.reset();
+    if (drmWorker) drmWorker.postMessage({ cmd: 'reset', seq: seq });
+  }
 
   function drmStop() {
     if (!drmWorker) return;
@@ -879,12 +884,21 @@
     updateMute();
   }
 
+  function drmFailed() {
+    drmBroken = true;
+    drmStop();
+    status('EasyPal-Empfang ausgefallen');
+  }
+
   function drmStart() {
-    if (drmWorker || !drm || typeof Worker !== 'function') return;
+    if (drmWorker || drmBroken) return;
     try {
+      if (typeof Worker !== 'function') throw new Error('kein Worker');
       drmWorker = new Worker('/static/drm/drm-rx-worker.js');
     } catch (e) {
       drmWorker = null;
+      drmBroken = true;
+      status('EasyPal-Empfang ausgefallen');
       return;
     }
     drmWorker.onmessage = (ev) => {
@@ -893,9 +907,9 @@
     };
     drmWorker.onerror = (ev) => {
       if (ev && ev.preventDefault) ev.preventDefault();
-      drmStop();
-      status('EasyPal-Empfang ausgefallen');
+      drmFailed();
     };
+    drmReset();   // frischer Zustand mit eigener Folgenummer
   }
 
   // Ende eines Durchgangs oder TG-Wechsel: Teilbild abschließen
@@ -907,8 +921,7 @@
       dec.reset();
     }
     if (reset) {
-      drmCmd('reset');    // Teilbestand verwerfen (Spec §6.4)
-      if (drm) drm.reset();
+      drmReset();         // Teilbestand verwerfen (Spec §6.4)
     } else {
       drmCmd('end');      // talker_stop: Nachlauf, ggf. „unvollständig“
     }
@@ -934,6 +947,8 @@
     // Verlassen der SSTV-TGs oder Wechsel zwischen ihnen: Teilbild abschließen
     if (lastTg !== null && tg !== lastTg) close(true);
     else if (on && lastTalker && !talker) close(false);
+    // EasyPal-Empfänger läuft auf den SSTV-TGs, auch in der Funk-Ansicht (wie der analoge Decoder)
+    if (on) drmStart(); else drmStop();
     if (on && talker && anaBusy && !call) call = talker;
     const el = on && s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
     if (lastTg !== null && tg !== lastTg) talkCall = undefined;   // TG gewechselt: neu zuordnen
@@ -949,10 +964,7 @@
   });
 
   $('sstv-rx-save').addEventListener('click', () => { if (saved && S.save) S.save(saved); });
-  S.onEnter(drmStart);
-  S.onLeave(drmStop);
   window.addEventListener('pagehide', drmStop);
-  if (S.viewOn) drmStart();
 
   const mb = $('sstv-mute');
   try { muteOn = localStorage.getItem(LS_MUTE) === '1'; } catch (e) { muteOn = false; }
