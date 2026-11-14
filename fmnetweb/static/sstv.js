@@ -348,6 +348,7 @@
   function start() {
     if (tx || blockReason()) { update(); return; }
     camClose();
+    camMsg = '';
     const m = mode();
     const s0 = F.state();
     const rgba = framePixels();
@@ -441,6 +442,7 @@
     camPending = on;
     $('sstv-cam').disabled = on || !!tx;
     $('sstv-cam-dev').disabled = on;
+    $('sstv-cam-shot').disabled = on;
   }
   let camSeq = 0;   // verwirft späte Antworten von open(), wenn inzwischen geschlossen wurde
   function camClose() {
