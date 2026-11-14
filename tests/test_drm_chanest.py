@@ -66,10 +66,10 @@ function ceRun(c, o) {
   const map = T.buildCellMap(r.mode, r.so, Object.assign({}, T.TX_VARIANT, { eJump: r.eJump }));
   const sd = new FMNW_DRM_TRACK.SymbolDemod(r, map), ce = new FMNW_DRM_CHANEST.ChannelEstimator(map);
   const nCar = map.nCar, nSym = map.nSym, raw = new Map(), eqs = [], order = [];
-  let cpu = 0, nulls = 0, firstOut = -1, pushed = 0;
+  let cpu = 0, nulls = 0, firstOut = -1, pushed = 0, lastIn = -1;
   const feed = (arr) => {
     for (const s of arr) {
-      raw.set(s.frame * nSym + s.sym, { bins: s.bins, t: s.t });
+      raw.set(s.frame * nSym + s.sym, { bins: s.bins, t: s.t }); lastIn = s.frame * nSym + s.sym;
       const t1 = performance.now(), e = ce.push(s); cpu += performance.now() - t1;
       pushed++;
       if (e) { if (firstOut < 0) firstOut = pushed; eqs.push(e); order.push(e.frame * nSym + e.sym); } else if (firstOut < 0) nulls++;
@@ -77,6 +77,8 @@ function ceRun(c, o) {
   };
   feed(sd.push(A.since(r.t0)));
   for (; i < c.length && !sd.lost; i += blk) feed(sd.push(c.subarray(i, i + blk)));
+  const fl = ce.flush();                       // Rest am Ende der Aufnahme bzw. bei lost
+  for (const e of fl) { eqs.push(e); order.push(e.frame * nSym + e.sym); }
   if (!eqs.length) return { acq: true, n: 0 };
   const grids = txGrids(r.mode, r.so, o.variant, o.frames, o.seed);
   // Rahmenversatz über den ersten vollständigen entzerrten Rahmen
@@ -100,16 +102,16 @@ function ceRun(c, o) {
   const rows = [], csiAll = [];
   for (const e of sel) {
     const g = grids[e.frame + F0], s = e.sym;
-    let es = 0, rs = 0, cs = 0, cn = 0;
+    let es = 0, rs = 0, cs = 0, cn = 0, cm = 0;
     for (let k = 0; k < nCar; k++) {
       if (!isMsc(s, k)) continue;
       const gi = s * nCar + k, dr = e.cells[2 * k] - g[2 * gi], di = e.cells[2 * k + 1] - g[2 * gi + 1];
       es += dr * dr + di * di; rs += g[2 * gi] * g[2 * gi] + g[2 * gi + 1] * g[2 * gi + 1];
-      cs += e.csi[k]; cn++; csiAll.push(e.csi[k]);
+      cs += e.csi[k]; cn++; cm = Math.max(cm, e.csi[k]); csiAll.push(e.csi[k]);
     }
     ep += es; rp += rs;
     for (let k = 0; k < nCar; k++) { hr += e.h[2 * k]; hi += e.h[2 * k + 1]; hn++; }
-    rows.push([e.frame, s, raw.get(e.frame * nSym + s).t, es, rs, cs / cn, e.snrDb]);
+    rows.push([e.frame, s, raw.get(e.frame * nSym + s).t, es, rs, cs / cn, e.snrDb, cm]);
   }
   hr /= hn; hi /= hn;
   const hm2 = hr * hr + hi * hi;
@@ -201,6 +203,7 @@ function ceRun(c, o) {
   const hrms = Math.sqrt(h2s / (sel.length * nCar));
   return { acq: { mode: r.mode, so: r.so, t0: r.t0 }, lost: sd.lost, n: sel.length, nulls: nulls, delay: firstOut - 1,
            ordered: order.every((v, j) => j === 0 || v === order[j - 1] + 1), F0: F0,
+           flushed: fl.length, lastOut: order[order.length - 1], lastIn: lastIn,
            mer: 10 * Math.log10(rp / ep), merBound: merBound, merBoundSmooth: merBoundSmooth, merFixed: merFixed, hdev: hdev, hdevG: hdevG, hrms: hrms, hbias: hbias,
            csiMedian: csiAll[csiAll.length >> 1], aBoost: ce.aBoost, rows: rows,
            cpuMs: cpu, audioS: pushed * FMNW_DRM_TABLES.MODES[r.mode].Ts / 12000 };
@@ -265,6 +268,7 @@ def test_ideal(mode, so):
     assert r["acq"] and (r["acq"]["mode"], r["acq"]["so"]) == (mode, so)
     assert r["delay"] == y and r["nulls"] == y          # Verzögerung y Symbole
     assert r["ordered"]                                  # Ausgabe in Eingangsreihenfolge, lückenlos
+    assert r["flushed"] == y and r["lastOut"] == r["lastIn"]     # flush() liefert die letzten y Symbole
     # |H − 1| nach Normierung auf den wahren Kanal: RMS über alle Zellen und Zeitmittel je Träger (das Maximum über
     # alle Zellen folgt dem Rauschen der Empfangskette, etwa -43 dB, und wird nur ausgegeben)
     assert r["hrms"] < 0.01
@@ -319,9 +323,10 @@ def test_csi_marks_loss_zeros(sig_b):
     a = at * 12000 + RX_DELAY
     hit, clean = _hit_rows(r, "B", [(a, a + 0.02 * 12000)], 0.2)
     med = r["csiMedian"]
-    print("  getroffen:", [(h[0], h[1], round(h[5], 4)) for h in hit], "Median", round(med, 3))
+    print("  getroffen (Symbol, CSI-Maximum der MSC-Zellen):", [(h[0], h[1], round(h[7], 4)) for h in hit],
+          "Median", round(med, 3))
     assert hit
-    assert all(h[5] < 0.1 * med for h in hit)
+    assert all(h[7] < 0.1 * med for h in hit)            # jede MSC-Zelle des getroffenen Symbols
     assert sum(c[5] < 0.1 * med for c in clean) == 0
 
 
@@ -335,17 +340,18 @@ def _plc_spans(n16: int, loss: float, seed: int):
     return spans
 
 
-def test_csi_marks_loss_plc(sig_b):
-    loss, seed = 0.05, 4
+@pytest.mark.parametrize("seed", [4, 9])
+def test_csi_marks_loss_plc(sig_b, seed):
+    loss = 0.05
     r = ce(drm_js.opus(sig_b, "sstv", loss, seed))
     report("opus sstv %d %% PLC" % round(loss * 100), r)
     hit, clean = _hit_rows(r, "B", _plc_spans(len(sig_b) // 2, loss, seed))
     med = r["csiMedian"]
-    marked = [h for h in hit if h[5] < 0.1 * med]
+    marked = [h for h in hit if h[7] < 0.1 * med]       # Maximum über die MSC-Zellen des Symbols
     false = [c for c in clean if c[5] < 0.1 * med]
-    print("  PLC-Symbole %d, davon CSI < 0,1·Median: %d; unberührte %d, davon markiert %d"
+    print("  PLC-Symbole %d, davon alle MSC-Zellen CSI < 0,1·Median: %d; unberührte %d, davon im Mittel markiert %d"
           % (len(hit), len(marked), len(clean), len(false)))
-    print("  nicht markiert:", [(h[0], h[1], round(h[5], 3)) for h in hit if h[5] >= 0.1 * med])
+    print("  nicht markiert:", [(h[0], h[1], round(h[7], 3)) for h in hit if h[7] >= 0.1 * med])
     assert len(hit) >= 10
     assert len(marked) == len(hit)
     assert len(false) <= 0.01 * len(clean)
@@ -358,6 +364,54 @@ def test_a_boost_variants(boost):
     report("A0 aBoost %d" % boost, r)
     assert r["aBoost"] == boost
     assert r["mer"] >= 30
+
+
+BOOST_SEEDS = [(23, 31), (41, 43), (59, 61), (71, 73), (83, 89), (97, 101)]
+
+
+@pytest.mark.parametrize("boost", [4, 6])
+def test_a_boost_awgn0(boost):
+    """AWGN 0 dB, 8 s, 6 Seeds je Variante: Randpilot immer richtig erkannt."""
+    v, got = {"aBoost": boost}, []
+    for txs, chs in BOOST_SEEDS:
+        r = ce(awgn(tx("A", 0, 20, txs, variant=v), 0, chs), 20, txs, variant=v)
+        got.append(r["aBoost"])
+    print("aBoost %d bei AWGN 0 dB:" % boost, got)
+    assert got == [boost] * len(BOOST_SEEDS)
+
+
+@pytest.mark.parametrize("boost", [4, 6])
+@pytest.mark.parametrize("lo", [800, 300])
+def test_a_boost_tilt(boost, lo):
+    """Neigung durch Hochpass (2-polig) bei 800 bzw. 300 Hz: Bezug 2/10 symmetrisch um Träger 6."""
+    v = {"aBoost": boost}
+    r = ce(tx("A", 0, 20, 29, variant=v), 20, 29, variant=v, pre="p = bandpass(p, %d, 3000, 0);" % lo)
+    report("A0 aBoost %d, Hochpass %d Hz" % (boost, lo), r)
+    assert r["aBoost"] == boost
+
+
+def test_flush_and_guard():
+    """flush() gibt die letzten y Symbole aus; Lücken, Wiederholungen und push nach flush werfen."""
+    r = run_drm("""
+const T = FMNW_DRM_TABLES, map = T.buildCellMap('B', 1), C = FMNW_DRM_CHANEST.ChannelEstimator;
+const sym = (n) => { const b = new Float32Array(2 * map.nCar);
+  for (let i = 0; i < map.nCar; i++) { const c = (n % map.nSym) * map.nCar + i;
+    if (map.type[c] === T.CELL.MSC || map.type[c] === T.CELL.FAC) { b[2 * i] = 0.7; b[2 * i + 1] = 0.7; }
+    else { b[2 * i] = map.pilot[2 * c]; b[2 * i + 1] = map.pilot[2 * c + 1]; } }
+  return { frame: Math.floor(n / map.nSym), sym: n % map.nSym, bins: b, t: n * 320 }; };
+const thrown = (f) => { try { f(); return false; } catch (e) { return true; } };
+const a = new C(map), outs = [];
+for (let n = 0; n < 20; n++) { const e = a.push(sym(n)); if (e) outs.push(e.frame * map.nSym + e.sym); }
+const fl = a.flush().map((e) => e.frame * map.nSym + e.sym);
+const b = new C(map); b.push(sym(0)); b.push(sym(1));
+const c = new C(map); c.push(sym(0));
+out({ outs: outs, fl: fl, again: a.flush().length, afterFlush: thrown(() => a.push(sym(20))),
+      repeat: thrown(() => b.push(sym(1))), gap: thrown(() => c.push(sym(2))), back: thrown(() => b.push(sym(0))),
+      empty: new C(map).flush().length });
+""")
+    assert r["outs"] == list(range(17)) and r["fl"] == [17, 18, 19]
+    assert r["again"] == 0 and r["empty"] == 0
+    assert r["afterFlush"] and r["repeat"] and r["gap"] and r["back"]
 
 
 def test_csi_for_demapper(sig_b):

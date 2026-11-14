@@ -21,6 +21,7 @@
   const CSI_SNR_MAX = 1e3;       // Rauschboden für Störungsentscheidungen und CSI (30 dB): darüber ist jede Zelle sicher,
                                  // und kleine Modellfehler im fast rauschfreien Kanal sollen kein Symbol abwerten
   const BOOST_SPLIT = Math.sqrt(2 * Math.SQRT2);   // geometrische Mitte zwischen √2 und 2
+  const BOOST_HYST = Math.pow(10, 0.25 / 20);      // ±0,25 dB Hysterese um BOOST_SPLIT (Abstand der Varianten 3 dB)
 
   function median(a) {
     const v = Float64Array.from(a).sort();
@@ -28,10 +29,11 @@
   }
   function remember(h, v) { h.push(v); if (h.length > HIST) h.shift(); }
 
-  /* ChannelEstimator(cellMap): .push(Symbol) -> EqSymbol | null, .aBoost (4 | 6 | null), .delay (y)
+  /* ChannelEstimator(cellMap): .push(Symbol) -> EqSymbol | null, .flush() -> EqSymbol[], .aBoost (4 | 6 | null),
+   *   .delay (y)
    *   cellMap  Zellkarte des Empfängers (buildCellMap mit der Variante des Trackers)
-   *   Symbol   aus SymbolDemod: {frame, sym, bins, t, …}; frame·nSym + sym muss lückenlos steigen (nach lost einen
-   *            neuen ChannelEstimator anlegen)
+   *   Symbol   aus SymbolDemod: {frame, sym, bins, t, …}; frame·nSym + sym muss lückenlos um 1 steigen, sonst wirft
+   *            push. Nach lost: flush() für die letzten y Symbole, dann einen neuen ChannelEstimator anlegen (Task 13).
    *   EqSymbol {frame, sym, cells: CArray(nCar) = bins / H, csi: Float32Array(nCar), snrDb, h: CArray(nCar) = H,
    *            t, bad}. csi = |H|²/σ² (Max-Log-Gewicht für msdDecode), geteilt durch den laufenden Median, sodass
    *            ungestörte Zellen um 1 liegen; gestörte Symbole (PLC, Lücken) liegen weit darunter. σ² wird dafür
@@ -74,20 +76,24 @@
     this._lastC = new Int32Array(nCar);
     this._lastN = new Float64Array(nCar).fill(-Infinity);
     this._eH = []; this._sH = []; this._cH = [];
-    this._first = null; this._ver = 0;
+    this._first = null; this._last = null; this._done = false; this._ver = 0;
 
     // INTEROP: PILOT-A-BOOST – Randpilot Modus A, SO 0: Amplitude an Träger 6 (√2 QSSTV-TX, 2 QSSTV-RX) wird erkannt
-    // Träger 4 trägt in keiner Variante einen Piloten. Es entscheidet daher die mittlere Amplitude der Gain-Zellen an
-    // Träger 6 gegen die an 2, 10 und 14 (Tabellenamplitude jeweils herausgerechnet), gemessen über den ersten
-    // Rahmen und danach fest. Bis dahin gilt die jeweils letzte Entscheidung.
+    // Träger 4 trägt in keiner Variante einen Piloten. Es entscheidet die Amplitude der Gain-Zellen an Träger 6 gegen
+    // das geometrische Mittel der Gain-Zellen an 2 und 10 (symmetrisch um 6: eine Neigung des Kanals in dB hebt sich
+    // auf; Tabellenamplitude herausgerechnet). Je Rahmen und Träger werden die Zellen kohärent gemittelt (weniger
+    // Rauschanhebung des Betrags), die Beträge laufen über alle Rahmen auf. Entschieden wird nach jedem Symbol mit
+    // Hysterese; ein Wechsel rechnet die gespeicherten Beobachtungen über den Versionszähler neu.
     this.aBoost = null;
     this._ab = null;
     if (cellMap.mode === 'A' && cellMap.so === 0) {
       const j6 = 6 - cellMap.kmin, cells = [];
       for (let s = 0; s < nSym; s++) if (cellMap.type[s * nCar + j6] === C.GAIN) cells.push(s * nCar + j6);
       const p = cellMap.pilot;
-      this._ab = { j6: j6, cells: cells, ref: [2, 10, 14].map((k) => k - cellMap.kmin), C: C,
-                   amp0: Math.hypot(p[2 * cells[0]], p[2 * cells[0] + 1]), amp: 0, s6: 0, n6: 0, sr: 0, nr: 0 };
+      this._ab = { car: [j6, 2 - cellMap.kmin, 10 - cellMap.kmin], cells: cells, C: C, frame: null,
+                   cur: new Float64Array(9),    // laufender Rahmen je Träger: Re, Im, Anzahl
+                   tot: new Float64Array(6),    // je Träger: Summe der Beträge der Rahmenmittel, Zahl der Rahmen
+                   amp0: Math.hypot(p[2 * cells[0]], p[2 * cells[0] + 1]), amp: 0 };
       this._ab.amp = this._ab.amp0;
     }
   }
@@ -105,14 +111,37 @@
     return z;
   };
 
-  ChannelEstimator.prototype._boost = function (s, b) {
-    const ab = this._ab, nCar = this._nCar, ty = this.map.type, P = this.map.pilot;
-    const mag = (j) => { const i = s * nCar + j; return Math.hypot(b[2 * j], b[2 * j + 1]) / Math.hypot(P[2 * i], P[2 * i + 1]); };
-    if (ty[s * nCar + ab.j6] === ab.C.GAIN) { ab.s6 += mag(ab.j6); ab.n6++; }
-    for (const j of ab.ref) if (ty[s * nCar + j] === ab.C.GAIN) { ab.sr += mag(j); ab.nr++; }
-    if (!ab.n6 || !ab.nr) return;
-    const a = ab.amp0 * (ab.s6 / ab.n6) / (ab.sr / ab.nr);
-    this.aBoost = a > BOOST_SPLIT ? 6 : 4;
+  ChannelEstimator.prototype._boost = function (frame, s, b) {
+    const ab = this._ab, nCar = this._nCar, ty = this.map.type, P = this.map.pilot, cur = ab.cur, tot = ab.tot;
+    if (ab.frame !== null && frame !== ab.frame) {       // Rahmen abschließen: Betrag des kohärenten Mittels
+      for (let q = 0; q < 3; q++) {
+        if (!cur[3 * q + 2]) continue;
+        tot[2 * q] += Math.hypot(cur[3 * q], cur[3 * q + 1]) / cur[3 * q + 2]; tot[2 * q + 1]++;
+      }
+      cur.fill(0);
+    }
+    ab.frame = frame;
+    for (let q = 0; q < 3; q++) {
+      const j = ab.car[q], i = s * nCar + j;
+      if (ty[i] !== ab.C.GAIN) continue;
+      const pr = P[2 * i], pi = P[2 * i + 1], p2 = pr * pr + pi * pi;      // z mit der Tabellenamplitude
+      cur[3 * q] += (b[2 * j] * pr + b[2 * j + 1] * pi) / p2;
+      cur[3 * q + 1] += (b[2 * j + 1] * pr - b[2 * j] * pi) / p2;
+      cur[3 * q + 2]++;
+    }
+    // laufender Stand: abgeschlossene Rahmen und der angefangene
+    const m = [0, 0, 0];
+    for (let q = 0; q < 3; q++) {
+      let sum = tot[2 * q], cnt = tot[2 * q + 1];
+      if (cur[3 * q + 2]) { sum += Math.hypot(cur[3 * q], cur[3 * q + 1]) / cur[3 * q + 2]; cnt++; }
+      if (!cnt) return;
+      m[q] = sum / cnt;
+    }
+    if (!(m[1] > 0 && m[2] > 0)) return;
+    const a = ab.amp0 * m[0] / Math.sqrt(m[1] * m[2]);
+    if (this.aBoost === null) this.aBoost = a > BOOST_SPLIT ? 6 : 4;
+    else if (this.aBoost === 4 && a > BOOST_SPLIT * BOOST_HYST) this.aBoost = 6;
+    else if (this.aBoost === 6 && a < BOOST_SPLIT / BOOST_HYST) this.aBoost = 4;
     const amp = this.aBoost === 6 ? 2 : Math.SQRT2;
     if (Math.abs(amp - ab.amp) < 1e-6) return;
     const f = amp / ab.amp;
@@ -122,8 +151,11 @@
 
   ChannelEstimator.prototype.push = function (S) {
     const nCar = this._nCar, y = this._y, s = S.sym, n = S.frame * this._nSym + s, b = S.bins, pil = this._pil;
+    if (this._done) throw new Error('ChannelEstimator: push nach flush');
     if (this._first === null) this._first = n;
-    if (this._ab && n - this._first < this._nSym) this._boost(s, b);
+    else if (n !== this._last + 1) throw new Error('ChannelEstimator: Symbolfolge nicht lückenlos (' + this._last + ' -> ' + n + ')');
+    this._last = n;
+    if (this._ab) this._boost(S.frame, s, b);
     const R = { n: n, s: s, frame: S.frame, t: S.t, b: b, z: new Float32Array(2 * nCar), ver: -1, good: true };
     const z = this._z(R), pc = this._pc[s];
 
@@ -141,8 +173,12 @@
       if (this._eH.length >= y && e > BAD_TH * Math.max(median(this._eH), 1 / CSI_SNR_MAX)) R.good = false;
       else remember(this._eH, e);
     }
-    if (R.good) for (const j of pc) {
-      this._lastB[2 * j] = b[2 * j]; this._lastB[2 * j + 1] = b[2 * j + 1]; this._lastC[j] = s * nCar + j; this._lastN[j] = n;
+    if (R.good) {
+      R.prev = [];                                   // alte Werte, falls _eq das Symbol später verwirft
+      for (const j of pc) {
+        R.prev.push(j, this._lastB[2 * j], this._lastB[2 * j + 1], this._lastC[j], this._lastN[j]);
+        this._lastB[2 * j] = b[2 * j]; this._lastB[2 * j + 1] = b[2 * j + 1]; this._lastC[j] = s * nCar + j; this._lastN[j] = n;
+      }
     }
 
     this._ring.push(R);
@@ -150,6 +186,32 @@
     if (n - this._first < y) return null;
     const E = this._ring.find((r) => r.n === n - y);
     return E ? this._eq(E) : null;
+  };
+
+  /* flush() -> EqSymbol[]: gibt die noch nicht ausgegebenen Symbole (bis zu y) aus, am Ende einer Sendung oder bei
+   * lost. Ohne spätere Beobachtungen hält die Zeitinterpolation je Träger die letzte Schätzung. Danach ist der
+   * Schätzer verbraucht (push wirft); nach lost legt der Aufrufer (Rahmenschicht, Task 13) einen neuen an. */
+  ChannelEstimator.prototype.flush = function () {
+    const done = this._done;
+    this._done = true;
+    if (done || this._first === null) return [];
+    const from = Math.max(this._first, this._last - this._y + 1), out = [];
+    for (const R of this._ring.slice()) if (R.n >= from) out.push(this._eq(R));
+    return out;
+  };
+
+  // Symbol nachträglich verwerfen: keine Stütze mehr, und seine Pilotwerte als Vergleich der Störungserkennung
+  // zurücknehmen, wo noch kein späteres gutes Symbol sie ersetzt hat
+  ChannelEstimator.prototype._drop = function (E) {
+    E.good = false;
+    const v = E.prev;
+    E.prev = null;
+    if (!v) return;
+    for (let q = 0; q < v.length; q += 5) {
+      const j = v[q];
+      if (this._lastN[j] !== E.n) continue;
+      this._lastB[2 * j] = v[q + 1]; this._lastB[2 * j + 1] = v[q + 2]; this._lastC[j] = v[q + 3]; this._lastN[j] = v[q + 4];
+    }
   };
 
   ChannelEstimator.prototype._eq = function (E) {
@@ -209,7 +271,7 @@
     const sg = this._sH.length ? median(this._sH) : NaN;
     let sig;
     if (!(sg > 0)) sig = own2 > 0 ? own2 : 0.01 * mH2;
-    else if (own2 > OWN_TH * Math.max(sg, mH2 / CSI_SNR_MAX)) { sig = own2; E.good = false; }   // auch nicht mehr als Stütze
+    else if (own2 > OWN_TH * Math.max(sg, mH2 / CSI_SNR_MAX)) { sig = own2; this._drop(E); }   // auch nicht mehr als Stütze
     else if (!E.good && !(own2 >= 0)) sig = ERASE * sg;
     else sig = sg;
     sig = Math.max(sig, mH2 / SNR_MAX);
