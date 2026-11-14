@@ -63,9 +63,16 @@
   const LVL_TC = 1600;         // Zeitkonstante des laufenden Pegels (Samples, 100 ms)
   const LVL_LO = 0.3;          // gültig: Betrag zwischen LVL_LO und LVL_HI × Pegel
   const LVL_HI = 1.6;
-  const LVL_BACK_MS = 20;      // ein Opus-Rahmen vor dem auffälligen Einschwingen
+  const LVL_DEEP = 0.08;       // so tief geht der Ersatzrahmen, Schwund nicht
+  const LVL_RUN_MS = 30;       // Pegelloch bis zu dieser Länge: Rahmenersatz
+  const LVL_BACK_MS = 24;      // ein Opus-Rahmen (20 ms) plus Filter vor dem Einschwingen
   const LVL_FWD_MS = 4;
   const LVL_MIN_N = 4;         // ab so vielen Samples außerhalb des Pegels
+  // Frequenzausreißer: weit außerhalb aller SSTV-Töne (Sync 1200, Weiß 2300 Hz) und
+  // des Überschwingens an Tonsprüngen; gemessen im Ersatzrahmen −4900 … 9900 Hz
+  const PIX_MIN = 600;
+  const PIX_MAX = 3000;
+  const FILL_MAX_SHARE = 0.5;  // mehr markiert: Kanal unverändert lassen
   const FILL_MAX = 4;          // so viele Perioden weit wird ein Ersatzpixel gesucht
   const VIS_LEAD_MS = 610;    // Vorspann + Pause + Vorspann vor dem VIS-Startbit
 
@@ -201,22 +208,46 @@
     ms(v) { return v * this.rate / 1000; }
 
     // Pegelfehler im Kanal [start, stop): null, wenn keiner; sonst eine Funktion, die
-    // für ein Pixelfenster [a, b) sagt, ob es betroffen ist. Der Ersatzrahmen selbst
-    // setzt oft den vorigen Ton mit richtigem Pegel fort, auffällig ist erst das
-    // Einschwingen danach: deshalb zählt ein Fehler bis LVL_BACK_MS nach dem Pixel
-    // (und LVL_FWD_MS davor). Ab LVL_MIN_N Samples außerhalb des Pegels.
+    // für ein Pixelfenster [a, b) sagt, ob es betroffen ist. Fehlerhaft ist ein Sample
+    //  (a) in einem Pegelloch unter LVL_LO, das höchstens LVL_RUN_MS lang ist und
+    //      tiefer als LVL_DEEP reicht, oder das einen Frequenzausreißer enthält
+    //      (Ersatzrahmen: etwa ein Rahmen bis fast 0, bei zwei verlorenen Rahmen
+    //      länger, dann mit Phasensprüngen; Schwund, Pegelstufen und Einbrüche im
+    //      Funkweg sind länger, gehen nicht so tief oder bleiben ein sauberer Ton), oder
+    //  (b) außerhalb LVL_LO … LVL_HI und zugleich mit einer Frequenz außerhalb aller
+    //      SSTV-Töne (Phasensprung bei Pegeleinbruch).
+    // Der Ersatzrahmen selbst setzt oft den vorigen Ton mit richtigem Pegel fort,
+    // auffällig ist erst das Einschwingen danach: deshalb zählt ein Fehler bis
+    // LVL_BACK_MS nach dem Pixel (und LVL_FWD_MS davor). Ab LVL_MIN_N Samples.
     levelSpan(start, stop) {
       const back = this.ms(LVL_BACK_MS), fwd = this.ms(LVL_FWD_MS);
       const s0 = Math.max(this.off, Math.floor(start - fwd));
       const s1 = Math.min(this.len, Math.ceil(stop + back));
       if (s1 <= s0) return null;
-      const cs = new Int32Array(s1 - s0 + 1);
-      for (let k = s0; k < s1; k++) {
+      const run = Math.round(this.ms(LVL_RUN_MS));
+      const e0 = Math.max(this.off, s0 - run - 1);
+      const e1 = Math.min(this.len, s1 + run + 1);
+      const fault = new Uint8Array(e1 - e0);
+      for (let k = e0; k < e1; k++) {
         const r = this.am[k - this.off];
-        cs[k - s0 + 1] = cs[k - s0] + (r < LVL_LO || r > LVL_HI ? 1 : 0);
+        const f = this.fr[k - this.off];
+        if ((r < LVL_LO || r > LVL_HI) && (f < PIX_MIN || f > PIX_MAX)) fault[k - e0] = 1;
       }
-      if (cs[s1 - s0] < LVL_MIN_N) return null;
+      for (let k = e0; k < e1;) {             // Pegellöcher
+        if (!(this.am[k - this.off] < LVL_LO)) { k++; continue; }
+        let m = k, spike = false, deep = false;
+        for (; m < e1 && this.am[m - this.off] < LVL_LO; m++) {
+          const f = this.fr[m - this.off];
+          if (f < PIX_MIN || f > PIX_MAX) spike = true;
+          if (this.am[m - this.off] < LVL_DEEP) deep = true;
+        }
+        if ((m - k <= run && deep) || spike) fault.fill(1, k - e0, m - e0);
+        k = m;
+      }
       const n = s1 - s0;
+      const cs = new Int32Array(n + 1);
+      for (let k = s0; k < s1; k++) cs[k - s0 + 1] = cs[k - s0] + fault[k - e0];
+      if (cs[n] < LVL_MIN_N) return null;
       return (a, b) => {
         const lo = Math.min(n, Math.max(0, Math.floor(a - fwd) - s0));
         const hi = Math.min(n, Math.max(0, Math.ceil(b + back) - s0));
@@ -561,16 +592,23 @@
     // Pixel mit Pegelfehler (readLine: vals.bad) aus der nächsten Bildzeile mit
     // gültigem Wert ersetzen: bei PD/MP aus der Partnerzeile derselben Periode
     // (y <-> y2, 280 ms und mehr entfernt), sonst aus der nächsten Periode mit
-    // demselben Kanal (Robot36-Chroma also aus der übernächsten).
+    // demselben Kanal (Robot36-Chroma also aus der übernächsten). Gültig heißt:
+    // in readLine nicht markiert. Die Markierungen bleiben erhalten, ersetzte
+    // Pixel sind also nie Quelle (keine Kette über viele Zeilen); ohne Quelle
+    // bleibt das Pixel, wie es war. Ist der Großteil eines Kanals markiert, ist
+    // der Pegel insgesamt unruhig und kein Rahmenersatz: dann nichts ersetzen.
     fill(p) {
       const im = this.img;
       const v = im.vals[p];
-      if (!v || !v.bad) return;
+      if (!v || !v.bad || v.filled) return;
       const okAt = (u, ch, x) => u && u[ch] && !(u.bad && u.bad[ch] && u.bad[ch][x]);
       const nv = Object.assign({}, v);
-      nv.bad = null;
+      nv.filled = true;
       for (const ch of Object.keys(v.bad)) {
         const bad = v.bad[ch];
+        let nb = 0;
+        for (let x = 0; x < bad.length; x++) nb += bad[x];
+        if (nb > FILL_MAX_SHARE * bad.length) continue;
         const out = new Float32Array(v[ch]);
         const partner = im.mode.color === 'pd' && (ch === 'y' || ch === 'y2')
           ? (ch === 'y' ? 'y2' : 'y') : null;

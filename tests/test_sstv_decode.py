@@ -3,46 +3,13 @@ from __future__ import annotations
 
 import pytest
 
-from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js, test_image
+from tests.sstv_js import decode, edge_columns, info, mean_abs_diff, ref, run_js, size
 
 OLD = ["robot36", "robot72", "martin1"]
 NEW = ["robot24", "bw8", "bw12", "martin2", "scottie1", "scottie2", "scottiedx",
        "pd50", "pd90", "pd120", "pd160", "pd180", "pd240", "pd290",
        "p3", "p5", "p7", "mp73", "mp115", "mp140", "mp175"]
 ALL = NEW + OLD
-_ref: dict = {}
-_table: dict = {}
-
-
-def info(mode: str) -> dict:
-    """Modusdaten aus sstv-modes.js (Größe, Perioden, Farbraum)."""
-    if not _table:
-        _table.update(run_js("""const o = {};
-          for (const m of Object.values(FMNW_SSTV_MODES.MODES))
-            o[m.id] = { w: m.width, h: m.height, rows: m.rows, lines: m.lines,
-                        lineMs: m.lineMs, color: m.color };
-          out(o);"""))
-    return _table[mode]
-
-
-def size(mode: str) -> tuple:
-    return info(mode)["w"], info(mode)["h"]
-
-
-def ref(mode: str) -> bytes:
-    """Testbild; bei Schwarzweiß-Modi die Helligkeit wie im Encoder."""
-    if mode not in _ref:
-        im = test_image(*size(mode))
-        if info(mode)["color"] == "mono":
-            g = bytearray(im)
-            for i in range(0, len(g), 4):
-                v = round(0.299 * im[i] + 0.587 * im[i + 1] + 0.114 * im[i + 2])
-                g[i] = g[i + 1] = g[i + 2] = v
-            im = bytes(g)
-        _ref[mode] = im
-    return _ref[mode]
-
-
 def edges_ok(rgba: bytes, mode: str, tol: int = 2) -> list:
     w, h = size(mode)
     return [abs(c - w // 2) <= tol for c in edge_columns(rgba, w, h)]
@@ -427,3 +394,60 @@ def test_onstart_y0_is_row():
     y0 = r["lines"][0]
     assert y0 % 2 == 0
     assert abs(y0 - 2 * first) <= 4
+
+
+# --- Ersatz gestörter Pixel (fill) darf Funkstörungen nicht verschlimmern ----------
+
+FILL_JS = r"""
+// Bild mit senkrechtem Detail (schräge Streifen) in den oberen drei Vierteln:
+// eine Kopie aus der Nachbarzeile ist dort sichtbar falsch.
+function detailImage(w, h) { const d = testImage(w, h);
+  for (let y = 0; y < h * 3 / 4; y++) for (let x = 0; x < w; x++) {
+    const g = ((x + 6 * y) % 48) < 24 ? 230 : 25, i = (y * w + x) * 4;
+    d[i] = g; d[i + 1] = 255 - g; d[i + 2] = g; }
+  return d; }
+function gain(p, f) { return p.map((v, i) => Math.max(-32768, Math.min(32767, Math.round(v * f(i / 16000))))); }
+const DISTURB = {
+  fade6: (p) => gain(p, (t) => Math.pow(10, 6 / 20 * Math.sin(2 * Math.PI * t / 0.4))),
+  fade10fast: (p) => gain(p, (t) => Math.pow(10, 10 / 20 * Math.sin(2 * Math.PI * t / 0.1))),
+  dip20: (p) => gain(p, (t) => (t % 1) < 0.05 ? 0.1 : 1),
+  step20: (p) => gain(p, (t) => t > p.length / 32000 ? 0.1 : 1),
+  snr3: (p) => { const r = rng(7); let s = 0; for (const v of p) s += v * v;
+    const a = Math.sqrt(s / p.length) * 0.708;
+    return p.map((v) => { let u = 0; for (let i = 0; i < 12; i++) u += r(); return Math.max(-32768, Math.min(32767, Math.round(v + a * (u - 6)))); }); },
+};
+function madRgb(a, b) { let s = 0, n = 0; for (let i = 0; i < a.length; i += 4) {
+  s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); n += 3; } return s / n; }
+function madFill(mode, disturb, detail, fillOn) {
+  const M = FMNW_SSTV_MODES.MODES[mode];
+  const im = detail ? detailImage(M.width, M.height) : testImage(M.width, M.height);
+  const P = FMNW_SSTV_DEC.Decoder.prototype, orig = P.fill;
+  if (!fillOn) P.fill = function () {};
+  try {
+    const pcm = DISTURB[disturb](FMNW_SSTV_ENC.encode(mode, im));
+    const res = []; const d = new FMNW_SSTV_DEC.Decoder({ onDone: (r) => res.push(r) });
+    for (let i = 0; i < pcm.length; i += 320) d.push(pcm.subarray(i, i + 320));
+    d.finish();
+    return res.length === 1 ? madRgb(res[0].rgba, im) : null;
+  } finally { P.fill = orig; }
+}
+"""
+
+
+@pytest.mark.parametrize("mode", ["robot36", "martin1", "pd120"])
+@pytest.mark.parametrize("disturb", ["fade6", "fade10fast", "dip20", "step20", "snr3"])
+def test_fill_does_not_hurt_radio_disturbances(mode, disturb):
+    # Schwund, Pegeleinbrüche und Rauschen aus dem Funkweg sind kein Rahmenersatz:
+    # mit Ersatz höchstens wenig schlechter als ohne (Bild mit senkrechtem Detail).
+    r = decode(FILL_JS + """out({ starts: [], done: [], on: madFill(%r, %r, true, true),
+                                 off: madFill(%r, %r, true, false) });""" % (mode, disturb, mode, disturb))
+    assert r["on"] is not None and r["off"] is not None
+    assert r["on"] <= r["off"] + 0.75, (r["on"], r["off"])
+
+
+def test_fill_no_cascade():
+    # Dichte Markierungen dürfen keine Kette über viele Zeilen bilden (früher: Robot36
+    # mit ±10 dB bei 10 Hz -> jede Zeile eine Kopie der ersten, mad 80 statt 1,6)
+    r = decode(FILL_JS + """out({ starts: [], done: [], on: madFill('robot36', 'fade10fast', false, true),
+                                 off: madFill('robot36', 'fade10fast', false, false) });""")
+    assert r["on"] <= r["off"] + 0.5, (r["on"], r["off"])

@@ -14,7 +14,7 @@ import tempfile
 import pytest
 
 from fmnetweb import opus
-from tests import test_sstv_decode as tdec
+from tests import sstv_js
 from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js_bytes
 
 OLD = ["robot36", "martin1"]
@@ -36,7 +36,7 @@ def _opus():
 
 def ref(mode: str) -> bytes:
     if mode not in _ref:
-        _ref[mode] = tdec.ref(mode)   # Größe und Graustufen aus der Modustabelle
+        _ref[mode] = sstv_js.ref(mode)   # Größe und Graustufen aus der Modustabelle
     return _ref[mode]
 
 
@@ -75,7 +75,7 @@ def run(mode: str, profile: str, loss: float = 0.0, factor: float = 1.0) -> dict
         os.unlink(path)
     assert len(r["done"]) == 1, r["starts"]
     d = r["done"][0]
-    w, h = tdec.size(mode)
+    w, h = sstv_js.size(mode)
     edges = [abs(c - w // 2) <= 2 for c in edge_columns(d["rgba"], w, h)]
     res = {"mad": mean_abs_diff(d["rgba"], ref(mode)), "edges": sum(edges) / len(edges),
            "slant": d["slantPpm"], "rgba": d["rgba"]}

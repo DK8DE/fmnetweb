@@ -136,6 +136,39 @@ def test_image(w: int, h: int) -> bytes:
 test_image.__test__ = False  # kein pytest-Test
 
 
+_ref: dict = {}
+_table: dict = {}
+
+
+def info(mode: str) -> dict:
+    """Modusdaten aus sstv-modes.js (Größe, Perioden, Farbraum)."""
+    if not _table:
+        _table.update(run_js("""const o = {};
+          for (const m of Object.values(FMNW_SSTV_MODES.MODES))
+            o[m.id] = { w: m.width, h: m.height, rows: m.rows, lines: m.lines,
+                        lineMs: m.lineMs, color: m.color };
+          out(o);"""))
+    return _table[mode]
+
+
+def size(mode: str) -> tuple:
+    return info(mode)["w"], info(mode)["h"]
+
+
+def ref(mode: str) -> bytes:
+    """Testbild; bei Schwarzweiß-Modi die Helligkeit wie im Encoder."""
+    if mode not in _ref:
+        im = test_image(*size(mode))
+        if info(mode)["color"] == "mono":
+            g = bytearray(im)
+            for i in range(0, len(g), 4):
+                v = round(0.299 * im[i] + 0.587 * im[i + 1] + 0.114 * im[i + 2])
+                g[i] = g[i + 1] = g[i + 2] = v
+            im = bytes(g)
+        _ref[mode] = im
+    return _ref[mode]
+
+
 def mean_abs_diff(a: bytes, b: bytes) -> float:
     """Mittlere absolute Abweichung über R, G, B (Alpha ignoriert)."""
     assert len(a) == len(b)
