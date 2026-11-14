@@ -54,3 +54,21 @@ das Hauptmuster durch den Tail) mit QSSTV und EasyPal überein? Intern sind Enco
 selbstkonsistent und gegen die Generator-Impulsantwort geprüft, die Reihenfolge im Strom nicht.
 Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt (FAC-CRC und MSC-CRC müssen stimmen).
 Stelle: `GEN` und `makePuncture` in `drm/drm-conv.js`.
+
+### FAC-BITORDER
+
+Frage: Stimmen die Bitfolge des FAC (Identity 11/01/10 für Rahmen 0/1/2, Spektrum, Interleaver-Bit, MSC-Modus
+über Bit 4 und Bit 9, Schutz, Daten, Packet-ID), die Zeichenbits (7 Bit je Zeichen, MSB zuerst), die CRC-8 über
+Bit 0–39, die Reihenfolge Verwürfelung → Faltungscode R 3/5 → Bitinterleaver (t0 = 21) → 4-QAM und die Zuordnung
+der Bitpaare zu den Zellen (Bit 2k → I, Bit 2k+1 → Q) mit QSSTV und EasyPal überein? Intern sind Sender und
+Empfänger selbstkonsistent und gegen die Beschreibung in der Referenz (§1.5) geprüft, die Lage im Strom nicht.
+Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt (FAC-CRC muss stimmen, Rufzeichen und Profil
+müssen angezeigt werden). Stelle: `encodeFac`, `facToCells` und `decodeFac` in `drm/drm-fac.js`.
+
+### FAC-CALLPAD
+
+Frage: Wie füllen QSSTV und EasyPal Rufzeichen auf, die kürzer als 9 Zeichen sind (NUL 0x00 wie bei uns, oder
+Leerzeichen), und wie behandeln sie Zeichen jenseits der 9? Wir senden NUL und entfernen beim Empfang alle
+NUL und Leerzeichen; längere Rufzeichen werden auf 9 Zeichen gekürzt.
+Prüfung: wie oben, mit Rufzeichen unterschiedlicher Länge (z. B. `DF6AX`, `DL1ABCD-12`). Stelle: `encodeFac` und
+`CallsignAssembler` in `drm/drm-fac.js`.
