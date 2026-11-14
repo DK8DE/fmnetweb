@@ -145,8 +145,7 @@
       r = await decodeJ2k(fmt === 'jp2' ? jp2Codestream(bytes) : bytes);
     } else {
       if (fmt === 'jpeg') {
-        if (lastMarkerEnd(bytes) < 0) throw new Error('JPEG: Bild abgeschnitten (kein Endmarker)');
-        data = stripJpegPadding(bytes);
+        data = stripJpegPadding(bytes);   // ohne EOI unverändert; ob das Bild lesbar ist, entscheidet der Browser
       }
       const other = (opts && opts.decodeOther) || decodeBrowser;
       r = await other(data, fmt);
@@ -159,5 +158,5 @@
   const api = { sniff: sniff, jp2Codestream: jp2Codestream, stripJpegPadding: stripJpegPadding,
     loadOpenJpeg: loadOpenJpeg, decodeJ2k: decodeJ2k, decodeImage: decodeImage };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.FMNW_DRM_IMAGE = api;
+  else root.FMNW_DRM_IMG = api;
 })(typeof window !== 'undefined' ? window : globalThis);

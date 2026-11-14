@@ -27,7 +27,7 @@ def b64(b: bytes) -> str:
 
 
 def js(body: str, **kw):
-    pre = "const IM = FMNW_DRM_IMAGE; const B = (s) => Uint8Array.from(Buffer.from(s, 'base64'));\n"
+    pre = "const IM = FMNW_DRM_IMG; const B = (s) => Uint8Array.from(Buffer.from(s, 'base64'));\n"
     return run_js(pre + body, "drm_image", **kw)
 
 
@@ -112,9 +112,10 @@ def test_decode_jp2_and_j2k():
 def test_decode_j2k_with_zero_padding():
     # EasyPal mit RS: Nullen hinter dem Codestream (JP2 hat die Länge in der Box)
     r = js("const x = B('%s'); const p = new Uint8Array(x.length + 700); p.set(x);"
-           "const a = await IM.decodeImage(p, {}); out([a.width, a.height, a.bytes.length]);" % b64(J2K.read_bytes()),
-           timeout=180)
-    assert r[:2] == [320, 240]
+           "const a = await IM.decodeImage(p, {}); const exp = testImage(320, 240);"
+           "let d = 0; for (let i = 0; i < exp.length; i++) d += Math.abs(exp[i] - a.rgba[i]);"
+           "out([a.width, a.height, d]);" % b64(J2K.read_bytes()), timeout=180)
+    assert r == [320, 240, 0]
 
 
 def test_decode_broken():
@@ -144,13 +145,15 @@ def test_strip_jpeg_padding_and_decode_other():
 
 def test_other_formats_and_errors():
     r = js("const o = {}; const dec = async (b, fmt) => ({ width: 1, height: 1, rgba: new Uint8ClampedArray(4), got: b.length, fmt });"
-           "try { await IM.decodeImage(Uint8Array.from([0xFF, 0xD8, 0xFF, 1, 2, 3]), { decodeOther: dec }); o.jpeg = 'ok'; } catch (e) { o.jpeg = 'err'; }"
+           "const noeoi = Uint8Array.from([0xFF, 0xD8, 0xFF, 1, 2, 3]);"
+           "const j = await IM.decodeImage(noeoi, { decodeOther: dec }); o.jpeg = [j.bytes.length, j.format];"
+           "try { await IM.decodeImage(noeoi, { decodeOther: async () => { throw new Error('x'); } }); o.jpegfail = 'ok'; } catch (e) { o.jpegfail = 'err'; }"
            "const png = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0xFF, 0xD9, 0, 0]);"
            "const p = await IM.decodeImage(png, { decodeOther: dec }); o.png = [p.bytes.length, p.format];"
            "try { await IM.decodeImage(png, { decodeOther: async () => { throw new Error('x'); } }); o.fail = 'ok'; } catch (e) { o.fail = 'err'; }"
            "try { await IM.decodeImage(png, { decodeOther: async () => ({ width: 0, height: 0, rgba: new Uint8ClampedArray(0) }) }); o.empty = 'ok'; } catch (e) { o.empty = 'err'; }"
            "out(o);")
-    assert r == {"jpeg": "err", "png": [12, "png"], "fail": "err", "empty": "err"}
+    assert r == {"jpeg": [6, "jpeg"], "jpegfail": "err", "png": [12, "png"], "fail": "err", "empty": "err"}
 
 
 def test_vendor_license_and_source():

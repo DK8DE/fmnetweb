@@ -32,7 +32,8 @@ VENDOR_DIR = ROOT / "fmnetweb/static/vendor"   # fremder Code mit eigener Lizenz
 def shipped_sources():
     for top in ("fmnetweb", "install"):
         for p in sorted((ROOT / top).rglob("*")):
-            if p.is_file() and p.suffix in SOURCE_SUFFIXES and "__pycache__" not in p.parts                     and VENDOR_DIR not in p.parents:
+            if (p.is_file() and p.suffix in SOURCE_SUFFIXES and "__pycache__" not in p.parts
+                    and VENDOR_DIR not in p.parents):
                 yield p
 
 

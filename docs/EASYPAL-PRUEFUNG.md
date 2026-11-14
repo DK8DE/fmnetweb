@@ -211,6 +211,8 @@ Frage: Lesen EasyPal, QSSTV, die FM-Funknetz-App und das Dashboard unsere JPEG-D
 `<RUFZEICHEN>_<JJJJMMTT-HHMMSS>.jpg`, ContentSubType 1, Endung `.jpg`, mit RS `.jpg.rsN`, Auffüllung mit Nullen nach
 dem EOI-Marker), und gilt das auch für den vom Browser erzeugten JPEG-Strom (Baseline, YCbCr 4:2:0)? Offene Fragen 2
 und 3 der Referenz.
+Empfang: Hinter dem letzten EOI-Marker wird abgeschnitten; enthält die Datei gar keinen EOI, geht sie unverändert an den Browser
+(gilt als gelungen nur, wenn der Browser sie wirklich dekodiert).
 Prüfung: WAV mit `tools/drm-wav.py encode` erzeugen und in QSSTV („From file“) und EasyPal öffnen; in einer Test-TG ohne Funk
 nur lokal mit dem Fake-Reflektor das Dashboard prüfen. Stelle: `fileName` in `drm/drm-tx.js`.
 

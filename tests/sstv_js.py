@@ -41,7 +41,7 @@ _DRM = {
     "drm_acquire": ("drm-acquire.js", "ACQ"), "drm_track": ("drm-track.js", "TRACK"),
     "drm_chanest": ("drm-chanest.js", "CHANEST"), "drm_frame": ("drm-frame.js", "FRAME"),
     "drm_mot_rx": ("drm-mot-rx.js", "MOT_RX"), "drm_rx": ("drm-rx.js", "RX"),
-    "drm_image": ("drm-image.js", "IMAGE"),
+    "drm_image": ("drm-image.js", "IMG"),
 }
 for _k, (_f, _g) in _DRM.items():
     MODULES[_k] = "drm/" + _f
