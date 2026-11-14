@@ -5,7 +5,10 @@
  *   Zeit, Frequenz und Abtastrate), Farrow-Interpolator (kubisch, Lagrange) und ETSI ES 201 980 §8 (Piloten);
  *   QSSTV drmrx/getofdm.cpp, getofdmsync.cpp nur als Spezifikation gelesen (PI-Regler je Symbol). Kein QSSTV-Code.
  * Übergabe: Der Tracker übernimmt nach dem Einrasten den Samplestrom. Erster push() = acquirer.since(acq.t0)
- * (beginnt bei floor(acq.t0)), danach die rohen Brocken direkt; der Acquirer wird nicht mehr gefüttert. */
+ * (beginnt bei floor(acq.t0)), danach die rohen Brocken direkt; der Acquirer wird nicht mehr gefüttert (release()
+ * und bufferStart() werden damit nicht gebraucht). Nach lost: rest() an einen neuen Acquirer, dann wieder roh.
+ * Schnittstelle über die Brief-Fassung hinaus: Symbol.t, Symbol.coh, Symbol.fPhase, .lostAt, .lostReason, .rest(),
+ * .slips (Zähler des Rutschschutzes), opts.start, opts.timing ('pilot' | 'guard', nur für Messvergleiche), .diag. */
 (function (root) {
   'use strict';
 
@@ -35,7 +38,10 @@
   const ALIAS_MARGIN = 1.15;      // ein anderer Kandidat (±D) muss die Pilotsumme um so viel übertreffen
   const SLIP_LEARN = 30;          // Symbole, über die der Versatz der Schutzlücken-Phase gelernt wird
   const SLIP_ALPHA = 0.05;        // Glättung der Frequenzprüfung über die Schutzlücken-Phase
-  const BIAS_N = 8;               // Symbole, über die der Versatz Schutzlücke -> Pilotzeit gelernt wird
+  const BIAS_N = 16;              // Symbole, über deren Median der Versatz Schutzlücke -> Pilotzeit gelernt wird
+  const BIAS_COH = 0.8;           // nur Symbole mit so kohärenten Piloten zählen dafür
+  const GUARD_AGREE = 4;          // große Sprünge: die verschobene Schutzlücke muss so genau liegen bleiben (Samples)
+  const COH_STEP = 0.5;           // Mindestkohärenz der Piloten für einen Verlust über einen großen Pilotschritt
 
   // Farrow-Struktur der kubischen Lagrange-Interpolation (Stützstellen −1, 0, 1, 2), Auswertung bei mu ∈ [0, 1)
   function farrow(xm, x0, x1, x2, mu) {
@@ -49,18 +55,26 @@
     return Math.max(-0.5, Math.min(0.5, 0.5 * (ym - yp) / d));
   }
 
-  /* SymbolDemod(acq, cellMap, opts): .push(cplx) -> Symbol[], .lost, .lostAt, .lostReason, .ppm, .dcHz, .rest()
+  /* SymbolDemod(acq, cellMap, opts): .push(cplx) -> Symbol[], .lost, .lostAt, .lostReason, .ppm, .dcHz, .rest(),
+   *   .slips, .diag
    *   acq      AcqResult (mode, so, t0, ppm, dcHz); cellMap = buildCellMap(acq.mode, acq.so, Variante mit acq.eJump)
-   *   opts     {start: absoluter Index des ersten Samples des ersten push (Voreinstellung floor(acq.t0))}
-   *   Symbol   {frame, sym, bins: CArray(nCar), power, t}: bins[k − kmin] = FFT-Wert von Träger k nach Mischung mit
-   *            dem nachgeführten Oszillator (Frequenzablage und Phase), Abtastratenkorrektur (Farrow) und Rückdrehung
-   *            der Fenstervorverlegung; Piloten ≈ Tabellenwert · Kanal. power = mittlere Leistung der bins,
-   *            t = absoluter Index (12 kHz, Float) des Beginns der Schutzlücke. frame zählt ab dem Rahmen bei acq.t0.
-   *   ppm/dcHz wie in AcqResult (Empfängertakt), laufend nachgeführt.
+   *   opts     {start: absoluter Index des ersten Samples des ersten push (Voreinstellung floor(acq.t0)),
+   *             timing: 'pilot' (Voreinstellung) | 'guard' (Zeitfehler nur aus der Schutzlücke, für Messvergleiche)}
+   *   Symbol   {frame, sym, bins: CArray(nCar), power, t, coh, fPhase}:
+   *            bins[k − kmin] = FFT-Wert von Träger k nach Mischung mit dem nachgeführten Oszillator (Frequenzablage
+   *            und Phase), Abtastratenkorrektur (Farrow) und Rückdrehung der Fenstervorverlegung; Piloten ≈
+   *            Tabellenwert · Kanal. power = mittlere Leistung der bins. t = absoluter Index (12 kHz, Float) des
+   *            Beginns der Schutzlücke. frame zählt ab dem Rahmen bei acq.t0.
+   *            coh = Kohärenz aller Piloten des Symbols nach Abzug der geschätzten Zeitsteigung (0…1; ungestört
+   *            nahe 1, PLC-Ersatz und Rauschen deutlich darunter): Gewicht für Kanalschätzung und Demapping.
+   *            fPhase = gemeinsame Phase der Frequenzpiloten gegen ihre Tabellenwerte (rad), enthält die Kanalphase
+   *            an diesen Trägern und die Restdrehung des Frequenzreglers.
+   *   ppm/dcHz wie in AcqResult (Empfängertakt), laufend nachgeführt. slips = Zahl der Korrekturen des Rutschschutzes.
    *   lost     wird wahr bei Pilotleistung 4 Symbole in Folge unter 25 % ihres gleitenden Mittels oder bei einem
    *            Zeitsprung > (Ts − Tu)/2. Danach liefert push nichts mehr und puffert nicht weiter; rest() gibt die
    *            Samples ab floor(lostAt) bis zum Ende des letzten Brockens zurück (für einen neuen Acquirer).
-   *            lostReason: 'power' | 'jump'. */
+   *            lostAt = Schutzlückenbeginn des ersten verdächtigen Symbols. lostReason: 'power' | 'jump'.
+   *   diag     Messwerte des letzten Symbols (nur Tests und Messungen, keine feste Schnittstelle). */
   function SymbolDemod(acq, cellMap, opts) {
     const t = T(), o = opts || {};
     if (cellMap.mode !== acq.mode || cellMap.so !== acq.so) throw new Error('SymbolDemod: Zellkarte passt nicht zum Modus');
@@ -79,16 +93,16 @@
     const C = t.CELL, nCar = cellMap.nCar;
     this._sy = [];
     for (let s = 0; s < cellMap.nSym; s++) {
-      const g = [], gre = [], gim = [], pc = [], pre = [], pim = [], f = [];
+      const g = [], gre = [], gim = [], pc = [], pre = [], pim = [], f = [], fre = [], fim = [];
       for (let j = 0; j < nCar; j++) {
         const i = s * nCar + j, ty = cellMap.type[i];
         if (ty === C.GAIN) { g.push(j); gre.push(cellMap.pilot[2 * i]); gim.push(cellMap.pilot[2 * i + 1]); }
         if (ty === C.GAIN || ty === C.TIME || ty === C.FREQ) { pc.push(j); pre.push(cellMap.pilot[2 * i]); pim.push(cellMap.pilot[2 * i + 1]); }
-        if (ty === C.FREQ) f.push(j);
+        if (ty === C.FREQ) { f.push(j); fre.push(cellMap.pilot[2 * i]); fim.push(cellMap.pilot[2 * i + 1]); }
       }
       const pairs = [];
       for (let q = 0; q + 1 < g.length; q++) if (g[q + 1] - g[q] === this._d) pairs.push(q);
-      this._sy.push({ g: g, gre: gre, gim: gim, pc: pc, pre: pre, pim: pim, f: f, pairs: pairs });
+      this._sy.push({ g: g, gre: gre, gim: gim, pc: pc, pre: pre, pim: pim, f: f, fre: fre, fim: fim, pairs: pairs });
     }
     // Rückdrehung der Vorverlegung je Träger
     this._rc = new Float64Array(nCar); this._rs = new Float64Array(nCar);
@@ -115,8 +129,8 @@
     this._theta = 0; this._anchor = acq.t0;              // Oszillatorphase am Anker
     this._hist = [];                                     // Frequenzpiloten der letzten zwei Symbole
     this._pmean = 0; this._low = 0; this._lowFrom = 0;
-    this._gjump = 0; this._gjFrom = 0;
-    this._bias = 0; this._biasN = 0;
+    this._gjump = 0; this._gjFrom = 0; this._gjLast = 0;
+    this._bias = 0; this._biasV = [];
     this._ePrev = null; this._ePrevAt = 0;
     this._slipN = 0; this._slipBias = 0; this._slipS = 0; this.slips = 0;
     this.lost = false; this.lostAt = null; this.lostReason = null;
@@ -133,8 +147,11 @@
     // Beginn eines laufenden Verdachts (Pilotleistung, Sprung), damit rest() nach einem Verlust ab lostAt liefern kann
     const keep = Math.max(this._base, Math.min(this._total, Math.floor(this._pending()) - this._H - 4));
     const used = this._total - this._base, drop = keep - this._base, nu = used - drop + n;
-    if (2 * nu > this._buf.length || drop > 4 * this._M.Ts) {
-      const buf = 2 * nu > this._buf.length ? new Float32Array(2 * Math.max(2 * nu, this._buf.length)) : this._buf;
+    const minLen = 2 * 8 * this._M.Ts * 4;
+    const tooBig = this._buf.length > minLen && this._buf.length > 8 * nu;   // nach einem großen Brocken verkleinern
+    if (2 * nu > this._buf.length || drop > 4 * this._M.Ts || tooBig) {
+      const buf = 2 * nu > this._buf.length ? new Float32Array(2 * Math.max(2 * nu, this._buf.length))
+        : tooBig ? new Float32Array(Math.max(minLen, 4 * nu)) : this._buf;
       if (buf === this._buf) buf.copyWithin(0, 2 * drop, 2 * used);
       else buf.set(this._buf.subarray(2 * drop, 2 * used), 0);
       this._buf = buf; this._base = keep;
@@ -301,27 +318,47 @@
       if (v > sBest) { sBest = v; mBest = m; }
     }
     if (sBest < ALIAS_MARGIN * s0) { mBest = 0; sBest = s0; }
-    const coh = zs > 0 ? sBest / zs : 0;                               // Kohärenz der Piloten (0…1)
+    const coh0 = zs > 0 ? s0 / zs : 0;
     const ep = ept * r;                                                 // in Empfangssamples
-    let e = (ept + mBest * this._D) * r;
-    // Versatz Schutzlückenmaximum -> Pilotzeit (Formung der Schutzlücke, Kanallaufzeit) in den ersten Symbolen lernen
-    if (this._biasN < BIAS_N) { this._bias += (gd.e - e - this._bias) / (++this._biasN); }
+    // Versatz Schutzlückenmaximum -> Pilotzeit (Formung der Schutzlücke, Kanallaufzeit): Median über die ersten
+    // BIAS_N Symbole mit kohärenten Piloten (Ausreißer durch PLC oder Rauschen fallen heraus)
+    const biasReady = this._biasV.length >= BIAS_N;
+    if (!biasReady && coh0 >= BIAS_COH) {
+      this._biasV.push(gd.e - ep);
+      const v = this._biasV.slice().sort((a, b) => a - b);
+      this._bias = v[v.length >> 1];
+    }
     const cg = gd.e - this._bias;                                        // grober Zeitfehler aus der Schutzlücke
+    // Ein anderer Kandidat als m = 0 gilt nur, wenn die Schutzlücke ihn bestätigt (näher als D/2)
+    if (mBest !== 0 && (!biasReady || Math.abs((ept + mBest * this._D) * r - cg) > this._D * r / 2)) { mBest = 0; sBest = s0; }
+    const coh = zs > 0 ? sBest / zs : 0;                               // Kohärenz der Piloten (0…1)
+    let e = (ept + mBest * this._D) * r;
     if (this.timing === 'guard') e = cg;
 
-    // 5. Zeitsprünge. Groß: Die Schutzlücke liegt 3 Symbole in Folge weit daneben, deutlich stärker als am erwarteten
-    //    Ort. Klein: zwei aufeinanderfolgende Zeitfehler
-    //    über JUMP_MIN stimmen überein; dann wird der Sprung ganz übernommen, ohne Anteil an der Abtastrate.
-    if (Math.abs(cg) > Tg / 2 && gd.peak > GUARD_CONTRAST * gd.near) { if (this._gjump++ === 0) this._gjFrom = this._tau; }
+    // 5. Zeitsprünge.
+    //    Groß: Die Schutzlücke liegt GUARD_JUMP_N Symbole in Folge mehr als Tg/2 daneben, dort deutlich stärker als
+    //    am erwarteten Ort, und jedes Mal an derselben Stelle (±GUARD_AGREE). PLC-Ersatz wiederholt Grundperioden und
+    //    korreliert bei Abstand Tu an wechselnden Stellen; ein echter Sprung bleibt liegen.
+    //    Klein: zwei aufeinanderfolgende Zeitfehler über JUMP_MIN stimmen überein und die Schutzlücke bestätigt sie
+    //    (näher als D/2); dann wird der Sprung ganz übernommen, ohne Anteil an der Abtastrate. Ein Schritt über Tg/2
+    //    führt zu lost, wenn die Piloten dabei kohärent sind (sonst entscheidet der Weg über die Schutzlücke).
+    const far = biasReady && Math.abs(cg) > Tg / 2 && gd.peak > GUARD_CONTRAST * gd.near;
+    if (far && this._gjump > 0 && Math.abs(cg - this._gjLast) < GUARD_AGREE) this._gjump++;
+    else if (far) { this._gjump = 1; this._gjFrom = this._tau; }       // neue Stelle: von vorn zählen
     else this._gjump = 0;
-    if (this._gjump >= GUARD_JUMP_N && n >= BIAS_N) { this._loseAt('jump', this._gjFrom); return null; }
+    if (far) this._gjLast = cg;
+    if (this._gjump >= GUARD_JUMP_N) { this._loseAt('jump', this._gjFrom); return null; }
     let step = 0, feed = e;
-    if (Math.abs(e) > JUMP_MIN && n >= BIAS_N) {
+    if (Math.abs(e) > JUMP_MIN && biasReady) {
       feed = 0;
-      if (this._ePrev !== null && Math.abs(e - this._ePrev) < JUMP_AGREE) {
-        step = e;                                 // das jüngere Symbol liegt sicher ganz hinter dem Sprung
-        if (Math.abs(step) > Tg / 2) { this._loseAt('jump', this._ePrevAt); return null; }
-        this._ePrev = null;
+      if (this._ePrev !== null && Math.abs(e - this._ePrev) < JUMP_AGREE && Math.abs(e - cg) < this._D * r / 2) {
+        if (Math.abs(e) > Tg / 2) {
+          if (coh >= COH_STEP) { this._loseAt('jump', this._ePrevAt); return null; }
+          this._ePrev = null;                     // inkohärent: kein Schritt, kein Verlust
+        } else {
+          step = e;                               // das jüngere Symbol liegt sicher ganz hinter dem Sprung
+          this._ePrev = null;
+        }
       } else { this._ePrev = e; this._ePrevAt = this._tau; }
     } else this._ePrev = null;
 
@@ -343,7 +380,7 @@
     }
     // Bei vermutetem oder erkanntem Sprung ruht der Frequenzregler, und der Vergleich über s−2 beginnt neu
     // (die Symbole um den Sprung tragen eine Phasendrehung, die keine Frequenzablage ist).
-    const suspect = Math.abs(e) > JUMP_MIN && n >= BIAS_N;
+    const suspect = Math.abs(e) > JUMP_MIN && biasReady;
     if (suspect || step) { this._hist = []; ef = 0; }
     else { this._hist.push(fp); if (this._hist.length > 2) this._hist.shift(); }
     const wf = cf * cf;
@@ -367,7 +404,14 @@
       }
     }
 
-    const sym = { frame: Math.floor(n / map.nSym), sym: s, bins: bins, power: pw, t: this._tau };
+    // Gemeinsame Phase der Frequenzpiloten gegen ihre Tabellenwerte (rad)
+    let fr = 0, fi = 0;
+    for (let q = 0; q < sy.f.length; q++) {
+      const j = sy.f[q];
+      fr += bins[2 * j] * sy.fre[q] + bins[2 * j + 1] * sy.fim[q]; fi += bins[2 * j + 1] * sy.fre[q] - bins[2 * j] * sy.fim[q];
+    }
+    const sym = { frame: Math.floor(n / map.nSym), sym: s, bins: bins, power: pw, t: this._tau,
+                  coh: coh, fPhase: Math.atan2(fi, fr) };
     this.diag = { e: e, ep: ep, eg: cg, q: qual, coh: coh, ef: ef, cf: cf, fg: fg - this._slipBias, slipS: this._slipS, pp: pp, step: step };
 
     // 7. Zeit-PI: Fensterlage (proportional) und Abtastrate (integral); Sprünge ganz, ohne Ratenanteil

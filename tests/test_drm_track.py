@@ -257,24 +257,95 @@ out({ lostAt: sd.lostAt, base: base, same: same, reason: sd.lostReason, t0: r2 &
     assert r["mode"] == "B" and r["t0"] >= at12(31.5) - 1
 
 
+def _ofdm(mode: str, so: int, frames: int, seed: int, lead: bool = True) -> bytes:
+    return run_drm_bytes("outBytes(concat(new Int16Array(%d), ofdmPcm(%r, %d, undefined, undefined, %d, %d)));"
+                         % (round(LEAD * 16000) if lead else 0, mode, so, frames, seed))
+
+
 HARD = {
-    # Kanäle, die in der Messreihe (tools/drm-track-measure.py) Fehlverhalten zeigten: falsches lost über einen
-    # PLC-Sprung der Schutzlücke (A0) und Rutschen des Frequenzreglers um FS/(2·Ts) (E1 awgn0, B1 10 % PLC).
-    "A0-voice-2%PLC": ("A", 0, lambda p: drm_js.opus(p, "voice", 0.02, 4)),
-    "E1-awgn0": ("E", 1, lambda p: drm_js.awgn(p, 0.0, 3)),
-    "B1-sstv-10%PLC": ("B", 1, lambda p: drm_js.opus(p, "sstv", 0.10, 4)),
+    # Kanäle, auf denen die Nachführung in Zwischenständen versagte: falsches lost über PLC (Schutzlücke an
+    # wechselnden Stellen, Aliasschritt in A) und Rutschen des Frequenzreglers um FS/(2·Ts) (E1 awgn0, B1 10 % PLC).
+    # Je Kanal drei Paare (TX-Seed, Kanal-Seed), 40 s.
+    "A0-sstv-10%PLC": ("A", 0, lambda p, c: drm_js.opus(p, "sstv", 0.10, c)),
+    "E1-sstv-5%PLC": ("E", 1, lambda p, c: drm_js.opus(p, "sstv", 0.05, c)),
+    "E1-voice-2%PLC": ("E", 1, lambda p, c: drm_js.opus(p, "voice", 0.02, c)),
+    "B1-sstv-5%PLC": ("B", 1, lambda p, c: drm_js.opus(p, "sstv", 0.05, c)),
+    "A0-voice-2%PLC": ("A", 0, lambda p, c: drm_js.opus(p, "voice", 0.02, c)),
+    "B1-sstv-10%PLC": ("B", 1, lambda p, c: drm_js.opus(p, "sstv", 0.10, c)),
+    "E1-awgn0": ("E", 1, lambda p, c: drm_js.awgn(p, 0.0, c)),
 }
+SEEDS = [(13, 21), (17, 22), (19, 23)]
 
 
+@pytest.mark.parametrize("seeds", SEEDS, ids=lambda x: "tx%d-ch%d" % x)
 @pytest.mark.parametrize("name", list(HARD))
-def test_hard_channels_hold(name):
+def test_hard_channels_hold(name, seeds):
     mode, so, chan = HARD[name]
-    pcm = chan(run_drm_bytes("outBytes(concat(new Int16Array(%d), ofdmPcm(%r, %d, undefined, undefined, 100, 5)));"
-                             % (round(LEAD * 16000), mode, so)))
-    res = track(pcm)
-    _report(name, res)
+    res = track(chan(_ofdm(mode, so, 100, seeds[0]), seeds[1]))
+    _report("%s %s" % (name, seeds), res)
     assert res["acq"] and (res["acq"]["mode"], res["acq"]["so"]) == (mode, so)
     assert not res["lost"]
     assert _covers(res, res["end"])
     assert abs(res["dcHz"] - 350) < 2          # kein Rutschen um 18,75/25 Hz
     assert abs(res["ppm"]) < 60
+
+
+def _noise_like(pcm: bytes, seconds: float, seed: int = 1) -> bytes:
+    import random
+    x = drm_js._unpack(pcm)
+    sd = math.sqrt(sum(v * v for v in x) / len(x))
+    rnd = random.Random(seed)
+    return drm_js._pack([rnd.gauss(0, sd) for _ in range(round(seconds * 16000))])
+
+
+@pytest.mark.parametrize("mode,so", [("A", 0), ("B", 1), ("E", 1)])
+def test_real_events_still_lost(mode, so):
+    # Echte Ereignisse werden trotz der PLC-Festigkeit erkannt: Sprung ±200 (2 Rahmen), Lücke 1,5 s (3 Rahmen),
+    # Signal ab 12 s durch Rauschen gleicher Leistung oder Sprache (Opus voice) ersetzt (2 Rahmen).
+    sig = _ofdm(mode, so, 50, 5)
+    cut = 2 * round((LEAD + 12.0) * 16000)
+    noise = _noise_like(sig[2 * round(LEAD * 16000):cut], 15.0)
+    cases = {
+        "jump+200": (drm_js.jump(sig, LEAD + 12.0, 200), 2),
+        "jump-200": (drm_js.jump(sig, LEAD + 12.0, -200), 2),
+        "gap1.5s": (drm_js.gap(sig, LEAD + 12.0, 1.5), 3),
+        "noise": (sig[:cut] + noise, 2),
+        "voice": (sig[:cut] + drm_js.opus(noise, "voice"), 2),
+    }
+    t = at12(LEAD + 12.0)
+    for name, (pcm, limit) in cases.items():
+        res = track(pcm)
+        late = ((res["lostSeen"] or 0) - t) / FRAME
+        print("TRACK %s%d %s: lost=%s nach %.2f Rahmen (Grenze %d)" % (mode, so, name, res["lost"], late, limit))
+        assert res["lost"], name
+        assert res["lostSeen"] > t, name
+        assert late <= limit, name
+
+
+@pytest.mark.parametrize("ppm", [1000, -1000])
+def test_ppm_1000_200s(ppm):
+    # 200 s bei ±1000 ppm: kein lost, ppm am Ende ±20, Phasenfehler < 5°
+    res = track(drm_js.ppm(_ofdm("B", 1, 500, 7), ppm))
+    _report("200 s ppm %+d" % ppm, res)
+    assert res["acq"] and not res["lost"]
+    assert _covers(res, res["end"])
+    assert abs(res["ppm"] - ppm) <= 20
+    assert rms(settled(res)) < 5.0
+
+
+def test_symbol_fields_and_buffer():
+    # Symbol trägt coh und fPhase; nach einem großen Brocken schrumpft der Puffer wieder
+    r = run_drm("""const c = toCplx(concat(new Int16Array(4000), ofdmPcm('B', 1, undefined, undefined, 40)));
+const T = FMNW_DRM_TABLES, A = new FMNW_DRM_ACQ.Acquirer(); let r = null, i = 0;
+for (; i < c.length && !r; i += 960) r = A.push(c.subarray(i, i + 960));
+const sd = new FMNW_DRM_TRACK.SymbolDemod(r, T.buildCellMap(r.mode, r.so));
+let syms = sd.push(A.since(r.t0));
+const big = c.subarray(i, i + 2 * 12000 * 8); syms = syms.concat(sd.push(big)); i += big.length;
+const lenBig = sd._buf.length;
+for (let k = 0; k < 20; k++, i += 960) syms = syms.concat(sd.push(c.subarray(i, i + 960)));
+const s = syms[syms.length - 1];
+out({ coh: s.coh, fPhase: s.fPhase, minCoh: Math.min(...syms.map((x) => x.coh)), lenBig: lenBig, lenAfter: sd._buf.length });""")
+    print(r)
+    assert 0.95 <= r["coh"] <= 1.0 and r["minCoh"] > 0.9
+    assert -math.pi <= r["fPhase"] <= math.pi
+    assert r["lenBig"] >= 2 * 12000 * 8 and r["lenAfter"] <= r["lenBig"] / 4
