@@ -12,8 +12,11 @@ from tests import drm_js
 from tests.drm_js import awgn, run_drm
 from tests.sstv_js import run_js, run_js_bytes
 
-SSTV_MODES = run_js("out(Object.keys(FMNW_SSTV_MODES.MODES));", "modes") if drm_js.sstv_js.NODE else []
-HARD_SSTV = ["pd90", "pd160", "pd180", "mp115", "p7"]   # höchste Schutzlücken-Kontraste im Vortest
+# Feste Liste (ohne Node beim Sammeln); test_all_sstv_modes_known prüft sie gegen FMNW_SSTV_MODES.
+SSTV_MODES = ["robot36", "robot72", "robot24", "bw8", "bw12", "martin1", "martin2", "scottie1", "scottie2",
+              "scottiedx", "pd50", "pd90", "pd120", "pd160", "pd180", "pd240", "pd290", "p3", "p5", "p7",
+              "mp73", "mp115", "mp140", "mp175"]
+HARD_SSTV = ["pd90", "pd160", "pd180", "mp115", "p7", "mp73"]   # höchste Schutzlücken-Kontraste im Vortest
 
 
 def _no_result(src: str, label: str):
@@ -41,7 +44,7 @@ def _no_result_pcm(pcm: bytes, label: str):
 
 
 def test_all_sstv_modes_known():
-    assert len(SSTV_MODES) == 24
+    assert sorted(run_js("out(Object.keys(FMNW_SSTV_MODES.MODES));", "modes")) == sorted(SSTV_MODES)
 
 
 @pytest.mark.parametrize("mode", SSTV_MODES)
@@ -49,11 +52,17 @@ def test_no_false_alarm_sstv(mode):
     _no_result("const pcm = enc(%r);" % mode, mode)
 
 
-@pytest.mark.parametrize("chan", ["opus-voice", "awgn20"])
-@pytest.mark.parametrize("mode", HARD_SSTV)
+CHANNELS = {
+    "opus-voice": lambda p: drm_js.opus(p, "voice"),
+    "awgn20": lambda p: awgn(p, 20.0, 3),
+    "opus-voice-5pct-plc": lambda p: drm_js.opus(p, "voice", 0.05, 1),   # engste gemessene Ecke (pd160, pd180)
+}
+
+
+@pytest.mark.parametrize("mode,chan", [(m, c) for m in HARD_SSTV for c in ("opus-voice", "awgn20")]
+                         + [("pd160", "opus-voice-5pct-plc"), ("pd180", "opus-voice-5pct-plc")])
 def test_no_false_alarm_sstv_channel(mode, chan):
-    pcm = run_js_bytes("outBytes(enc(%r));" % mode, "modes", "enc")
-    pcm = drm_js.opus(pcm, "voice") if chan == "opus-voice" else awgn(pcm, 20.0, 3)
+    pcm = CHANNELS[chan](run_js_bytes("outBytes(enc(%r));" % mode, "modes", "enc"))
     _no_result_pcm(pcm, "%s %s" % (mode, chan))
 
 

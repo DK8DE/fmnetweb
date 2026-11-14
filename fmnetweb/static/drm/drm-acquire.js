@@ -20,15 +20,18 @@
   // Opus sstv/voice, PLC 2/10 %, ±1000 ppm (kleinste Werte der 864 erfolgreichen Versuche) gegen alle 24 analogen
   // SSTV-Modi (sauber, AWGN 20 dB, Opus voice), 60 s Rauschen, synthetische Sprache und Pilottöne (größte Werte):
   //   Schutzlücke κ (1):           Signal ab 0,51; Rauschen bis 0,20, Sprache 0,24, SSTV bis 0,76 (mp115, pd180)
-  //   Struktur je Symbol q30 (1b): Signal ab 0,27; SSTV bis 0,031 bei κ ≥ 0,30 (0,23 bei beliebigem κ),
-  //                                Rauschen bis 0,18 (dort trennt κ)
+  //   Struktur je Symbol q30 (1b): Signal ab 0,27; SSTV bis 0,23 bei kleinem κ, bis 0,03 bei κ ≥ 0,30 (sauber,
+  //                                AWGN 20 dB, Opus voice ohne Verlust); Rauschen bis 0,18
   //   Frequenzpiloten ab 0,59 · Flachheit ab 0,88 · Zeitreferenz ab 0,62 · quality ab 0,94 (Signal).
-  // SSTV trennt Stufe 1b (Faktor 9 zur Schwelle 0,12 nach oben, 2,3 nach unten), Rauschen trennt κ; die
-  // Pilotstufen dahinter sind zweite Linie: Ohne Stufe 1 und mit quality-Schwelle 0,60 ließen sie auf 60 s
-  // Rauschen bis zu 4 Ergebnisse durch; mit Flachheit und 0,85 keines, aber Rauschen erreicht quality 0,70.
+  // SSTV trennen κ und q30 nur gemeinsam (keines allein). Engste gemessene Ecken (Opus voice mit 2–5 % PLC):
+  // pd160 κ 0,293 / q30 0,101 (Review), pd180 κ 0,239 / q30 0,165 bzw. κ 0,239 / q30 0,100 – je 80–98 % einer
+  // Schwelle bei Abstand zur anderen. TH_SYM liegt deshalb bei 0,16, etwa geometrisch zwischen dieser Ecke (0,10)
+  // und dem Signal (0,27). Rauschen trennt κ. Die Pilotstufen dahinter sind zweite Linie: Ohne Stufe 1 und mit
+  // quality-Schwelle 0,60 ließen sie auf 60 s Rauschen bis zu 4 Ergebnisse durch; mit Flachheit und 0,85 keines,
+  // aber Rauschen erreicht quality 0,70.
   const TH_GUARD = 0.30;         // Kontrast der gefalteten Schutzlücken-Korrelation (Spitze minus Boden)
   const TH_GUARD_RATIO = 1.5;    // bester Modus gegen zweitbesten
-  const TH_SYM = 0.12;           // Kontrast je Symbol (Schritt 1b), erreicht von mindestens NS_MIN Symbolen
+  const TH_SYM = 0.16;           // Kontrast je Symbol (Schritt 1b), erreicht von mindestens NS_MIN Symbolen
   const NS_MIN = 14;             // Symbole mit Struktur, die ein Versuch mindestens braucht
   const TH_FREQ = 0.55;          // Kohärenz jedes der drei Frequenzpiloten über die Symbole
   const TH_FLAT = 0.35;          // Median/Mittel der Bin-Leistungen im Nutzband (Schritt 4)
@@ -36,7 +39,8 @@
   const TH_TREF_GAP = 0.15;      // Abstand zum zweitbesten Symbolindex
   const TH_QUAL = 0.85;          // Kohärenz aller Piloten nach Feinzeit (quality)
 
-  const LOCK_KEEP = 5 * FS;       // Puffer nach einem Ergebnis (since)
+  const LOCK_KEEP = 5 * FS;      // nach release(): mindestens so viele jüngste Samples puffern
+  const LOCK_MAX = 60 * FS;      // nach einem Ergebnis höchstens so viele Samples puffern
   const TH_TREF_VAR = 0.05;      // Abstand der Varianten 944/950, ab dem timeRef gemeldet wird
   const spanOf = (M) => (NS + 1) * M.Ts + M.Tu;
   let WIN = 0;                   // längstes Fenster aller Modi (beim ersten Aufruf gesetzt)
@@ -119,7 +123,8 @@
     return { cs: cs, q30: srt[NS - NS_MIN], cMed: srt[NS >> 1] };   // q30: 14.-größter Kontrast
   }
 
-  /* Acquirer({maxPpm = 1000}): .push(cplx) -> AcqResult | null, .reset(), .since(idx) -> CArray.
+  /* Acquirer({maxPpm = 1000}): .push(cplx) -> AcqResult | null, .reset(), .since(idx) -> CArray, .release(idx),
+   * .bufferStart().
    * AcqResult: {mode, so, t0, ppm, dcHz, timeRef, quality, eJump}
    *   t0      absoluter Index (12 kHz, Float, gezählt ab dem ersten Sample nach reset) des Beginns der Schutzlücke von
    *           Symbol 0 eines Rahmens (des ersten im Suchfenster; es liegt höchstens 0,6 s vor dem Ende des Brockens)
@@ -127,8 +132,8 @@
    *   dcHz    Lage des DC-Trägers (Soll 350 Hz); timeRef 944|950 nur in Modus B bei klarem Abstand der Varianten,
    *           sonst null (praktisch immer null, die Varianten unterscheiden sich um 2° an einem Träger)
    *   quality Kohärenz aller Piloten nach Feinzeit (0…1), eJump: Phasensprung der Frequenzpiloten (nur Modus E gemessen)
-   * Nach einem Ergebnis sucht der Acquirer nicht mehr (push gibt null) bis reset(), puffert aber die jüngsten 5 s
-   * weiter; since(t0) liefert die Samples ab t0, solange t0 >= bufferStart(). */
+   * Nach einem Ergebnis sucht der Acquirer nicht mehr (push gibt null) bis reset(), puffert aber weiter; Vertrag
+   * bei since()/release() weiter unten. */
   function Acquirer(opts) {
     const o = opts || {};
     this.maxPpm = o.maxPpm === undefined ? 1000 : o.maxPpm;
@@ -142,41 +147,61 @@
     this._total = 0;         // empfangene Samples (absolut)
     this._next = WIN;        // absolutes Ende des nächsten Versuchs
     this._locked = null;
+    this._pin = Infinity;    // nach einem Ergebnis: floor(t0), bis release()
+    this._first = false;
     this._scr = {};
     this.diag = null;        // Messwerte des letzten Versuchs (für Tests und Messungen)
   };
 
+  // Puffer: [base, total). Ohne Ergebnis wird verworfen, was das nächste Fenster nicht braucht. Nach einem Ergebnis
+  // ("gesperrt") bleibt alles ab _pin (= floor(t0), bis release()) und mindestens die jüngsten LOCK_KEEP Samples;
+  // ab _pin aber nur die jüngsten LOCK_MAX (ältere fallen dann trotz _pin heraus). Kompaktiert wird erst, wenn der
+  // verwerfbare Teil mindestens LOCK_KEEP groß ist (amortisiert, kein Kopieren von 5 s je kleinem Brocken); der
+  // Puffer kann deshalb vorübergehend bis LOCK_MAX + LOCK_KEEP Samples halten.
   Acquirer.prototype._append = function (c, off, n) {
     if (n <= 0) return;
-    if (this._locked && n > LOCK_KEEP) {        // gesperrt: nur die jüngsten LOCK_KEEP Samples behalten
-      this._buf = Float32Array.from(c.subarray(2 * (off + n - LOCK_KEEP), 2 * (off + n)));
-      this._total += n; this._base = this._total - LOCK_KEEP;
-      return;
+    const used = this._total - this._base, end = this._total + n;
+    let keepFrom;
+    if (this._locked) {
+      keepFrom = Math.min(this._pin, end - LOCK_KEEP);
+      if (!this._first) keepFrom = Math.max(keepFrom, end - LOCK_MAX);  // der sperrende Brocken bleibt ganz
+      keepFrom = Math.max(this._base, keepFrom);
+      if (keepFrom - this._base < LOCK_KEEP && 2 * (used + n) <= this._buf.length) keepFrom = this._base;
+    } else {
+      keepFrom = 2 * (used + n) > this._buf.length ? Math.max(this._base, Math.min(this._total, this._next - WIN))
+        : this._base;
     }
-    let used = this._total - this._base;
-    if (2 * (used + n) > this._buf.length || (this._locked && used + n > LOCK_KEEP)) {
-      // Vorderen Teil verwerfen, den das nächste Fenster nicht mehr braucht (gesperrt: was über LOCK_KEEP
-      // hinausgeht); sonst vergrößern
-      const keepFrom = this._locked ? Math.max(this._base, this._total + n - LOCK_KEEP)
-        : Math.max(this._base, Math.min(this._total, this._next - WIN));
-      const drop = keepFrom - this._base;
+    const dropOld = Math.min(keepFrom, this._total) - this._base;      // aus dem Puffer
+    const skipNew = Math.max(0, keepFrom - this._total);               // vom Anfang des neuen Brockens
+    const nu = used - dropOld + n - skipNew;
+    if (dropOld > 0 || 2 * nu > this._buf.length) {
       let buf = this._buf;
-      if (2 * (used - drop + n) > buf.length) buf = new Float32Array(2 * Math.max(2 * (used - drop + n), 4 * WIN));
-      buf.set(this._buf.subarray(2 * drop, 2 * used), 0);
-      this._buf = buf; this._base = keepFrom; used -= drop;
+      if (2 * nu > buf.length) buf = new Float32Array(2 * Math.max(2 * nu, 4 * WIN));
+      if (buf === this._buf) buf.copyWithin(0, 2 * dropOld, 2 * used);
+      else buf.set(this._buf.subarray(2 * dropOld, 2 * used), 0);
+      this._buf = buf; this._base = keepFrom;
     }
-    this._buf.set(c.subarray(2 * off, 2 * (off + n)), 2 * used);
-    this._total += n;
+    this._buf.set(c.subarray(2 * (off + skipNew), 2 * (off + n)), 2 * (used - dropOld));
+    this._total = end;
   };
 
-  // Gepufferte Samples ab dem absoluten Index idx (frühestens bufferStart()) bis zum Ende des letzten Brockens.
-  // Nach einem Ergebnis puffert der Acquirer weiter, höchstens die jüngsten LOCK_KEEP Samples (5 s): Die
-  // Nachführung kann bis etwa 4,4 s nach dem Ergebnis ohne Verlust ab t0 einsteigen (t0 liegt bis 0,6 s davor).
   // Absoluter Index des ältesten gepufferten Samples (since() liefert nie Älteres).
   Acquirer.prototype.bufferStart = function () { return this._base; };
 
+  // Vertrag nach einem Ergebnis r (push gibt danach null bis reset()):
+  //  - Der sperrende Brocken wird ganz gepuffert; since(r.t0) liefert alle Samples ab floor(r.t0) bis zum Ende des
+  //    letzten Brockens, gleich wie lang der Brocken war.
+  //  - Weitere Brocken werden angehängt. Samples ab floor(r.t0) bleiben erhalten, bis release() gerufen wird oder
+  //    seit floor(r.t0) mehr als LOCK_MAX (60 s) angekommen sind; dann gehen die ältesten verloren, mindestens die
+  //    jüngsten LOCK_MAX bleiben (bufferStart() zeigt, ab wo).
+  //  - release(idx): Samples vor idx werden nicht mehr gebraucht; behalten werden dann mindestens die jüngsten
+  //    LOCK_KEEP (5 s).
+  Acquirer.prototype.release = function (idx) {
+    this._pin = idx === undefined ? Infinity : Math.max(this._pin, Math.floor(idx));
+  };
+
   Acquirer.prototype.since = function (idx) {
-    const from = Math.max(this._base, Math.min(this._total, Math.round(idx)));
+    const from = Math.max(this._base, Math.min(this._total, Math.floor(idx)));
     return this._buf.slice(2 * (from - this._base), 2 * (this._total - this._base));
   };
 
@@ -189,9 +214,13 @@
       this._append(c, off, take); off += take;
       if (this._total === this._next) {
         const r = this._attempt(this._next);
-        // Bei einem Ergebnis bleibt _next stehen: Der Rest des Brockens wird angehängt, ohne das Fenster (und t0)
-        // aus dem Puffer zu schieben.
-        if (r) { this._locked = r; this._append(c, off, n - off); return r; }
+        // Bei einem Ergebnis: ab floor(t0) festhalten und den ganzen Rest des Brockens anhängen
+        if (r) {
+          this._locked = r; this._pin = Math.floor(r.t0); this._first = true;
+          this._append(c, off, n - off);
+          this._first = false;
+          return r;
+        }
         this._next += HOP;
       }
     }

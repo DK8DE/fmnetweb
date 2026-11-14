@@ -287,19 +287,47 @@ out(o);""")
 
 
 def test_buffer_after_lock():
-    # Nach dem Ergebnis puffert der Acquirer die jüngsten 5 s weiter: späteres Andocken ab t0 ohne Verlust
+    # Nach dem Ergebnis bleibt alles ab floor(t0) gepuffert, bis release(); danach mindestens die jüngsten 5 s
     r = run_drm("""const c = toCplx(concat(new Int16Array(4000), ofdmPcm('B', 1, undefined, undefined, 40)));
 const a = new FMNW_DRM_ACQ.Acquirer();
 let res = null, i = 0;
 for (; i < c.length && !res; i += 480) res = a.push(c.subarray(i, i + 480));
-const k = Math.ceil(res.t0), lockEnd = i / 2;
-for (; i < 2 * (lockEnd + 3 * 12000); i += 480) a.push(c.subarray(i, i + 480));     // 3 s später
-const b1 = a.since(k), ok1 = b1.length === i - 2 * k && b1[0] === c[2 * k] && b1[b1.length - 1] === c[i - 1];
-for (; i < 2 * (lockEnd + 12 * 12000); i += 480) a.push(c.subarray(i, i + 480));    // 12 s später
-const b2 = a.since(k), st = a.bufferStart();
-out({ ok1: ok1, n2: b2.length / 2, st: st, end: i / 2, first: b2[0] === c[2 * st] });""")
+const k = Math.floor(res.t0), lockEnd = i / 2;
+for (; i < 2 * (lockEnd + 12 * 12000); i += 480) a.push(c.subarray(i, i + 480));    // 12 s später, kein release
+const b1 = a.since(res.t0), ok1 = b1.length === i - 2 * k && b1[0] === c[2 * k] && b1[b1.length - 1] === c[i - 1];
+a.release();
+for (const end = i + 2 * 3 * 12000; i < end; i += 2) a.push(c.subarray(i, i + 2));  // 3 s in Einzelsamples
+const st = a.bufferStart(), b2 = a.since(0);
+out({ ok1: ok1, st: st, end: i / 2, n2: b2.length / 2, first: b2[0] === c[2 * st], last: b2[b2.length - 1] === c[i - 1] });""")
     assert r["ok1"]
-    assert r["n2"] == 60000 and r["st"] == r["end"] - 60000 and r["first"]
+    assert 60000 <= r["n2"] <= 120000 and r["st"] == r["end"] - r["n2"] and r["first"] and r["last"]
+
+
+@pytest.mark.parametrize("frames", [16, 75])
+def test_lock_in_one_long_chunk(frames):
+    # Ein einziger Brocken von 6,6 s bzw. 30 s: since(t0) liefert alles von t0 bis zum Ende
+    r = run_drm("""const c = toCplx(concat(new Int16Array(4000), ofdmPcm('B', 1, undefined, undefined, %d)));
+const a = new FMNW_DRM_ACQ.Acquirer(), res = a.push(c), k = Math.floor(res.t0), b = a.since(res.t0);
+let same = b.length === c.length - 2 * k;
+for (let j = 0; same && j < b.length; j += 997) same = b[j] === c[2 * k + j];
+out({ t0: res.t0, n: b.length / 2, want: c.length / 2 - k, same: same && b[b.length - 1] === c[c.length - 1],
+      st: a.bufferStart(), sec: c.length / 2 / 12000 });""" % frames)
+    print(r)
+    assert r["sec"] > 6
+    assert t0_err(r["t0"], 0.25) <= 2
+    assert r["n"] == r["want"] and r["same"] and r["st"] <= math.floor(r["t0"])
+
+
+def test_buffer_cap_without_release():
+    # Ohne release() höchstens LOCK_MAX (60 s) ab t0: ältere Samples fallen heraus, die jüngsten 60 s bleiben
+    r = run_drm("""const one = toCplx(ofdmPcm('B', 1, undefined, undefined, 30));
+const a = new FMNW_DRM_ACQ.Acquirer(); let res = null, tot = 0;
+for (let i = 0; !res; i += 480) { res = a.push(one.subarray(i, i + 480)); tot += Math.min(240, one.length / 2 - i / 2); }
+for (let r = 0; r < 7; r++) for (let i = 0; i < one.length; i += 9600) { const ch = one.subarray(i, i + 9600); a.push(ch); tot += ch.length / 2; }
+out({ t0: res.t0, st: a.bufferStart(), tot: tot, n: a.since(0).length / 2 });""")
+    print(r)
+    assert r["st"] > r["t0"]
+    assert 60 * 12000 <= r["n"] <= 65 * 12000 and r["st"] == r["tot"] - r["n"]
 
 
 def test_mode_change_window():
