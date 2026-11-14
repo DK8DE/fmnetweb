@@ -6,7 +6,7 @@ from typing import Any
 from tests.sstv_js import run_js
 
 # Ladereihenfolge der Schlüssel aus sstv_js.MODULES. Spätere Tasks hängen ihre Module an.
-DRM_MODULES = ["drm_tables"]
+DRM_MODULES = ["drm_tables", "drm_fft", "drm_resample", "drm_crc"]
 
 
 def run_drm(body: str, timeout: float = 300) -> Any:

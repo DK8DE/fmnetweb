@@ -38,3 +38,10 @@ Frage: Ist in Modus A, SO 0, der zweite Randpilot bei Träger 4 (QSSTV-Sender) o
 (QSSTV-Empfänger)? Träger 4 ist kein Platz eines verstreuten Piloten, die Senderangabe wirkt
 also nicht. Bei SO 1 steht in beiden Tabellen 6.
 Prüfung: wie oben. Stelle: `TX_VARIANT.aBoost` in `drm/drm-tables.js`.
+
+### CRC-BYTEORDER
+
+Frage: In welcher Byte-Reihenfolge steht die CRC-16 hinter Paket und MOT-Datengruppe (High-Byte zuerst)?
+Die Prüfsumme selbst ist gegen den Standardwert geprüft (`"123456789"` ergibt 0xD64E), die Reihenfolge
+im Datenstrom nicht.
+Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt. Stelle: `crc16` in `drm/drm-crc.js`.
