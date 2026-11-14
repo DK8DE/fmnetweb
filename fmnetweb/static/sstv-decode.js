@@ -566,7 +566,7 @@
       if (im.found[p]) {
         for (let j = p - 1; j >= 0; j--) {
           if (im.found[j]) {
-            if (this.damaged(j)) { this.repair(j); this.paint(j, true); }
+            if (this.damaged(j)) { this.repair(j); this.fill(j); this.paint(j, true); }
             break;
           }
         }

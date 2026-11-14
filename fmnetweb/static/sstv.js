@@ -293,7 +293,7 @@
   function blockReason() {
     const s = F.state();
     if (!s || s.state !== 'verbunden') return 'Nicht verbunden';
-    if (!s.sstv || s.sstv.tgs.indexOf(s.tg) < 0) return 'SSTV nur auf TG ' + M.SSTV_TGS.join(' oder ');
+    if (!s.sstv || tgsOf(s).indexOf(s.tg) < 0) return 'SSTV nur auf TG ' + M.SSTV_TGS.join(' oder ');
     if (s.talker) return 'Gerade spricht ' + (s.talker.call || '?');
     if (S.rxBusy) return 'Empfang läuft';
     if (s.tx && s.tx.active) {
