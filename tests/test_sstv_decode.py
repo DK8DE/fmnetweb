@@ -3,36 +3,64 @@ from __future__ import annotations
 
 import pytest
 
-from tests.sstv_js import decode, edge_columns, mean_abs_diff, test_image
+from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js, test_image
 
-SIZES = {"robot36": (320, 240), "robot72": (320, 240), "martin1": (320, 256)}
+OLD = ["robot36", "robot72", "martin1"]
+NEW = ["robot24", "bw8", "bw12", "martin2", "scottie1", "scottie2", "scottiedx",
+       "pd50", "pd90", "pd120", "pd160", "pd180", "pd240", "pd290",
+       "p3", "p5", "p7", "mp73", "mp115", "mp140", "mp175"]
+ALL = NEW + OLD
 _ref: dict = {}
+_table: dict = {}
+
+
+def info(mode: str) -> dict:
+    """Modusdaten aus sstv-modes.js (Größe, Perioden, Farbraum)."""
+    if not _table:
+        _table.update(run_js("""const o = {};
+          for (const m of Object.values(FMNW_SSTV_MODES.MODES))
+            o[m.id] = { w: m.width, h: m.height, rows: m.rows, lines: m.lines,
+                        lineMs: m.lineMs, color: m.color };
+          out(o);"""))
+    return _table[mode]
+
+
+def size(mode: str) -> tuple:
+    return info(mode)["w"], info(mode)["h"]
 
 
 def ref(mode: str) -> bytes:
+    """Testbild; bei Schwarzweiß-Modi die Helligkeit wie im Encoder."""
     if mode not in _ref:
-        _ref[mode] = test_image(*SIZES[mode])
+        im = test_image(*size(mode))
+        if info(mode)["color"] == "mono":
+            g = bytearray(im)
+            for i in range(0, len(g), 4):
+                v = round(0.299 * im[i] + 0.587 * im[i + 1] + 0.114 * im[i + 2])
+                g[i] = g[i + 1] = g[i + 2] = v
+            im = bytes(g)
+        _ref[mode] = im
     return _ref[mode]
 
 
 def edges_ok(rgba: bytes, mode: str, tol: int = 2) -> list:
-    w, h = SIZES[mode]
+    w, h = size(mode)
     return [abs(c - w // 2) <= tol for c in edge_columns(rgba, w, h)]
 
 
-@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
+@pytest.mark.parametrize("mode", ALL)
 def test_roundtrip_clean(mode):
     r = decode("out(decodeAll(enc(%r)));" % mode)
     assert r["starts"] == [mode]
     assert len(r["done"]) == 1
     d = r["done"][0]
     assert d["mode"] == mode and d["partial"] is False
-    assert (d["width"], d["height"]) == SIZES[mode]
+    assert (d["width"], d["height"]) == size(mode)
     assert mean_abs_diff(d["rgba"], ref(mode)) <= 6
     assert all(edges_ok(d["rgba"], mode))
 
 
-@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
+@pytest.mark.parametrize("mode", ALL)
 @pytest.mark.parametrize("factor", [1.001, 0.999])
 def test_slant_plus_minus_01_percent(mode, factor):
     r = decode("out(decodeAll(resample(enc(%r), %r)));" % (mode, factor))
@@ -44,9 +72,14 @@ def test_slant_plus_minus_01_percent(mode, factor):
     assert abs(d["slantPpm"] - (1 / factor - 1) * 1e6) <= 200
 
 
-@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
+@pytest.mark.parametrize("mode", ALL)
 def test_dropped_blocks(mode):
-    r = decode("out(decodeAll(dropBlocks(enc(%r), 0.02, 1)));" % mode)
+    # 16-Bit-VIS (MP): Bei Seed 1 fällt ein Block in die 8 zusätzlichen VIS-Bits; ohne
+    # VIS kein Bild. Geprüft wird hier der Bildteil, deshalb bleibt der VIS dort heil.
+    r = decode("""const p = enc(%r), M = FMNW_SSTV_MODES.MODES[%r];
+                  const keep = M.visExt !== undefined ? FMNW_SSTV_MODES.visMs(M) * 16 : 0;
+                  out(decodeAll(concat(p.subarray(0, keep), dropBlocks(p.subarray(keep), 0.02, 1))));"""
+               % (mode, mode))
     assert len(r["done"]) == 1
     ok = edges_ok(r["done"][0]["rgba"], mode)
     assert sum(ok) >= 0.95 * len(ok)
@@ -68,35 +101,32 @@ def test_join_mid_image():
 
 
 def _late(mode, frac, err_ms=0):
-    """Einstieg nach frac der Sendung; liefert (Ergebnis, erwartete erste Zeile)."""
-    from math import ceil
-    sig = "enc(%r)" % mode
-    r = decode("""const p = %s; const cut = Math.floor(p.length * %r);
-                  out(decodeAll(p.subarray(cut), { late: lateLineAt(cut / 16, %r) }));"""
-               % (sig, frac, err_ms))
-    w, h = SIZES[mode]
-    line_ms = {"robot36": 150.0, "robot72": 300.0, "martin1": 446.446}[mode]
-    total_ms = 910 + h * line_ms
-    first = ceil((total_ms * frac - 910) / line_ms)
-    return r, first
+    """Einstieg nach frac der Sendung; liefert (Ergebnis, erste ganze Periode nach dem Schnitt)."""
+    r = decode("""const p = enc(%r); const cut = Math.floor(p.length * %r);
+                  const res = decodeAll(p.subarray(cut), { late: lateLineAt(cut / 16, %r) });
+                  res.first = Math.ceil(FMNW_SSTV_MODES.periodAtTime(FMNW_SSTV_MODES.MODES[%r], cut / 16));
+                  out(res);""" % (mode, frac, err_ms, mode))
+    return r, r["first"]
 
 
-@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
+@pytest.mark.parametrize("mode", ALL)
 def test_late_join_decodes_rest_at_right_place(mode):
     r, first = _late(mode, 0.4)
+    rows = info(mode)["rows"]
     assert len(r["done"]) == 1
     d = r["done"][0]
     assert d["mode"] == mode and d["partial"] is True
     y0 = d["firstLine"]
-    assert first <= y0 <= first + 2          # erste ganze Zeile nach dem Einstieg
-    w, h = SIZES[mode]
-    lo = (y0 + 2) * w * 4
+    assert y0 % rows == 0
+    assert first <= y0 // rows <= first + 2          # erste ganze Periode nach dem Einstieg
+    w, h = size(mode)
+    lo = (y0 + 2 * rows) * w * 4
     assert mean_abs_diff(d["rgba"][lo:], ref(mode)[lo:]) <= 8
     assert all(edges_ok(d["rgba"], mode))    # unteres Viertel ohne Versatz
     assert all(v == 0 for i, v in enumerate(d["rgba"][:y0 * w * 4]) if i % 4 != 3)
 
 
-@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
+@pytest.mark.parametrize("mode", OLD)
 def test_late_join_tolerates_timing_error(mode):
     r, first = _late(mode, 0.6, err_ms=300)
     assert len(r["done"]) == 1
@@ -109,7 +139,7 @@ def test_late_join_robot36_keeps_chroma_parity():
     # Zeitfehler von einer Zeile: die Parität kommt aus dem Signal, die Farben stimmen
     r, first = _late("robot36", 0.3, err_ms=150)
     d = r["done"][0]
-    w, h = SIZES["robot36"]
+    w, h = size("robot36")
     lo = (d["firstLine"] + 2) * w * 4
     hi = (h // 2 - 2) * w * 4                # Farbbalken
     assert mean_abs_diff(d["rgba"][lo:hi], ref("robot36")[lo:hi]) <= 8
@@ -132,7 +162,7 @@ def test_finish_partial():
     assert len(r["done"]) == 2
     first, second = r["done"]
     assert first["partial"] is True and second["partial"] is False
-    w, h = SIZES["robot36"]
+    w, h = size("robot36")
     top = h // 2 - 4
     assert mean_abs_diff(first["rgba"][:top * w * 4], ref("robot36")[:top * w * 4]) <= 8
     assert mean_abs_diff(second["rgba"], ref("robot36")) <= 6
@@ -170,7 +200,7 @@ def test_robot36_right_edge_no_color_cast():
     # Letzte Chroma-Pixel vor dem nächsten Sync: keine Verfärbung (weiße Fläche unten rechts)
     r = decode("out(decodeAll(enc('robot36')));")
     d = r["done"][0]["rgba"]
-    w, h = SIZES["robot36"]
+    w, h = size("robot36")
     for y in range(h * 3 // 4 + 2, h - 2):
         for x in range(w - 6, w):
             i = (y * w + x) * 4
@@ -181,7 +211,7 @@ def test_robot36_last_row_and_right_column_clean():
     # Stream endet wie im Betrieb mit talker_stop: letzte Zeile über finish(), ohne Nachlauf
     r = decode("const p = enc('robot36'); out(decodeAll(p.subarray(0, p.length - 16)));")
     d = r["done"][0]["rgba"]
-    w, h = SIZES["robot36"]
+    w, h = size("robot36")
     y = h - 1
     for x in range(w // 2 + 8, w):
         i = (y * w + x) * 4
@@ -192,7 +222,7 @@ def test_robot36_last_row_and_right_column_clean():
             assert max(d[i:i + 3]) <= 40, ("schwarzer Balken", x, y, tuple(d[i:i + 3]))
 
 
-@pytest.mark.parametrize("mode", ["robot36", "robot72", "martin1"])
+@pytest.mark.parametrize("mode", ALL)
 def test_vis_with_long_start_bit(mode):
     # Gemessen an einer echten Sendung (DG2QAA-TRX, Martin 1, 2026-11-01): der Startton
     # nach dem Vorspann dauert 60 ms statt 30 ms, die Bits danach haben Normallänge.
@@ -230,7 +260,7 @@ def test_mode_switch_without_vis_mid_image():
     assert r["starts"] == ["martin1", "robot36"]
     d = r["done"][1]
     assert d["mode"] == "robot36" and d["blind"] is True
-    w, h = SIZES["robot36"]
+    w, h = size("robot36")
     lo = (d["firstLine"] + 2) * w * 4
     assert d["firstLine"] <= 42                     # letzte Zeile unten, also ab etwa Zeile 40
     assert mean_abs_diff(d["rgba"][lo:], ref("robot36")[lo:]) <= 8
@@ -259,7 +289,7 @@ def test_second_image_in_same_transmission_without_vis():
     assert r["starts"] == ["robot36", "robot36"]
     d = r["done"][1]
     assert d["blind"] is True and abs(d["firstLine"] - 100) <= 2
-    w, h = SIZES["robot36"]
+    w, h = size("robot36")
     lo = (d["firstLine"] + 2) * w * 4
     assert mean_abs_diff(d["rgba"][lo:], ref("robot36")[lo:]) <= 8
     assert all(edges_ok(d["rgba"], "robot36"))
@@ -273,7 +303,7 @@ def test_late_join_with_implausible_time_still_decodes(mode):
     assert len(r["done"]) == 1
     d = r["done"][0]
     assert d["blind"] is True
-    w, h = SIZES[mode]
+    w, h = size(mode)
     lo = (d["firstLine"] + 2) * w * 4
     assert mean_abs_diff(d["rgba"][lo:], ref(mode)[lo:]) <= 8
 
@@ -297,3 +327,103 @@ def test_active_flag_for_muting():
       d.finish(); st.push(d.active);
       out({ starts: [], done: [], st: st });""")
     assert r["st"] == [False, False, True, False]
+
+
+# --- Weitere Modi (Abschnitt A) ------------------------------------------------
+
+def _edge_col(row: bytes, ch: int, lo: int, hi: int) -> int:
+    """Spalte des stärksten Abfalls 255 -> 0 im Kanal ch zwischen lo und hi."""
+    return max(range(lo, hi), key=lambda x: row[(x - 1) * 4 + ch] - row[x * 4 + ch])
+
+
+@pytest.mark.parametrize("mode", ["scottie1", "scottiedx"])
+def test_scottie_first_rows(mode):
+    # Scottie: G und B liegen vor dem Sync, vor Periode 0 steht ein zusätzlicher Sync.
+    # Die ersten Zeilen dürfen nicht versetzt sein. Kanten der Farbbalken je Kanal:
+    # B fällt bei w/8, R bei w/4, G bei w/2. Vergleich mit Zeile 120 (Mitte der Balken).
+    r = decode("out(decodeAll(enc(%r)));" % mode)
+    d = r["done"][0]["rgba"]
+    w, h = size(mode)
+    row = lambda y: d[y * w * 4:(y + 1) * w * 4]
+    for ch, x in ((2, w // 8), (0, w // 4), (1, w // 2)):
+        want = _edge_col(row(120), ch, x - 20, x + 20)
+        assert abs(want - x) <= 2, (ch, want)
+        for y in range(3):
+            assert abs(_edge_col(row(y), ch, x - 20, x + 20) - want) <= 2, (ch, y)
+
+
+@pytest.mark.parametrize("mode", ALL)
+def test_single_start_per_mode(mode):
+    # Ein Bild ergibt genau einen Start, auch wenn der Späteinstieg erlaubt ist
+    r = decode("""out({ done: [], starts: decodeAll(enc(%r)).starts,
+                        blind: decodeAll(enc(%r), { late: blindLineAt }).starts });""" % (mode, mode))
+    assert r["starts"] == [mode]
+    assert r["blind"] == [mode]
+
+
+_no_wrong: dict = {}
+
+
+def _late_blind(mode, frac):
+    r = decode("""const p = enc(%r);
+                  out(decodeAll(p.subarray(Math.floor(p.length * %r)), { late: blindLineAt }));"""
+               % (mode, frac))
+    return r
+
+
+@pytest.mark.parametrize("mode", ALL)
+def test_late_join_no_wrong_mode(mode):
+    # Erste 25 % samt VIS fehlen, Lage unbekannt: richtiger Modus oder gar kein Einstieg
+    r = _late_blind(mode, 0.25)
+    _no_wrong[mode] = r["starts"]
+    assert r["starts"] in ([mode], []), r["starts"]
+    assert all(d["mode"] == mode for d in r["done"])
+
+
+def test_late_join_no_wrong_mode_quota():
+    for m in ALL:
+        if m not in _no_wrong:
+            _no_wrong[m] = _late_blind(m, 0.25)["starts"]
+    assert all(_no_wrong[m] in ([m], []) for m in ALL), _no_wrong
+    missing = [m for m in ALL if _no_wrong[m] == []]
+    print("Späteinstieg ohne Ergebnis:", missing)
+    assert len(ALL) - len(missing) >= 0.9 * len(ALL), missing
+
+
+@pytest.mark.parametrize("mode", ["bw12", "bw8", "robot24", "robot36"])
+def test_late_join_harmonics(mode):
+    # Vielfache des Zeilentakts (Robot24 = 2 x B/W 12 = 3 x B/W 8, Robot72 = 2 x Robot36)
+    r = _late_blind(mode, 0.5)
+    for bad in ("robot72", "robot24"):
+        if bad != mode:
+            assert bad not in r["starts"], r["starts"]
+
+
+def test_ext_vis_mp73():
+    r = decode("out(decodeAll(enc('mp73')));")
+    assert r["starts"] == ["mp73"]
+    r = decode("""const pcm = concat(tones(FMNW_SSTV_MODES.visSegments(0x23, 0x45)),
+                                     tones([{ f: 1500, ms: 2000 }]));
+      const seen = [];
+      const d = new FMNW_SSTV_DEC.Decoder({ onUnknown: (u) => seen.push(u),
+                                            onStart: (i) => seen.push(i.mode.id) });
+      for (let i = 0; i < pcm.length; i += 320) d.push(pcm.subarray(i, i + 320));
+      out({ starts: [], done: [], seen: seen });""")
+    assert r["seen"] == [{"vis": 0x23 | 0x45 << 8, "name": "MR73"}]
+
+
+def test_pd_rows_paired():
+    # PD: eine Periode trägt zwei Bildzeilen (y und y2) mit gemeinsamer Farbe
+    r = decode("out(decodeAll(enc('pd120')));")
+    d = r["done"][0]["rgba"]
+    w, h = size("pd120")
+    even = b"".join(d[y * w * 4:(y + 1) * w * 4] for y in range(2, h // 2 - 2, 2))
+    odd = b"".join(d[y * w * 4:(y + 1) * w * 4] for y in range(3, h // 2 - 1, 2))
+    assert mean_abs_diff(even, odd) <= 6
+
+
+def test_onstart_y0_is_row():
+    r, first = _late("pd120", 0.4)
+    y0 = r["lines"][0]
+    assert y0 % 2 == 0
+    assert abs(y0 - 2 * first) <= 4

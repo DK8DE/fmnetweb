@@ -6,19 +6,26 @@
  *     frequenz aus der Phasendifferenz. fr[k] gehört zu Eingangssample k.
  *  2. VIS: Vorspann 1900 Hz, Übergang auf 1200 Hz (Startbit), Bits über
  *     Fenstermittel, Stoppbit und Parität geprüft, Code muss bekannt sein.
- *  3. Zeilen: Jede Zeile wird am Ende ihres Sync-Impulses verankert
- *     (Suche ± 30 ms um die Vorhersage). So bleiben Sprünge durch fehlende
- *     Blöcke ohne Folgen für die nächsten Zeilen.
+ *     Daten 0x23 mit Paritätsbit 0: 16-Bit-VIS, es folgen 8 weitere Bits.
+ *  3. Perioden: Jede Sync-Periode wird am Ende ihres Sync-Impulses verankert
+ *     (Suche ± 30 ms, bei langen Perioden 6,5 %, um die Vorhersage; bei
+ *     Misserfolg einmal davor). So bleiben Sprünge durch fehlende
+ *     Blöcke ohne Folgen für die nächsten Perioden. Eine Periode trägt
+ *     mode.rows Bildzeilen (PD, MP: zwei); der Sync liegt mode.syncAt nach
+ *     Periodenbeginn (Scottie: vor dem Rotkanal), die Kanäle davor werden
+ *     rückwärts vom Sync gelesen. Anker, Kanalwerte usw. gelten je Periode.
  *  4. Schräglage: mittlere Zeilenlänge aus aufeinanderfolgenden Ankern
  *     (Ausreißer verworfen). Am Ende werden die Anker geglättet
- *     (Median der Abweichungen über 9 Zeilen, erhält Sprünge) und das Bild
+ *     (Median der Abweichungen über 9 Perioden, erhält Sprünge) und das Bild
  *     neu berechnet.
  *  5. Später Einstieg (nur mit opts.lineAt): Ohne VIS erkennt der Decoder
- *     den Modus an vier gleichmäßigen Sync-Impulsen im Zeilenabstand. Die
- *     Zeilennummer liefert lineAt(mode, ageMs) aus der Zeit seit Beginn der
- *     Sendung (ageMs: wie lange der erste dieser Impulse her ist). Zeilen
- *     davor bleiben schwarz. lineAt liefert null (kein Einstieg erlaubt),
- *     eine Zahl oder NaN (Lage unbekannt). Bei unbekannter oder unplausibler
+ *     den Modus an vier gleichmäßigen Sync-Impulsen im Periodenabstand. Passen
+ *     mehrere Modi, gewinnt die längste Periode; bei gleicher Periode kein
+ *     Einstieg (falscher Modus ist schlimmer als keiner). Die Periode liefert
+ *     lineAt(mode, ageMs) aus der Zeit seit Beginn der Sendung (ageMs: wie
+ *     lange der erste dieser Impulse her ist). Zeilen davor bleiben schwarz.
+ *     lineAt liefert null (kein Einstieg erlaubt), eine Zahl oder NaN (Lage
+ *     unbekannt). Bei unbekannter oder unplausibler
  *     Lage wird das Bild am Ende so verschoben, dass die letzte empfangene
  *     Zeile unten steht.
  *  6. Wiedereinstieg im laufenden Bild: Auch während eines Bildes sucht der
@@ -34,14 +41,21 @@
   const LP_CUT = 1100;
   const SYNC_THRESH = 1350;
   const SEARCH_MS = 30;
+  // Lange Perioden (bis 1,4 s) verlieren öfter mehrere 20-ms-Blöcke in einer Periode:
+  // Suchfenster mindestens dieser Anteil der Periode (alte Modi bleiben bei 30 ms)
+  const SEARCH_FRAC = 0.065;
   const MAX_MISSED = 10;      // so viele Zeilen ohne Sync: Sendung zu Ende
   const SMOOTH_MS = 5;        // Glättung für die VIS-Erkennung
   const MIN_LEADER_MS = 100;
   const VIS_START_EXTRA_MS = 40;  // so viel länger darf der VIS-Startton sein
   const TRAIN_LINES = 4;      // später Einstieg: so viele Syncs im Zeilenabstand
   const TRAIN_TOL_MS = 2;     // erlaubte Abweichung je Zeilenabstand
-  const TRAIN_KEEP_MS = 2500; // so viel Frequenzspur bleibt für die Suche erhalten
   const TRAIN_LINES_RX = 6;   // Moduswechsel mitten im Bild: strengere Prüfung
+  // So viel Frequenzspur bleibt für die Suche erhalten: die Impulskette des
+  // längsten Modus plus eine Periode (Kanäle vor dem ersten Sync)
+  const TRAIN_KEEP_MS = Math.max(2500, (TRAIN_LINES_RX + 1)
+    * Math.max(...Object.values(M.MODES).map((m) => m.lineMs)));
+  const VIS_EXT_EXTRA_MS = 240;  // 16-Bit-VIS: 8 Bits mehr
   const VIS_LEAD_MS = 610;    // Vorspann + Pause + Vorspann vor dem VIS-Startbit
 
   function lowpassTaps(n, fc, rate) {
@@ -192,14 +206,18 @@
         if (this.cand !== null) {
           const c = this.cand;
           if (this.len < c + this.ms(300 + VIS_START_EXTRA_MS) + half) return false;
-          this.cand = null;
           const vis = this.checkVis(c);
+          if (vis === 'wait') return false;        // 16-Bit-VIS: weitere Bits abwarten
+          this.cand = null;
           if (vis && this.state === 'rx') this.endImageAt(c - this.ms(VIS_LEAD_MS));
           if (vis && vis.mode) {
-            this.startImage(vis.mode, c + this.ms(300 + vis.offset));
+            const m = vis.mode;
+            const ext = vis.ext !== undefined ? VIS_EXT_EXTRA_MS : 0;
+            const visEnd = c + this.ms(300 + vis.offset + ext);
+            this.startImage(m, visEnd + this.ms(M.syncTimeMs(m, 0) - M.visMs(m)));
             return true;
           }
-          if (vis) this.onUnknown({ vis: vis.code, name: M.visName(vis.code) });
+          if (vis) this.onUnknown({ vis: vis.code, name: vis.name });
           this.scan = Math.round(c + step);
           this.leaderRun = 0;
           this.sinceLeader = 1e9;
@@ -234,36 +252,58 @@
     // Startton 30 ms laut Standard; manche Sender (gemessen: 60 ms) verlängern ihn.
     // Gesucht wird die erste Bitlage, bei der alle Bits eindeutig sind und
     // Stoppbit, Parität und Moduscode stimmen. Gültiger VIS eines unbekannten
-    // Modus: {mode: null, code}.
+    // Modus: {mode: null, code, name}. 'wait': 16-Bit-VIS, Daten fehlen noch.
     checkVis(c) {
       let unknown = null;
       for (let o = 0; o <= VIS_START_EXTRA_MS; o += 5) {
-        const code = this.checkVisAt(c, o);
-        if (code < 0) continue;
-        const mode = M.byVis(code);
-        if (mode) return { mode: mode, offset: o, code: code };
-        if (unknown === null) unknown = code;
+        const r = this.checkVisAt(c, o);
+        if (r === 'wait') return 'wait';
+        if (r === null) continue;
+        const ext = r.ext;
+        const mode = ext !== undefined ? M.byVisExt(ext) : M.byVis(r.code);
+        if (mode) return { mode: mode, offset: o, code: r.code, ext: ext };
+        if (unknown === null) {
+          unknown = { mode: null, code: r.code,
+                      name: ext !== undefined ? M.visName(0x23, ext) : M.visName(r.code) };
+        }
       }
-      return unknown === null ? null : { mode: null, code: unknown };
+      return unknown;
     }
 
+    // Bits ab Startbit c (Startton um o ms verlängert): {code}, bei 16-Bit-VIS
+    // {code: 0x23 | ext << 8, ext}; null wenn ungültig.
     checkVisAt(c, o) {
       const m = (a, b) => this.mean(c + this.ms(o + a), c + this.ms(o + b));
       const isSync = (v) => v > 1150 && v < 1250;
-      if (!isSync(this.mean(c + this.ms(5), c + this.ms(25)))) return -1;
-      let code = 0, ones = 0;
-      for (let i = 0; i < 8; i++) {
+      const bit = (i) => {
         const v = m(30 * (i + 1) + 5, 30 * (i + 1) + 25);
-        let bit;
-        if (Math.abs(v - 1100) < 70) bit = 1;
-        else if (Math.abs(v - 1300) < 70) bit = 0;
-        else return -1;                        // kein eindeutiges Bit (z. B. noch Startton)
-        ones += bit;
-        if (i < 7) code |= bit << i;
+        if (Math.abs(v - 1100) < 70) return 1;
+        if (Math.abs(v - 1300) < 70) return 0;
+        return -1;                             // kein eindeutiges Bit (z. B. noch Startton)
+      };
+      if (!isSync(this.mean(c + this.ms(5), c + this.ms(25)))) return null;
+      let code = 0, ones = 0, b = 0;
+      for (let i = 0; i < 8; i++) {
+        b = bit(i);
+        if (b < 0) return null;
+        ones += b;
+        if (i < 7) code |= b << i;
       }
-      if (ones & 1) return -1;
-      if (!isSync(m(275, 295))) return -1;
-      return code;
+      if (code === 0x23 && b === 0) {
+        // 16-Bit-VIS: 8 weitere Bits mit gleicher Bitzeit, danach das Stoppbit
+        if (this.len < c + this.ms(o + 300 + VIS_EXT_EXTRA_MS)) return 'wait';
+        let ext = 0;
+        for (let i = 8; i < 16; i++) {
+          const e = bit(i);
+          if (e < 0) return null;
+          ext |= e << (i - 8);
+        }
+        if (!isSync(m(515, 535))) return null;
+        return { code: 0x23 | (ext << 8), ext: ext };
+      }
+      if (ones & 1) return null;
+      if (!isSync(m(275, 295))) return null;
+      return { code: code };
     }
 
     // --- Später Einstieg: Sync-Impulse im Zeilenabstand -----------------------
@@ -284,12 +324,13 @@
       return false;
     }
 
-    // Passt der neue Impuls p mit drei Vorgängern im Zeilenabstand zu einem Modus?
+    // Passt der neue Impuls p mit drei Vorgängern im Periodenabstand zu einem Modus?
     // Während eines Bildes zählen nur andere Modi, mit strengerer Prüfung.
     checkTrain(p) {
       const tol = this.ms(TRAIN_TOL_MS);
       const cur = this.state === 'rx' ? this.img.mode : null;
       const need = cur ? TRAIN_LINES_RX : TRAIN_LINES;
+      const cands = [];
       for (const mode of Object.values(M.MODES)) {
         if (mode === cur) continue;
         const L = this.ms(mode.syncMs);
@@ -307,71 +348,88 @@
         const between = this.pulses.filter((e) => fits(e) && e.end > first.end + tol
                                             && e.end < p.end - tol).length;
         if (between > need - 2) continue;
-        const a = first.end - L;                     // Beginn des ersten Syncs
-        let y0 = this.lineAt(mode, (this.len - a) * 1000 / this.rate);
-        if (y0 === null || y0 === undefined) { this.pulses = []; return false; }
-        // Lage unbekannt oder unplausibel (z. B. zweites Bild im selben Durchgang)
-        const blind = typeof y0 !== 'number' || !isFinite(y0) || y0 < -need
-          || y0 > mode.height * 0.9 - need;
-        y0 = blind ? 0 : Math.max(0, Math.min(mode.height - need, Math.round(y0)));
-        if (mode.color === 'yuv420') {
-          // Trenner nach Y: 1500 Hz in geraden, 2300 Hz in ungeraden Zeilen
-          const sep = this.mean(a + this.ms(100.5), a + this.ms(104));
-          const par = sep < 1900 ? 0 : 1;
-          if ((y0 & 1) !== par) y0 += y0 + 1 < mode.height ? 1 : -1;
-        }
-        if (cur) this.endImageAt(a);
-        this.pulses = [];
-        this.startImage(mode, a, y0, blind);
-        return true;
+        cands.push({ mode: mode, first: first });
       }
-      return false;
+      if (!cands.length) return false;
+      // Mehrere Modi: die längste vollständige Periode gewinnt; zwei mit gleicher
+      // Periode sind nicht zu unterscheiden, dann lieber kein Einstieg.
+      cands.sort((x, y) => y.mode.lineMs - x.mode.lineMs);
+      const mode = cands[0].mode;
+      if (cands.length > 1 && this.ms(mode.lineMs - cands[1].mode.lineMs) <= tol) return false;
+      const a = cands[0].first.end - this.ms(mode.syncMs);   // Beginn des ersten Syncs
+      let p0 = this.lineAt(mode, (this.len - a) * 1000 / this.rate);
+      if (p0 === null || p0 === undefined) { this.pulses = []; return false; }
+      // Lage unbekannt oder unplausibel (z. B. zweites Bild im selben Durchgang)
+      const blind = typeof p0 !== 'number' || !isFinite(p0) || p0 < -need
+        || p0 > mode.lines * 0.9 - need;
+      p0 = blind ? 0 : Math.max(0, Math.min(mode.lines - need, Math.round(p0)));
+      if (mode.color === 'yuv420') {
+        // Trenner nach Y: 1500 Hz in geraden, 2300 Hz in ungeraden Zeilen
+        const sep = this.mean(a + this.ms(100.5), a + this.ms(104));
+        const par = sep < 1900 ? 0 : 1;
+        if ((p0 & 1) !== par) p0 += p0 + 1 < mode.lines ? 1 : -1;
+      }
+      if (cur) this.endImageAt(a);
+      this.pulses = [];
+      this.startImage(mode, a, p0, blind);
+      return true;
     }
 
     // --- Bild --------------------------------------------------------------
-    // t0: Beginn des Syncs von Zeile y0 (0 nach VIS, sonst später Einstieg)
+    // Alles hier zählt in Sync-Perioden p (Bildzeilen: p·rows bis p·rows + rows − 1).
+    // t0: Beginn des Syncs von Periode p0 (0 nach VIS, sonst später Einstieg)
     // blind: Lage unbekannt, am Ende unten ausrichten
-    startImage(mode, t0, y0, blind) {
+    startImage(mode, t0, p0, blind) {
       const P0 = this.ms(mode.lineMs);
-      y0 = y0 || 0;
+      p0 = p0 || 0;
       if (this.ts < t0) { this.ts = Math.floor(t0); this.tRun = 0; this.pulses = []; }
       this.img = {
-        mode: mode, t0: t0 - y0 * P0, P0: P0, rate: 1, y: y0, y0: y0, blind: !!blind,
-        anchor: new Float64Array(mode.height), found: new Uint8Array(mode.height),
-        vals: new Array(mode.height), missed: 0, diffs: [],
+        mode: mode, t0: t0 - p0 * P0, P0: P0, rate: 1, p: p0, p0: p0, blind: !!blind,
+        anchor: new Float64Array(mode.lines), found: new Uint8Array(mode.lines),
+        vals: new Array(mode.lines), missed: 0, diffs: [],
         rgba: new Uint8ClampedArray(mode.width * mode.height * 4),
       };
       for (let i = 3; i < this.img.rgba.length; i += 4) this.img.rgba[i] = 255;
       this.state = 'rx';
-      this.onStart({ mode: mode, y0: y0, blind: !!blind });
+      this.onStart({ mode: mode, y0: p0 * mode.rows, blind: !!blind });
     }
 
-    // Zeile y verarbeiten, sobald genug Daten da sind. force: mit dem, was da ist.
+    // Vom Sync-Beginn (Anker) bis zum Periodenende, mit Schräglage
+    tail(im) { return (im.P0 - this.ms(im.mode.syncAt)) * im.rate; }
+
+    // Periode p verarbeiten, sobald genug Daten da sind. force: mit dem, was da ist.
     nextLine(force) {
       const im = this.img;
       const mode = im.mode;
-      if (im.y >= mode.height) { this.finalize(); return true; }
-      const y = im.y;
+      if (im.p >= mode.lines) { this.finalize(); return true; }
+      const p = im.p;
       const P = im.P0 * im.rate;
-      const pred = y === im.y0 ? im.t0 + y * im.P0 : im.anchor[y - 1] + P;
-      // Fenster wächst nach verfehlten Zeilen (mehrere Blockverluste hintereinander)
-      const W = Math.min(this.ms(SEARCH_MS) * (1 + im.missed), P * 0.45);
+      const pred = p === im.p0 ? im.t0 + p * im.P0 : im.anchor[p - 1] + P;
+      // Fenster wächst nach verfehlten Perioden (mehrere Blockverluste hintereinander)
+      const W0 = Math.max(this.ms(SEARCH_MS), im.P0 * SEARCH_FRAC);
+      const W = Math.min(W0 * (1 + im.missed), P * 0.45);
       const L = this.ms(mode.syncMs);
-      // Suche braucht Daten bis Sync-Ende + W, das Lesen die ganze Zeile
+      // Suche braucht Daten bis Sync-Ende + W, das Lesen die ganze Periode
       if (this.len < pred + L + W + L / 2 + 1) {
         if (!force) return false;
-        if (this.len < pred + L + P * 0.5) { this.finalize(); return true; }
+        // weniger als eine halbe Periode übrig
+        if (this.len < pred + L + this.tail(im) - P * 0.5) { this.finalize(); return true; }
       }
       let a = this.findSync(pred, W, L);
-      const lineEnd = (a !== null ? a : pred) + P + 1;  // ganze Zeile; Signalende: finish()
-      if (this.len < lineEnd) {
+      // Mehrere fehlende Blöcke in der Periode davor: Sync liegt früher als das
+      // Fenster (Verluste machen ihn nur früher). Zweite Suche davor, solange sie
+      // nicht bis zum Sync der Vorperiode reicht.
+      if (a === null && im.missed === 0 && 3 * W < 0.5 * P) a = this.findSync(pred - 2 * W, W, L);
+      const base = a !== null ? a : pred;
+      const end = base + this.tail(im) + 1;          // ganze Periode; Signalende: finish()
+      if (this.len < end) {
         if (!force) return false;
-        if (this.len < (a !== null ? a : pred) + P * 0.5) { this.finalize(); return true; }
+        if (this.len < base + this.tail(im) - P * 0.5) { this.finalize(); return true; }
       }
       if (a !== null) {
-        im.anchor[y] = a; im.found[y] = 1; im.missed = 0;
-        if (y > 0 && im.found[y - 1]) {
-          const d = a - im.anchor[y - 1];
+        im.anchor[p] = a; im.found[p] = 1; im.missed = 0;
+        if (p > 0 && im.found[p - 1]) {
+          const d = a - im.anchor[p - 1];
           if (Math.abs(d - im.P0) < im.P0 * 0.01) {
             im.diffs.push(d);
             if (im.diffs.length >= 4) {
@@ -382,59 +440,74 @@
           }
         }
       } else {
-        im.anchor[y] = pred; im.found[y] = 0; im.missed += 1;
+        im.anchor[p] = pred; im.found[p] = 0; im.missed += 1;
       }
-      im.vals[y] = this.readLine(mode, y, im.anchor[y], im.rate);
-      im.y = y + 1;
-      // Zeilen davor sind jetzt prüfbar (Abstand zum Sync dieser Zeile)
-      if (im.found[y]) {
-        for (let j = y - 1; j >= 0; j--) {
+      im.vals[p] = this.readLine(mode, p, im.anchor[p], im.rate);
+      im.p = p + 1;
+      // Perioden davor sind jetzt prüfbar (Abstand zum Sync dieser Periode)
+      if (im.found[p]) {
+        for (let j = p - 1; j >= 0; j--) {
           if (im.found[j]) {
             if (this.damaged(j)) { this.repair(j); this.paint(j, true); }
             break;
           }
         }
       }
-      if (!im.found[y]) this.repair(y);
-      this.paint(y, true);
+      if (this.damaged(p)) this.repair(p);
+      this.paint(p, true);
       if (im.missed >= MAX_MISSED) { this.finalize(); return true; }
-      if (im.y >= mode.height) { this.finalize(); return true; }
+      if (im.p >= mode.lines) { this.finalize(); return true; }
       return true;
     }
 
-    // Zeile unbrauchbar: kein Sync, oder zu kurz (fehlender Block mitten in der Zeile)
-    damaged(y) {
+    // Periode unbrauchbar: kein Sync, oder zu kurz (fehlender Block mitten in der Periode).
+    // Liegt der Sync mitten in der Periode (Scottie), werden die Kanäle davor vom
+    // eigenen Sync rückwärts gelesen: ein Verlust vor dem Sync zeigt sich dann als
+    // zu kurzer Abstand zum vorigen Sync.
+    damaged(p) {
       const im = this.img;
-      if (!im.found[y]) return true;
-      let j = y + 1;                       // nächster gefundener Sync
-      while (j < im.y && !im.found[j]) j++;
-      if (j >= im.y) return false;
-      return im.anchor[j] - im.anchor[y] < (j - y) * im.P0 * im.rate - this.ms(5);
+      if (!im.found[p]) return true;
+      if (this.short(p)) return true;
+      if (im.mode.syncAt > 0) {
+        let j = p - 1;                     // voriger gefundener Sync
+        while (j >= im.p0 && !im.found[j]) j--;
+        if (j >= im.p0 && this.short(j)) return true;
+      }
+      return false;
     }
 
-    // Kanalwerte aus der nächsten brauchbaren Zeile (Robot36: Chroma gleicher Parität)
-    repair(y) {
+    // Abstand vom Sync der Periode p zum nächsten gefundenen zu kurz? Die letzte
+    // Periode vergleicht mit dem Datenende (Sender fertig, Rest über finish()).
+    short(p) {
       const im = this.img;
-      const ok = (j) => j >= 0 && j < im.y && im.vals[j] && !this.damaged(j);
+      let j = p + 1;                       // nächster gefundener Sync
+      while (j < im.p && !im.found[j]) j++;
+      if (j >= im.p) return this.len < im.anchor[p] + this.tail(im) - this.ms(5);
+      return im.anchor[j] - im.anchor[p] < (j - p) * im.P0 * im.rate - this.ms(5);
+    }
+
+    // Kanalwerte aus der nächsten brauchbaren Periode (Robot36: Chroma gleicher Parität)
+    repair(p) {
+      const im = this.img;
+      const ok = (j) => j >= 0 && j < im.p && im.vals[j] && !this.damaged(j);
+      // nächste brauchbare Periode, bei gleichem Abstand die frühere
       const near = (step0) => {
-        for (let d = step0; d < im.y; d += step0) {
-          if (ok(y - d)) return y - d;
-        }
-        for (let d = step0; d < im.y; d += step0) {
-          if (ok(y + d)) return y + d;
+        for (let d = step0; d < im.p; d += step0) {
+          if (ok(p - d)) return p - d;
+          if (ok(p + d)) return p + d;
         }
         return -1;
       };
       const src = near(1);
       if (src < 0) return;
       if (im.mode.color === 'yuv420') {
-        const ch = (y & 1) ? 'u' : 'v';
+        const ch = (p & 1) ? 'u' : 'v';
         const cs = near(2);
         const v = { y: im.vals[src].y };
-        v[ch] = cs >= 0 ? im.vals[cs][ch] : im.vals[y][ch];
-        im.vals[y] = v;
+        v[ch] = cs >= 0 ? im.vals[cs][ch] : im.vals[p][ch];
+        im.vals[p] = v;
       } else {
-        im.vals[y] = im.vals[src];
+        im.vals[p] = im.vals[src];
       }
     }
 
@@ -464,22 +537,33 @@
       const inside = cs[bestK] - cs[bestK - Li];
       const after = cs[bestK + Hi] - cs[bestK];
       if (inside < 0.6 * Li || after > 0.2 * Hi) return null;
+      // Am unteren Fensterrand nur teilweise im Fenster: das echte Sync-Ende liegt
+      // davor (Anker wäre zu spät). Lieber nicht gefunden, dann wird repariert.
+      if (bestK === lo && inside < 0.9 * Li) return null;
       return a0 + bestK - L;
     }
 
-    readLine(mode, y, anchor, rate) {
+    // Kanäle der Periode p; anchor ist der Sync-Beginn, Kanal c liegt bei
+    // anchor + (c.startMs − syncAt), bei Scottie also G und B vor dem Sync.
+    readLine(mode, p, anchor, rate) {
       const out = {};
       const w = mode.width;
-      const lineMs = mode.line(y).reduce((t, s) => t + s.ms, 0);
-      const guard = (LP_TAPS - 1) / 2;   // Filter verschmiert den folgenden Sync
-      for (const c of M.channels(mode, y)) {
-        const start = anchor + this.ms(c.startMs) * rate;
+      const guard = (LP_TAPS - 1) / 2;   // Filter verschmiert den folgenden Ton
+      const segs = mode.line(p);
+      let t = 0;
+      for (let i = 0; i < segs.length; i++) {
+        const c = segs[i];
+        const startMs = t;
+        t += c.ms;
+        if (!c.ch) continue;
+        const start = anchor + this.ms(startMs - mode.syncAt) * rate;
         const pw = this.ms(c.ms) * rate / w;
-        // Kanal am Zeilenende: Lesefenster nicht in den nächsten Sync ragen lassen.
-        const last = Math.abs(c.startMs + c.ms - lineMs) < 1e-6;
-        // ... und nicht über das Datenende hinaus (letzte Zeile über finish())
-        // Folgeton (Trenner/Sync) wird vom Filter ins Kanalende verschmiert
-        const stop = Math.min(start + this.ms(c.ms) * rate - (last ? guard : guard / 2), this.len);
+        // Folgt ein Sync oder endet die Periode: Lesefenster nicht in den Sync ragen
+        // lassen; sonst (Trenner, Nachbarkanal) die halbe Schutzlücke.
+        const next = segs[i + 1];
+        const full = !next || next.f === M.F_SYNC;
+        // ... und nicht über das Datenende hinaus (letzte Periode über finish())
+        const stop = Math.min(start + this.ms(c.ms) * rate - (full ? guard : guard / 2), this.len);
         const v = new Float32Array(w);
         let prev = null;
         for (let x = 0; x < w; x++) {
@@ -496,66 +580,73 @@
       return out;
     }
 
-    // RGB der Zeile y aus den Kanalwerten; Robot36 braucht das Zeilenpaar
-    paint(y, live) {
+    // RGB der Periode p aus den Kanalwerten; Robot36 braucht das Zeilenpaar.
+    // onLine meldet Bildzeilen (bei rows = 2 zwei je Periode).
+    paint(p, live) {
       const im = this.img;
       const mode = im.mode;
-      const rows = mode.color === 'yuv420' && (y & 1) ? [y - 1, y] : [y];
-      for (const r of rows) {
-        this.paintRow(r);
-        if (live) {
-          const w = mode.width;
-          this.onLine(r, im.rgba.subarray(r * w * 4, (r + 1) * w * 4), im.y / mode.height);
+      const ps = mode.color === 'yuv420' && (p & 1) ? [p - 1, p] : [p];
+      const w = mode.width;
+      for (const q of ps) {
+        this.paintRow(q);
+        if (!live) continue;
+        for (let k = 0; k < mode.rows; k++) {
+          const r = q * mode.rows + k;
+          this.onLine(r, im.rgba.subarray(r * w * 4, (r + 1) * w * 4), im.p / mode.lines);
         }
       }
     }
 
-    paintRow(y) {
+    paintRow(p) {
       const im = this.img;
       const mode = im.mode;
       const w = mode.width;
-      const v = im.vals[y];
+      const v = im.vals[p];
       if (!v) return;
       const o = im.rgba;
-      const base = y * w * 4;
+      const base = p * mode.rows * w * 4;
+      const put = (i, c) => { o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2]; };
       if (mode.color === 'yuv420' || mode.color === 'yuv') {
-        const e = mode.color === 'yuv' ? v : im.vals[y & ~1];
-        const d = mode.color === 'yuv' ? v : im.vals[y | 1];
+        const e = mode.color === 'yuv' ? v : im.vals[p & ~1];
+        const d = mode.color === 'yuv' ? v : im.vals[p | 1];
         const V = e && e.v, U = d && d.u;
+        for (let x = 0; x < w; x++) put(base + x * 4, M.yuvToRgb(v.y[x], U ? U[x] : 128, V ? V[x] : 128));
+      } else if (mode.color === 'pd') {
+        // Zeile 2p aus y, Zeile 2p+1 aus y2, Farbe gemeinsam
         for (let x = 0; x < w; x++) {
-          const c = M.yuvToRgb(v.y[x], U ? U[x] : 128, V ? V[x] : 128);
-          o[base + x * 4] = c[0]; o[base + x * 4 + 1] = c[1]; o[base + x * 4 + 2] = c[2];
+          put(base + x * 4, M.yuvToRgb(v.y[x], v.u[x], v.v[x]));
+          put(base + (w + x) * 4, M.yuvToRgb(v.y2[x], v.u[x], v.v[x]));
         }
+      } else if (mode.color === 'mono') {
+        for (let x = 0; x < w; x++) o[base + x * 4] = o[base + x * 4 + 1] = o[base + x * 4 + 2] = v.l[x];
       } else {
-        for (let x = 0; x < w; x++) {
-          o[base + x * 4] = v.r[x]; o[base + x * 4 + 1] = v.g[x]; o[base + x * 4 + 2] = v.b[x];
-        }
+        for (let x = 0; x < w; x++) put(base + x * 4, [v.r[x], v.g[x], v.b[x]]);
       }
     }
 
-    // Bild endet bei pos (Beginn des neuen Signals): Zeilen danach verwerfen
+    // Bild endet bei pos (Beginn des neuen Signals): Perioden danach verwerfen
     endImageAt(pos) {
       const im = this.img;
       if (!im) return;
-      while (im.y > im.y0 && im.anchor[im.y - 1] + im.P0 * im.rate > pos + this.ms(SEARCH_MS)) im.y--;
+      while (im.p > im.p0 && im.anchor[im.p - 1] + this.tail(im) > pos + this.ms(SEARCH_MS)) im.p--;
       this.finalize();
     }
 
-    // Lage unbekannt: Zeilen so verschieben, dass die letzte unten steht
+    // Lage unbekannt: Perioden so verschieben, dass die letzte unten steht
     alignBottom() {
       const im = this.img;
-      const H = im.mode.height;
-      let s = H - im.y;
+      const H = im.mode.lines;
+      let s = H - im.p;
       if (im.mode.color === 'yuv420') s &= ~1;     // Chroma-Parität bleibt
       if (s <= 0) return;
-      im.anchor.copyWithin(s, 0, im.y);
-      im.found.copyWithin(s, 0, im.y);
+      im.anchor.copyWithin(s, 0, im.p);
+      im.found.copyWithin(s, 0, im.p);
       im.found.fill(0, 0, s);
-      im.vals = new Array(s).concat(im.vals.slice(0, im.y));
+      im.vals = new Array(s).concat(im.vals.slice(0, im.p));
       im.vals.length = H;
       im.t0 -= s * im.P0 * im.rate;
-      im.y0 += s;
-      im.y += s;
+      im.p0 += s;
+      im.p += s;
       im.rgba.fill(0);
       for (let i = 3; i < im.rgba.length; i += 4) im.rgba[i] = 255;
     }
@@ -564,11 +655,11 @@
     finalize() {
       const im = this.img;
       const mode = im.mode;
-      const end = im.y > im.y0 ? im.anchor[im.y - 1] + im.P0 * im.rate : im.t0 + im.y0 * im.P0;
-      if (im.blind && im.y - im.y0 >= mode.height * 0.1) this.alignBottom();
-      const Y = im.y;
-      const Y0 = im.y0;
-      if (Y - Y0 >= mode.height * 0.1) {
+      const end = im.p > im.p0 ? im.anchor[im.p - 1] + this.tail(im) : im.t0 + im.p0 * im.P0;
+      if (im.blind && im.p - im.p0 >= mode.lines * 0.1) this.alignBottom();
+      const Y = im.p;
+      const Y0 = im.p0;
+      if (Y - Y0 >= mode.lines * 0.1) {
         const P = im.P0 * im.rate;
         const res = new Float64Array(Y);
         for (let y = Y0; y < Y; y++) res[y] = im.anchor[y] - (im.t0 + y * P);
@@ -593,7 +684,7 @@
         for (let y = Y0; y < Y; y++) this.paintRow(y);
         this.onDone({
           mode: mode, width: mode.width, height: mode.height, rgba: im.rgba,
-          partial: Y < mode.height || Y0 > 0, firstLine: Y0, blind: im.blind,
+          partial: Y < mode.lines || Y0 > 0, firstLine: Y0 * mode.rows, blind: im.blind,
           slantPpm: Math.round((im.rate - 1) * 1e6),
         });
       }

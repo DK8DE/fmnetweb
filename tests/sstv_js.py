@@ -69,11 +69,12 @@ function tones(segs) { let n = 0; for (const s of segs) n += Math.round(s.ms * 1
 // Späteinstieg erlaubt, Lage unbekannt
 const blindLineAt = { add: () => {}, fn: () => NaN };
 function img(mode) { const m = FMNW_SSTV_MODES.MODES[mode]; return testImage(m.width, m.height); }
+const imgOf = img;
 function enc(mode) { return FMNW_SSTV_ENC.encode(mode, img(mode)); }
-// Später Einstieg: lineAt aus der wahren Zeit seit Sendebeginn (skipMs abgeschnitten, errMs Fehler)
+// Später Einstieg: Periode aus der wahren Zeit seit Sendebeginn (skipMs abgeschnitten, errMs Fehler)
 function lateLineAt(skipMs, errMs) { let pushed = 0;
   return { add: (n) => { pushed += n; },
-           fn: (mode, ageMs) => (skipMs + pushed / 16 - ageMs + (errMs || 0) - FMNW_SSTV_MODES.VIS_MS) / mode.lineMs }; }
+           fn: (mode, ageMs) => FMNW_SSTV_MODES.periodAtTime(mode, skipMs + pushed / 16 - ageMs + (errMs || 0)) }; }
 function decodeAll(pcm, opts) { const o = opts || {}; const blk = o.block || 320; const res = []; const starts = [];
   const lines = []; const late = o.late || null;
   const d = new FMNW_SSTV_DEC.Decoder({ onStart: (i) => { starts.push(i.mode.id); lines.push(i.y0); },
