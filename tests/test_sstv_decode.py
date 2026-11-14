@@ -445,9 +445,72 @@ def test_fill_does_not_hurt_radio_disturbances(mode, disturb):
     assert r["on"] <= r["off"] + 0.75, (r["on"], r["off"])
 
 
-def test_fill_no_cascade():
-    # Dichte Markierungen dürfen keine Kette über viele Zeilen bilden (früher: Robot36
-    # mit ±10 dB bei 10 Hz -> jede Zeile eine Kopie der ersten, mad 80 statt 1,6)
-    r = decode(FILL_JS + """out({ starts: [], done: [], on: madFill('robot36', 'fade10fast', false, true),
-                                 off: madFill('robot36', 'fade10fast', false, false) });""")
-    assert r["on"] <= r["off"] + 0.5, (r["on"], r["off"])
+# Erzwungene Markierungen (unabhängig von der Pegelerkennung): readLine wird im Test
+# umhüllt und setzt vals.bad selbst. Das Signal ist sauber, jede Ersetzung ist also
+# eine Kopie aus einer anderen Zeile. Muster je Sync-Periode p:
+#  - Läufe: p % 25 < 10 im Band x = w/4 … 3w/4 (genau die Hälfte, wird ersetzt).
+#    Die mittleren Perioden des Laufs (p % 25 = 4, 5) sind 5 Perioden von der nächsten
+#    unmarkierten entfernt, also weiter als FILL_MAX = 4.
+#  - mehr als die Hälfte: p % 25 = 17 auf x < 0,6 w (Kanal bleibt unverändert).
+FORCED_JS = FILL_JS + r"""
+function forcedFill(mode, fillOn) {
+  const M = FMNW_SSTV_MODES.MODES[mode], w = M.width;
+  const im = detailImage(M.width, M.height);
+  const P = FMNW_SSTV_DEC.Decoder.prototype, origFill = P.fill, origRead = P.readLine;
+  P.readLine = function (m, p, a, r) {
+    const out = origRead.call(this, m, p, a, r);
+    const k = p % 25;
+    let lo = -1, hi = -1;
+    if (k < 10) { lo = w >> 2; hi = (3 * w) >> 2; }
+    else if (k === 17) { lo = 0; hi = Math.round(0.6 * w); }
+    if (lo < 0) return out;
+    out.bad = out.bad || {};
+    for (const ch of Object.keys(out)) {
+      if (ch === 'bad' || ch === 'filled') continue;
+      const b = new Uint8Array(w); b.fill(1, lo, hi); out.bad[ch] = b;
+    }
+    return out;
+  };
+  if (!fillOn) P.fill = function () {};
+  try {
+    const pcm = FMNW_SSTV_ENC.encode(mode, im);
+    const res = []; const d = new FMNW_SSTV_DEC.Decoder({ onDone: (x) => res.push(x) });
+    for (let i = 0; i < pcm.length; i += 320) d.push(pcm.subarray(i, i + 320));
+    d.finish();
+    return { rgba: res[0].rgba, mad: madRgb(res[0].rgba, im) };
+  } finally { P.fill = origFill; P.readLine = origRead; }
+}
+function rowsDiff(a, b, w, rows, pred) {   // Pixel mit Abweichung in Perioden mit pred(p)
+  let n = 0; const H = a.length / 4 / w;
+  for (let y = 0; y < H; y++) { if (!pred(Math.floor(y / rows))) continue;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4;
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; } }
+  return n; }
+function forcedCheck(mode) {
+  const M = FMNW_SSTV_MODES.MODES[mode];
+  const on = forcedFill(mode, true), off = forcedFill(mode, false);
+  const d = (pred) => rowsDiff(on.rgba, off.rgba, M.width, M.rows, pred);
+  return { on: on.mad, off: off.mad,
+           far: d((p) => p % 25 === 4 || p % 25 === 5),   // weiter als FILL_MAX: unverändert
+           half: d((p) => p % 25 === 17),                 // > 50 % markiert: unverändert
+           first: d((p) => p % 25 === 0) };               // Laufanfang: ersetzt
+}
+"""
+
+
+# Kosten der erzwungenen Ersetzung (mad mit minus ohne), gemessen 14,66 / 8,64;
+# mit der alten Kette 15,75 / 13,42
+MAX_FORCED_COST = {"martin1": 15.0, "pd120": 9.5}
+
+
+@pytest.mark.parametrize("mode", ["martin1", "pd120"])
+def test_fill_no_cascade(mode):
+    # Früher löschte fill die Markierungen: ersetzte Pixel wurden Quelle der nächsten
+    # Zeile, eine Kette über den ganzen Lauf (Robot36, ±10 dB/10 Hz: mad 80 statt 1,6).
+    r = decode(FORCED_JS + "out(Object.assign({ starts: [], done: [] }, forcedCheck(%r)));" % mode)
+    assert r["first"] > 0, r                      # die Markierungen wirken
+    assert r["far"] == 0, r                       # keine Kette über FILL_MAX hinaus
+    assert r["half"] == 0, r                      # Kanal mit > 50 % Markierung unverändert
+    assert r["on"] <= r["off"] + MAX_FORCED_COST[mode], r
+
+
