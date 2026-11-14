@@ -135,10 +135,15 @@ Frage: Wie bestimmen QSSTV und EasyPal die Dateigröße beim Dekodieren? QSSTV r
 Dateigröße um `k−6` bis `k−1` Byte; `left()` begrenzt auf `bep·k − 7`, es entstehen angehängte Nullbytes.
 Zusätzlich ist `(int)tr_buf[0]` (Z. 158) bei vorzeichenbehaftetem `char` für `Byte0 ≥ 128` negativ; dann ist die
 Größe um 256 zu hoch und wird ebenfalls auf `bep·k − 7` begrenzt (ein Nullbyte-Schwanz fast jeder Datei auf x86).
-Bei JPEG stören angehängte Nullen nach dem EOI-Marker nicht. Unser Sender füllt trotzdem (`rsSafeSize`) Dateien mit
-`size mod k > k−7` mit `k − size mod k` Bytes nach dem EOI auf, damit die Größe ein Vielfaches von k wird und QSSTV
-(ohne Vorzeichenfehler, z. B. ARM) und EasyPal die Größe exakt treffen. Unser Decoder rechnet exakt
-(`bep·k − 7 − ((Byte0 − 7) mod k)`) und liest deshalb auch Dateien von Sendern ohne Auffüllung.
+Bei JPEG stören angehängte Nullen nach dem EOI-Marker nicht, bytegleich sind die Dateien so aber nicht.
+Unser Sender füllt deshalb (`rsSafeSize`) nach dem JPEG-EOI so auf, dass für die gefüllte Größe `s'` gilt:
+`7 ≤ k − (s' mod k) ≤ 127`, also `s' mod k` im Fenster `[k−127, k−7]`, und `s'` die kleinste Größe ≥ Dateigröße ist.
+Damit löst weder der `r > k−7`-Fehler noch der Vorzeichenfehler (`Byte0 ≥ 128`) aus. Ein Auffüllen auf ein Vielfaches
+von k würde nicht reichen, denn dann ist `Byte0 = k ≥ 128` und QSSTV hängt auf x86 wieder `k−7` Nullbytes an.
+Ziel ist, dass QSSTV die Größe sowohl auf x86 (vorzeichenbehaftetes `char`) als auch auf ARM (vorzeichenloses `char`)
+exakt liest; der Test rechnet QSSTVs Formel mit beiden `char`-Semantiken nach (Python-Transkription von Z. 158-169,
+kein C-Lauf). Unser Decoder rechnet exakt (`bep·k − 7 − ((Byte0 − 7) mod k)`) und liest deshalb auch Dateien von
+Sendern ohne Auffüllung.
 Offen: wie EasyPal selbst die Größe bestimmt und ob unsere Auffüllung dort stört.
-Prüfung: JPEGs mit `size mod k` in {k−6 … k−1} und {0, 1} als `.rs2` an QSSTV und EasyPal senden (WAV) und die
+Prüfung: JPEGs mit `size mod k` in {k−6 … k−1}, 0 und 1 (vor dem Auffüllen) als `.rs2` an QSSTV und EasyPal senden (WAV) und die
 empfangene Dateigröße vergleichen. Stelle: `rsSafeSize` und `rsDecodeFile` in `drm/drm-rs.js`.

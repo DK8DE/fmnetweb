@@ -210,15 +210,19 @@
     return out;
   }
 
-  // INTEROP: RS-SIZE – Randfall der Größenrechnung (size mod k > k−7): QSSTV rechnet bep·k − Byte0 und liefert dort (und wegen vorzeichenbehaftetem char auch sonst) angehängte Nullbytes statt der exakten Größe; unser Sender füllt deshalb nach dem JPEG-EOI auf (rsSafeSize), ob EasyPal selbst damit zurechtkommt, ist offen
+  // INTEROP: RS-SIZE – Randfall der Größenrechnung: QSSTV rechnet bep·k − Byte0 und liefert bei size mod k > k−7 sowie (vorzeichenbehaftetes char auf x86) bei Byte0 ≥ 128 angehängte Nullbytes statt der exakten Größe; unser Sender füllt deshalb nach dem JPEG-EOI so auf, dass 7 ≤ k − (Größe mod k) ≤ 127 gilt (rsSafeSize). Ob EasyPal selbst damit zurechtkommt, ist offen
+  // Füllbytes, damit size' mod k im Fenster [k−127, k−7] liegt (Byte0 = k − r' zwischen 7 und 127);
+  // kleinste solche Größe size' >= size.
   function rsSafeSize(size, level) {
-    const k = RS_K[level], r = size % k;
-    return r > k - 7 ? k - r : 0;
+    const k = RS_K[level], lo = k - 127, hi = k - 7, r = size % k;
+    if (r >= lo && r <= hi) return 0;
+    return r < lo ? lo - r : k - r + lo;
   }
 
   function rsEncodeFile(bytes, level, ext) {
     const k = RS_K[level];
     const bep = Math.ceil((bytes.length + 7) / k);
+    if (bep > 0xFFFF) throw new RangeError('Datei zu groß für RS' + level + ' (bep > 65535)');
     const e = String(ext || '').slice(0, 3);
     const buf = new Uint8Array(bep * k);
     buf[0] = k - (bytes.length % k);

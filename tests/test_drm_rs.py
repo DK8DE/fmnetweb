@@ -244,7 +244,7 @@ def test_boundary_sizes():
         const enc = R.rsEncodeFile(padded, lvl, 'jpg');
         const dec = R.rsDecodeFile(enc, lvl, {segSize: 116, missing: []});
         const m = padded.length % k;
-        const ok = dec.ok && eq(dec.bytes, padded) && eq(dec.bytes.subarray(0, size), src) && (m === 0 || m <= k - 7);
+        const ok = dec.ok && eq(dec.bytes, padded) && eq(dec.bytes.subarray(0, size), src) && m >= k - 127 && m <= k - 7;
         if (!ok) bad.push([lvl, rr, pad, dec.ok, dec.ok && dec.bytes.length]);
       }
     }
@@ -253,10 +253,74 @@ def test_boundary_sizes():
 
 
 def test_safe_size_values():
+    # RS2 (k = 192): Fenster r' in [65, 185]
     r = run_drm(PRELUDE + """
-    out([R.rsSafeSize(3 * 192, 2), R.rsSafeSize(3 * 192 + 1, 2), R.rsSafeSize(3 * 192 + 185, 2),
-         R.rsSafeSize(3 * 192 + 186, 2), R.rsSafeSize(3 * 192 + 191, 2), R.rsSafeSize(0, 4)]);""")
-    assert r == [0, 0, 0, 6, 1, 0]
+    out([R.rsSafeSize(3 * 192, 2), R.rsSafeSize(3 * 192 + 1, 2), R.rsSafeSize(3 * 192 + 64, 2),
+         R.rsSafeSize(3 * 192 + 65, 2), R.rsSafeSize(3 * 192 + 185, 2), R.rsSafeSize(3 * 192 + 186, 2),
+         R.rsSafeSize(3 * 192 + 191, 2), R.rsSafeSize(0, 4)]);""")
+    assert r == [65, 64, 1, 0, 0, 71, 66, 1]
+
+
+def test_safe_size_window_minimal():
+    # Für jede Größe 0..3k und alle Stufen: size' >= size, 7 <= k - size' mod k <= 127, size' minimal.
+    r = run_drm(PRELUDE + """
+    const bad = [];
+    for (const lvl of [1, 2, 3, 4]) {
+      const k = R.RS_K[lvl];
+      for (let size = 0; size <= 3 * k; size++) {
+        const pad = R.rsSafeSize(size, lvl), s2 = size + pad;
+        const win = (n) => { const b0 = k - (n % k); return b0 >= 7 && b0 <= 127; };
+        let minimal = true;
+        for (let n = size; n < s2; n++) if (win(n)) { minimal = false; break; }
+        if (!(pad >= 0 && win(s2) && minimal)) bad.push([lvl, size, pad]);
+      }
+    }
+    out(bad);""")
+    assert r == []
+
+
+def _qsstv_size(byte0, bep, k, signed_char):
+    """QSSTV reedsolomoncoder.cpp:158-169 mit expliziter char-Semantik (Python-Transkription, kein C-Lauf)."""
+    b = byte0 - 256 if signed_char and byte0 >= 128 else byte0
+    coded = bep * k - b                      # Z. 158
+    return min(coded, bep * k - 7)           # right(len-7).left(coded) (Z. 168-169)
+
+
+def test_qsstv_reads_padded_size_exactly():
+    # Mit rsSafeSize aufgefüllte Dateien liest QSSTV auf x86 (signed char) und ARM (unsigned char) exakt.
+    # Gegenprobe: ohne Auffüllung liefert QSSTV bei size mod k > k-7 und auf x86 bei Byte0 >= 128 Nullbytes zu viel.
+    r = run_drm(PRELUDE + """
+    const res = [];
+    for (const lvl of [1, 2, 3, 4]) {
+      const k = R.RS_K[lvl];
+      for (let size = 0; size <= 3 * k; size++) {
+        const p = R.rsSafeSize(size, lvl), s2 = size + p;
+        const enc = R.rsEncodeFile(new Uint8Array(s2), lvl, 'jpg');
+        const bep = Math.ceil(enc.length / 255);
+        // Präfix: Byte j von Codewort 0 steht an Position j*bep
+        res.push([lvl, size, p, enc[0], enc[bep] + 256 * enc[2 * bep], bep, enc.length]);
+      }
+    }
+    out(res);""")
+    assert r
+    for lvl, size, pad, byte0, bep_p, bep, enclen in r:
+        k = {1: 224, 2: 192, 3: 160, 4: 128}[lvl]
+        s2 = size + pad
+        assert bep_p == bep and enclen == bep * 255
+        for signed in (True, False):
+            assert _qsstv_size(byte0, bep, k, signed) == s2, (lvl, size, s2, signed)
+    # Gegenprobe: unser Auffüllen ist nötig (Größe k*3 ohne Auffüllen wird auf x86 falsch gelesen)
+    k = 192
+    assert _qsstv_size(192, 4, k, True) != 3 * k
+    assert _qsstv_size(192, 4, k, False) == 3 * k
+
+
+def test_encode_refuses_oversize():
+    r = run_drm(PRELUDE + """
+    let msg = null;
+    try { R.rsEncodeFile(new Uint8Array(0xFFFF * 128 + 1), 4, 'jpg'); } catch (e) { msg = e.name; }
+    out(msg);""")
+    assert r == "RangeError"
 
 
 def test_unpadded_sizes_exact():
