@@ -111,3 +111,34 @@ gemessen: -31 bis -43 dB statt -28 bis -32 dB). Der Nutzteil bleibt unberührt, 
 etwa 0,9. Offen ist, ob Empfänger mit Schutzlückenkorrelation (QSSTV, EasyPal) dadurch schlechter synchronisieren.
 Prüfung: QSSTV und EasyPal synchronisieren und decodieren mit und ohne Formung (`shapeFrac: 0`) gleich gut.
 Stelle: `OfdmTx#_shape` in `drm/drm-ofdm-tx.js`.
+
+### RS-PARITY
+
+Frage: Stimmen die Konventionen der Reed-Solomon-Schicht mit QSSTV und EasyPal überein? Dazu gehören
+die Paritätsreihenfolge (Parität `bb[0..]` direkt hinter den Daten, Karns `encode_rs` mit `data[k-1]` zuerst
+geschoben), die erste Wurzel B0 = 1 mit PRIM = 1 über GF(2^8)/0x11D, die Lage des 7-Byte-Präfixes
+(`[k − size mod k, bep & 0xFF, bep >> 8, ext0, ext1, ext2, 0]` vor den Dateidaten) und die Transposition
+(Byte p = j·bep + i ist Byte j von Codewort i, Richtung „ENCODE“ von `distribute`).
+Gegen Karns `rs.cpp` und eine Transkription von `reedSolomonCoder::encode` ist das bytegenau geprüft
+(Festwerte in `tests/test_drm_rs.py`, Quelle `tests/data/rs_ref.c`); offen bleibt, ob ein echter EasyPal-Sender
+dieselben Dateien erzeugt (offene Frage 6). Der QSSTV-Encoder ist bei Dateien kleiner als k−7 Byte selbst
+fehlerhaft (Puffer kürzer als ein Codewort); wir füllen dort mit Nullen auf.
+Prüfung: Dieselbe Datei mit QSSTV und mit uns als `.rsN` kodieren und bytegleich vergleichen. Ein EasyPal-`.rs2`
+in unserem Empfänger und ein von uns erzeugtes `.rsN` in QSSTV und EasyPal öffnen.
+Stelle: `encodeRs`, `rsEncodeFile` und `transpose` in `drm/drm-rs.js`.
+
+### RS-SIZE
+
+Frage: Wie bestimmen QSSTV und EasyPal die Dateigröße beim Dekodieren? QSSTV rechnet `bep·k − Byte0`
+(`reedsolomoncoder.cpp:158`) und schneidet mit `left(coded_file_size)` (Z. 169). Das ist für `size mod k == 0` und
+`size mod k ≤ k−7` richtig. Für `size mod k > k−7` ist `bep` um eins größer, und die Rechnung überschreitet die
+Dateigröße um `k−6` bis `k−1` Byte; `left()` begrenzt auf `bep·k − 7`, es entstehen angehängte Nullbytes.
+Zusätzlich ist `(int)tr_buf[0]` (Z. 158) bei vorzeichenbehaftetem `char` für `Byte0 ≥ 128` negativ; dann ist die
+Größe um 256 zu hoch und wird ebenfalls auf `bep·k − 7` begrenzt (ein Nullbyte-Schwanz fast jeder Datei auf x86).
+Bei JPEG stören angehängte Nullen nach dem EOI-Marker nicht. Unser Sender füllt trotzdem (`rsSafeSize`) Dateien mit
+`size mod k > k−7` mit `k − size mod k` Bytes nach dem EOI auf, damit die Größe ein Vielfaches von k wird und QSSTV
+(ohne Vorzeichenfehler, z. B. ARM) und EasyPal die Größe exakt treffen. Unser Decoder rechnet exakt
+(`bep·k − 7 − ((Byte0 − 7) mod k)`) und liest deshalb auch Dateien von Sendern ohne Auffüllung.
+Offen: wie EasyPal selbst die Größe bestimmt und ob unsere Auffüllung dort stört.
+Prüfung: JPEGs mit `size mod k` in {k−6 … k−1} und {0, 1} als `.rs2` an QSSTV und EasyPal senden (WAV) und die
+empfangene Dateigröße vergleichen. Stelle: `rsSafeSize` und `rsDecodeFile` in `drm/drm-rs.js`.
