@@ -74,6 +74,19 @@
   const LVL_BACK_MS = 24;      // ein Opus-Rahmen (20 ms) plus Filter vor dem Einschwingen
   const LVL_FWD_MS = 4;
   const LVL_MIN_N = 4;         // ab so vielen Samples außerhalb des Pegels
+  // Der Betrag relativ zum Pegel wird nur mit LVL_DEEP, LVL_LO und LVL_HI verglichen:
+  // gespeichert wird deshalb nur die Klasse (1 Byte statt 4 je Sample)
+  const AM_DEEP = 0;           // < LVL_DEEP
+  const AM_LOW = 1;            // LVL_DEEP … < LVL_LO
+  const AM_OK = 2;             // LVL_LO … LVL_HI
+  const AM_HIGH = 3;           // > LVL_HI
+  function amClass(r) {
+    const v = Math.fround(r);  // wie früher als Float32 gespeichert und verglichen
+    return v < LVL_DEEP ? AM_DEEP : v < LVL_LO ? AM_LOW : v > LVL_HI ? AM_HIGH : AM_OK;
+  }
+  const BUF_MIN = 1 << 16;     // Mindestgröße der Frequenzspur (Samples)
+  const RESERVE_FRAC = 0.02;   // Bildbeginn: Platz für das ganze Bild plus Takt-Reserve
+  const RESERVE_MS = 2000;     // ... und Nachlauf
   // Frequenzausreißer: weit außerhalb aller SSTV-Töne (Sync 1200, Weiß 2300 Hz) und
   // des Überschwingens an Tonsprüngen; gemessen im Ersatzrahmen −4900 … 9900 Hz
   const PIX_MIN = 600;
@@ -123,8 +136,8 @@
       this.rp = 0;
       this.osc = 0;
       this.pi = 0; this.pq = 0;
-      this.fr = new Float32Array(1 << 16);
-      this.am = new Float32Array(1 << 16);         // Betrag relativ zum laufenden Pegel
+      this.fr = new Float32Array(BUF_MIN);
+      this.am = new Uint8Array(BUF_MIN);            // Pegelklasse (amClass)
       this.lvl = 0;
       this.off = 0;                                 // absoluter Index von fr[0]
       this.len = 0;                                 // absolutes Ende der Frequenzspur
@@ -170,7 +183,7 @@
         this.fr[k - this.off] = F_CENTER + Math.atan2(im, re) * k2f;
         const mag = Math.sqrt(i * i + q * q);
         if (this.lvl === 0) this.lvl = mag;
-        this.am[k - this.off] = this.lvl > 0 ? mag / this.lvl : 1;
+        this.am[k - this.off] = amClass(this.lvl > 0 ? mag / this.lvl : 1);
         // Pegel langsam nachführen, Ausreißer nur begrenzt
         this.lvl += (Math.min(Math.max(mag, 0.5 * this.lvl), 2 * this.lvl) - this.lvl) / LVL_TC;
         this.len = k + 1;
@@ -183,12 +196,24 @@
       if (need <= this.fr.length) return;
       let cap = this.fr.length;
       while (cap < need) cap *= 2;
+      this.resize(cap);
+    }
+
+    // Puffer auf cap Samples umlegen (Inhalt bis len bleibt)
+    resize(cap) {
+      const used = this.len - this.off;
       const a = new Float32Array(cap);
-      a.set(this.fr.subarray(0, this.len - this.off));
+      a.set(this.fr.subarray(0, used));
       this.fr = a;
-      const b = new Float32Array(cap);
-      b.set(this.am.subarray(0, this.len - this.off));
+      const b = new Uint8Array(cap);
+      b.set(this.am.subarray(0, used));
       this.am = b;
+    }
+
+    // Bildbeginn: Platz bis absEnd einmal anlegen, ohne Verdoppeln während des Bildes
+    reserve(absEnd) {
+      const need = Math.ceil(absEnd - this.off);
+      if (need > this.fr.length) this.resize(need);
     }
 
     // Ältere Daten verwerfen (nur im Leerlauf), Puffer bleibt klein
@@ -198,6 +223,13 @@
       this.fr.copyWithin(0, drop, this.len - this.off);
       this.am.copyWithin(0, drop, this.len - this.off);
       this.off += drop;
+      // Nach einem langen Bild wieder verkleinern
+      const used = this.len - this.off;
+      if (this.fr.length > BUF_MIN && used < this.fr.length / 4) {
+        let cap = BUF_MIN;
+        while (cap < 2 * used) cap *= 2;
+        if (cap < this.fr.length) this.resize(cap);
+      }
     }
 
     f(k) { return this.fr[k - this.off]; }
@@ -235,17 +267,17 @@
       const e1 = Math.min(this.len, s1 + run + 1);
       const fault = new Uint8Array(e1 - e0);
       for (let k = e0; k < e1; k++) {
-        const r = this.am[k - this.off];
+        const c = this.am[k - this.off];
         const f = this.fr[k - this.off];
-        if ((r < LVL_LO || r > LVL_HI) && (f < PIX_MIN || f > PIX_MAX)) fault[k - e0] = 1;
+        if (c !== AM_OK && (f < PIX_MIN || f > PIX_MAX)) fault[k - e0] = 1;
       }
       for (let k = e0; k < e1;) {             // Pegellöcher
-        if (!(this.am[k - this.off] < LVL_LO)) { k++; continue; }
+        if (this.am[k - this.off] > AM_LOW) { k++; continue; }
         let m = k, spike = false, deep = false;
-        for (; m < e1 && this.am[m - this.off] < LVL_LO; m++) {
+        for (; m < e1 && this.am[m - this.off] <= AM_LOW; m++) {
           const f = this.fr[m - this.off];
           if (f < PIX_MIN || f > PIX_MAX) spike = true;
-          if (this.am[m - this.off] < LVL_DEEP) deep = true;
+          if (this.am[m - this.off] === AM_DEEP) deep = true;
         }
         if ((m - k <= run && deep) || spike) fault.fill(1, k - e0, m - e0);
         k = m;
@@ -473,6 +505,7 @@
         rgba: new Uint8ClampedArray(mode.width * mode.height * 4),
       };
       for (let i = 3; i < this.img.rgba.length; i += 4) this.img.rgba[i] = 255;
+      this.reserve(this.img.t0 + mode.lines * P0 * (1 + RESERVE_FRAC) + this.ms(RESERVE_MS));
       this.state = 'rx';
       this.onStart({ mode: mode, y0: p0 * mode.rows, blind: !!blind });
     }
