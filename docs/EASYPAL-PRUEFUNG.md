@@ -72,3 +72,15 @@ Leerzeichen), und wie behandeln sie Zeichen jenseits der 9? Wir senden NUL und e
 NUL und Leerzeichen; längere Rufzeichen werden auf 9 Zeichen gekürzt.
 Prüfung: wie oben, mit Rufzeichen unterschiedlicher Länge (z. B. `DF6AX`, `DL1ABCD-12`). Stelle: `encodeFac` und
 `CallsignAssembler` in `drm/drm-fac.js`.
+
+### MLC-MAPPING
+
+Frage: Stimmen die Multilevel-Codierung des MSC und das SM-Mapping mit QSSTV und EasyPal überein? Offen sind
+die Aufteilung des verwürfelten Bitstroms auf die Ebenen (Ebene 0 zuerst, je M_j Bit, nur Teil B), die Füllbits
+hinter den Nutzbytes (bei uns 0, verwürfelt wird über alle Summe-M-Bits), die Richtung des Bitinterleavers
+(aus[k] = ein[Π(k)], t0 = 21 bzw. 13/21 bzw. ohne/13/21), die Lage der Ebenen im Konstellationsindex
+(Ebene 0 = höchstwertiges Indexbit, `QAM_MAP`-Zeile = Index) und die Zuordnung zu I und Q (Bit 2i → I, Bit 2i+1 → Q).
+Intern sind Encoder und Multistage-Decoder selbstkonsistent und gegen eine unabhängige Nachrechnung der Kette
+im Test geprüft, die Lage im Strom nicht.
+Prüfung: WAV-Datei von QSSTV und EasyPal in allen drei QAM-Stufen empfangen und umgekehrt (MSC-CRC der Pakete
+muss stimmen). Stelle: `bytesToBits` und `mlcEncode` in `drm/drm-mlc.js`.
