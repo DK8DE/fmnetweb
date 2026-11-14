@@ -14,9 +14,11 @@ import tempfile
 import pytest
 
 from fmnetweb import opus
-from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js_bytes, test_image
+from tests import test_sstv_decode as tdec
+from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js_bytes
 
-SIZES = {"robot36": (320, 240), "martin1": (320, 256)}
+OLD = ["robot36", "martin1"]
+NEW = ["martin2", "scottie1", "robot24", "bw8", "pd120", "p3", "mp73"]
 PROFILES = {
     "voice": dict(application=opus.OPUS_APPLICATION_VOIP, bitrate=opus.BITRATE),
     "sstv": dict(application=opus.OPUS_APPLICATION_AUDIO, bitrate=opus.SSTV_BITRATE),
@@ -34,7 +36,7 @@ def _opus():
 
 def ref(mode: str) -> bytes:
     if mode not in _ref:
-        _ref[mode] = test_image(*SIZES[mode])
+        _ref[mode] = tdec.ref(mode)   # Größe und Graustufen aus der Modustabelle
     return _ref[mode]
 
 
@@ -73,7 +75,7 @@ def run(mode: str, profile: str, loss: float = 0.0, factor: float = 1.0) -> dict
         os.unlink(path)
     assert len(r["done"]) == 1, r["starts"]
     d = r["done"][0]
-    w, h = SIZES[mode]
+    w, h = tdec.size(mode)
     edges = [abs(c - w // 2) <= 2 for c in edge_columns(d["rgba"], w, h)]
     res = {"mad": mean_abs_diff(d["rgba"], ref(mode)), "edges": sum(edges) / len(edges),
            "slant": d["slantPpm"], "rgba": d["rgba"]}
@@ -88,7 +90,7 @@ def _voice_xfail(profile: str):
         pytest.xfail("nur Messung: Sprachprofil")
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", OLD + NEW)
 @pytest.mark.parametrize("profile", ["sstv", "voice"])
 def test_opus_clean(mode, profile):
     r = run(mode, profile)
@@ -97,7 +99,7 @@ def test_opus_clean(mode, profile):
     assert r["edges"] == 1.0
 
 
-@pytest.mark.parametrize("mode", ["robot36", "martin1"])
+@pytest.mark.parametrize("mode", OLD + NEW)
 @pytest.mark.parametrize("profile", ["sstv", "voice"])
 def test_opus_loss_2pct_plc(mode, profile):
     r = run(mode, profile, loss=0.02)
