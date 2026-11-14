@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.8.2 · Frank, DF6AX · Lamspringe  
+Version 1.9.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -176,16 +176,48 @@ sudo udevadm control --reload-rules
 
 **SSTV-Bilder senden und empfangen**
 
-Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft nur auf TG 26599.
+Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft auf den beiden SSTV-TGs 26599 und 265990.
 
-- Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf TG 26599 und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
-- Ein roter, pulsierender Punkt am Reiter "📷 SSTV" zeigt, dass gerade jemand auf TG 26599 sendet, auch wenn du auf einer anderen TG bist. Fährst du mit der Maus darüber, steht dort das Rufzeichen. In "Jetzt aktiv" erscheint TG 26599 nicht.
-- Empfang: Sendet jemand auf TG 26599 ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf TG 26599, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Erkannt werden Robot36, Robot72 und Martin M1, wie bei MMSSTV. Schaltest du mitten in ein Bild hinein, wird der Rest trotzdem an der richtigen Stelle aufgebaut; der verpasste obere Teil bleibt schwarz. Das klappt auch beim zweiten Bild im selben Durchgang und wenn der Sender mitten im Bild den Modus wechselt; ist die Lage unbekannt, wird der Rest am Ende unten ins Bild gesetzt. Sendet jemand einen Modus, den FMNetWeb nicht kann, steht unter dem Bild z. B. "Modus nicht unterstützt: Scottie S1 (VIS 60)".
-- "SSTV-Töne stumm" (unter dem Empfangsbild): schaltet den Lautsprecher nur ab, solange ein SSTV-Signal läuft, vom VIS-Vorspann bis zum Bildende. Sprache auf TG 26599 bleibt hörbar, das Bild wird trotzdem empfangen. Die Einstellung gilt für dieses Gerät und bleibt gespeichert.
-- Senden: "Bild wählen", Modus wählen (voreingestellt ist Martin M1 mit knapp 2 Minuten, Robot36 dauert 37 Sekunden) und "Senden" drücken. Die Vorschau zeigt genau das Bild, das gesendet wird: auf das richtige Format zugeschnitten und, wenn eingeschaltet, mit deinem Rufzeichen oben links. Im Textfeld darunter kannst du zusätzlich einen kurzen Text eingeben (bis 40 Zeichen, z. B. "73 de DL1ABC · JO51"); er erscheint unten mittig im Bild und bleibt für die nächste Sendung gespeichert. Gesendet wird nur, wenn gerade niemand auf TG 26599 spricht. "Abbrechen" beendet die Sendung sofort.
+- Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf die gewählte SSTV-TG (beim ersten Mal 26599) und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
+- Zwei TGs: Oben in der Empfangskarte schaltest du zwischen TG 26599 und TG 265990 um. Die gewählte TG gilt für Empfang und Senden. Sendet jemand auf der anderen TG, erscheint ein Hinweis mit einem Knopf zum Umschalten; automatisch springt FMNetWeb nicht.
+- Ein roter, pulsierender Punkt am Reiter "📷 SSTV" zeigt, dass gerade jemand auf einer der beiden SSTV-TGs sendet, auch wenn du auf einer anderen TG bist. Fährst du mit der Maus darüber, steht dort das Rufzeichen. In "Jetzt aktiv" erscheinen die SSTV-TGs nicht.
+- Empfang: Sendet jemand auf der gewählten TG ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf einer SSTV-TG, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Den Modus erkennt FMNetWeb selbst am VIS-Vorspann (bei MP mit 16-Bit-VIS), du musst nichts einstellen. Schaltest du mitten in ein Bild hinein, wird der Rest trotzdem an der richtigen Stelle aufgebaut; der verpasste obere Teil bleibt schwarz. Das klappt für alle Modi, auch beim zweiten Bild im selben Durchgang und wenn der Sender mitten im Bild den Modus wechselt; ist die Lage unbekannt, wird der Rest am Ende unten ins Bild gesetzt. Gehen durch Paketverlust einzelne Zeilen verloren, werden die Lücken im Bild ausgebessert. Sendet jemand einen Modus, den FMNetWeb nicht kann, steht unter dem Bild z. B. "Modus nicht unterstützt: ... (VIS 12)".
+- "SSTV-Töne stumm" (unter dem Empfangsbild): schaltet den Lautsprecher nur ab, solange ein SSTV-Signal läuft, vom VIS-Vorspann bis zum Bildende. Sprache auf den SSTV-TGs bleibt hörbar, das Bild wird trotzdem empfangen. Die Einstellung gilt für dieses Gerät und bleibt gespeichert.
+- Senden: "Bild wählen", Modus wählen und "Senden" drücken. Die Modusliste ist nach Familie gruppiert (Tabelle unten) und die Wahl bleibt auf diesem Gerät gespeichert; voreingestellt ist Martin M1 mit knapp 2 Minuten, Robot36 dauert 37 Sekunden. Die Vorschau zeigt genau das Bild, das gesendet wird: auf das richtige Format zugeschnitten und, wenn eingeschaltet, mit deinem Rufzeichen oben links. Im Textfeld darunter kannst du zusätzlich einen kurzen Text eingeben (bis 40 Zeichen, z. B. "73 de DL1ABC · JO51"); er erscheint unten mittig im Bild und bleibt für die nächste Sendung gespeichert. Gesendet wird nur, wenn gerade niemand auf der gewählten TG spricht. "Abbrechen" beendet die Sendung sofort.
+- Kamera: Neben "Bild wählen" gibt es "Kamera". Sie zeigt ein Live-Bild in der Sendevorschau; "Auslösen" hält es an, danach geht es weiter wie bei einem gewählten Bild (Rufzeichen, Text). Hat das Gerät mehrere Kameras, kannst du eine auswählen; die Wahl bleibt gespeichert. Es ist die Kamera des Geräts, auf dem der Browser läuft, und der Browser fragt dich vorher nach der Erlaubnis. Die Kamera wird nach "Auslösen", "Abbrechen", beim Verlassen der Ansicht und beim Sendestart wieder freigegeben. Mögliche Meldungen: "Kamera nicht freigegeben" (Erlaubnis fehlt), "Keine Kamera gefunden", "Kamera nicht verfügbar" (z. B. von einem anderen Programm belegt).
 - Lass den Bildschirm während des Sendens an und die Seite geöffnet.
-- Galerie: die letzten 20 Bilder, empfangene und eigene ("gesendet"). Antippen zeigt das Bild groß, "Speichern" lädt es als PNG herunter. Die Galerie gibt es nur in diesem Browser auf diesem Gerät.
-- Ist die maximale Sendezeit in den Einstellungen kürzer als ein Bild, ist dieser Modus gesperrt.
+- Galerie: die letzten 20 Bilder, empfangene und eigene ("gesendet"). Jedes Bild trägt die TG, auf der es kam, auch im Dateinamen. Antippen zeigt das Bild groß, "Speichern" lädt es als PNG herunter. Die Galerie gibt es nur in diesem Browser auf diesem Gerät.
+- Ist die maximale Sendezeit in den Einstellungen kürzer als ein Bild, ist dieser Modus gesperrt. Die Dauern in der Tabelle sind die reinen Bildzeiten ohne Vorspann.
+- EasyPal (digitale Dateiübertragung) folgt später als eigener Teil.
+
+**Unterstützte Modi** (Empfang und Senden):
+
+| Familie | Modus | Auflösung | Dauer |
+|---|---|---|---|
+| Robot | Robot36 | 320×240 | 37 s |
+| Robot | Robot72 | 320×240 | 1 min 13 s |
+| Robot | Robot24 | 160×120 | 25 s |
+| Schwarzweiß | B/W 8 | 160×120 | 9 s |
+| Schwarzweiß | B/W 12 | 160×120 | 13 s |
+| Martin | Martin M1 | 320×256 | 1 min 55 s |
+| Martin | Martin M2 | 320×256 | 59 s |
+| Scottie | Scottie S1 | 320×256 | 1 min 51 s |
+| Scottie | Scottie S2 | 320×256 | 1 min 12 s |
+| Scottie | Scottie DX | 320×256 | 4 min 30 s |
+| PD | PD50 | 320×256 | 51 s |
+| PD | PD90 | 320×256 | 1 min 31 s |
+| PD | PD120 | 640×496 | 2 min 07 s |
+| PD | PD160 | 512×400 | 2 min 42 s |
+| PD | PD180 | 640×496 | 3 min 08 s |
+| PD | PD240 | 640×496 | 4 min 09 s |
+| PD | PD290 | 800×616 | 4 min 50 s |
+| Pasokon | Pasokon P3 | 640×496 | 3 min 24 s |
+| Pasokon | Pasokon P5 | 640×496 | 5 min 05 s |
+| Pasokon | Pasokon P7 | 640×496 | 6 min 47 s |
+| MP | MP73 | 320×256 | 1 min 14 s |
+| MP | MP115 | 320×256 | 1 min 57 s |
+| MP | MP140 | 320×256 | 2 min 21 s |
+| MP | MP175 | 320×256 | 2 min 57 s |
 
 ![SSTV-Ansicht am PC: links Empfang eines Testbildes, rechts Senden mit Vorschau und Galerie](docs/img/fmnetweb-pc-sstv.png)  
 *SSTV-Ansicht: Empfang läuft (links), Vorschau des eigenen Bildes und Galerie (rechts).*
