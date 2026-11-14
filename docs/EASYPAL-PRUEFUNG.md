@@ -165,6 +165,9 @@ Frage: Stimmt die Bitbelegung des MOT-Headers mit QSSTV und EasyPal überein? Ke
 13 Bit, ContentType 6 Bit = 2, ContentSubType 9 Bit = 1), dann TriggerTime (PLI 2, ID 5, 4 Byte 0), VersionNumber (PLI 1,
 ID 6, 1 Byte 0) und ContentName (PLI 3, ID 12, Länge in 7 Bit, Zeichensatzbyte 0, Name höchstens 80 Zeichen).
 Das ist nach Ref. §2.4 aus `DABMOT.cpp:182-286` gelesen und nur gegen unsere eigene Auslegung getestet.
+Bei Segmentgrößen unter 97 Byte (z. B. 4-QAM) passt ein 80 Zeichen langer Name nicht in ein Header-Segment; `buildPackets`
+kürzt ihn dann auf Segmentgröße − 17 Zeichen und lässt dabei das Suffix `.rsN` stehen (der Empfänger liest daran die
+RS-Stufe). Der Standardname (29 Zeichen) passt in jedes Profil.
 Prüfung: WAV in QSSTV und EasyPal laden: Dateiname und Größe müssen erscheinen. Stelle: `motHeader` in `drm/drm-mot-tx.js`.
 
 ### MOT-SEGMENT
@@ -184,7 +187,9 @@ Run-in als „Header, letztes Segment, Segment 0, 1, …“ bis 24 Segmenteintr�
 nicht), dann alle Segmente mit Header und letztem Segment vor jedem 50. Segment (auch vor Segment 0), dann den Run-out
 mit 10 Segmenteinträgen und zuletzt 5 Zusatzrahmen im Wechsel Header / letztes Segment (H, L, H, L, H), die den
 Zellinterleaver leeren. Die Zählweise passt in allen fünf Beispielen der Ref. §2.5 auf ±1 s (20 000 Byte, mit und ohne
-RS2), einen Bit-Vergleich gibt es nicht (offene Frage 7). Bei weniger als 24 Segmenten läuft der Run-in mehrfach um.
+RS2), einen Bit-Vergleich gibt es nicht (offene Frage 7). Bei weniger als 24 Segmenten läuft der Run-in mehrfach um. Der Inhalt der 5 Zusatzrahmen (Wechsel H / L) ist durch
+den QSSTV-Quelltext nicht belegt (dort steht nur `extraBlocks = 5`); er ist unsere Wahl.
+Hinweis: `transportId('bsr.bin') = 46376` ist unser Hash, nicht die TID, die QSSTV für seinen BSR verwendet (0…2).
 Prüfung: Dauer und Reihenfolge einer QSSTV-Aufnahme (WAV) mit unserer vergleichen; ein Empfänger, der erst nach dem
 Run-in einsteigt, muss das Bild mit RS2 vollständig lesen. Stelle: `carousel` in `drm/drm-mot-tx.js`.
 
@@ -196,3 +201,17 @@ dem EOI-Marker), und gilt das auch für den vom Browser erzeugten JPEG-Strom (Ba
 und 3 der Referenz.
 Prüfung: WAV mit `tools/drm-wav.py encode` erzeugen und in QSSTV („From file“) und EasyPal öffnen; in einer Test-TG ohne Funk
 nur lokal mit dem Fake-Reflektor das Dashboard prüfen. Stelle: `fileName` in `drm/drm-tx.js`.
+
+### MOT-PPI
+
+Frage: Wie füllt ein Sender ein Datenpaket, dessen Datengruppe kürzer ist als die Paketnutzlast (letztes Segment, Header),
+wenn das Paket länger als 258 Byte ist? QSSTV (`DataDecoder.cpp:98-111`) setzt PPI = 1 und schreibt die Zahl der Nutzbytes
+(`iRemainSize / 8`) in ein 8-Bit-Feld; der Empfänger (`sourcedecoder.cpp:133-137`) liest `buffer[1]` als Länge. Das letzte
+Segment wird nicht aufgefüllt (`DABMOT.cpp:298-352`). Ab einer Datengruppe von 256 Byte läuft das Längenbyte über; das betrifft
+A/2,5/64-QAM (261 Byte High, 313 Byte Low), also erzeugt QSSTV dort selbst ein unlesbares kurzes Paket. Unser Sender
+verwendet PPI nur bis 255 Byte (sonst Ausnahme in `packet`). Kurze Segmente, deren Datengruppe 256 Byte oder mehr hätte,
+füllen wir innerhalb der Datengruppe mit Nullen auf die volle Größe auf (kein PPI); das Segmentgrößenfeld trägt die wahre Größe,
+die CRC-16 steht am Ende der aufgefüllten Gruppe. Offen ist, ob QSSTV und EasyPal solche Gruppen verwenden (Nullen hinter den
+`SegmentSize` Bytes) oder an der CRC-Lage scheitern.
+Prüfung: Bild in A/2,5/64-QAM mit kurzem letztem Segment (Datengruppe 256-312 Byte) als WAV in QSSTV und EasyPal laden; das
+letzte Segment muss ankommen. Stelle: `packet` und `padTo` in `drm/drm-mot-tx.js`.

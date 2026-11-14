@@ -58,8 +58,8 @@
   // INTEROP: MOT-SEGMENT – Feldfolge der Datengruppe (Flags 0/1/1/1, Typ 3|4, Continuity je Typ mod 16, Last und
   // Segmentnummer, TransportID-Feld, Segmentkopf mit Größe) und CRC-Byteordnung nur gegen Fremdsoftware prüfbar
   function dataGroup(o) {
-    const pl = o.payload, n = pl.length;
-    const dg = new Uint8Array(11 + n);
+    const pl = o.payload, n = pl.length, m = Math.max(n, o.padTo || 0);   // m: mit Nullen gefüllte Nutzlänge
+    const dg = new Uint8Array(11 + m);
     dg[0] = 0x70 | (o.type & 15);
     dg[1] = (o.cont & 15) << 4;
     dg[2] = ((o.last ? 1 : 0) << 7) | ((o.segNo >> 8) & 0x7F);
@@ -70,17 +70,23 @@
     dg[7] = (n >> 8) & 31;                           // Wiederholungszähler 0, Segmentgröße 13 Bit
     dg[8] = n & 0xFF;
     dg.set(pl, 9);
-    const c = CRC().crc16(dg.subarray(0, 9 + n));
-    dg[9 + n] = c >> 8;
-    dg[10 + n] = c & 0xFF;
+    const c = CRC().crc16(dg.subarray(0, 9 + m));
+    dg[9 + m] = c >> 8;
+    dg[10 + m] = c & 0xFF;
     return dg;
   }
 
   // DRM-Datenpaket (Ref. §2.2): genau frameBytes lang. Kürzere Datengruppen mit PPI = 1, Längenbyte und Nullen.
+  // INTEROP: MOT-PPI – QSSTV (DataDecoder.cpp:98-111, sourcedecoder.cpp:133-137) schreibt bei PPI = 1 die Zahl der
+  // Nutzbytes in EIN Byte (iRemainSize / 8, 8 Bit) und füllt den Rest; es füllt das letzte Segment nicht auf. Bei Paketen über 258
+  // Byte (A/2,5/64-QAM: 261 bzw. 313 Byte je Rahmen) läuft dieses Längenbyte bei Datengruppen ab 256 Byte über, und
+  // QSSTV selbst erzeugt dort ein unlesbares Paket. Wir verwenden PPI nur bis 255 Byte; längere kurze Segmente füllen wir
+  // in der Datengruppe mit Nullen auf volle Größe auf (Segmentgrößenfeld und CRC bleiben gültig, siehe dataGroup padTo).
   function packet(dg, frameBytes, cont) {
     const out = new Uint8Array(frameBytes), cap = frameBytes - 3;
     if (dg.length > cap) throw new RangeError('Datengruppe passt nicht in ein Paket');
     const ppi = dg.length < cap;
+    if (ppi && dg.length > 255) throw new RangeError('PPI-Längenbyte läuft über (' + dg.length + ' > 255)');
     out[0] = 0xC0 | (ppi ? 8 : 0) | (cont & 7);      // First 1, Last 1, ID 0
     if (ppi) { out[1] = dg.length; out.set(dg, 2); } else out.set(dg, 1);
     const c = CRC().crc16(out.subarray(0, frameBytes - 2));
@@ -120,18 +126,24 @@
   function buildPackets(body, name, profile) {
     const fb = root.FMNW_DRM_TABLES.frameBytes(profile), seg = segmentSize(fb);
     if (seg < 20) throw new RangeError('Profil zu klein für den MOT-Header');
-    const nm = String(name).slice(0, Math.min(MAXNAME, seg - 17));
+    // Zu lange Namen am Basisnamen kürzen, das Suffix .rsN bleibt (der Empfänger liest daran die RS-Stufe)
+    const full = String(name), lim = Math.min(MAXNAME, seg - 17), sm = /\.rs[1-4]$/.exec(full);
+    const nm = full.length <= lim ? full : sm ? full.slice(0, lim - sm[0].length) + sm[0] : full.slice(0, lim);
     const tid = transportId(nm), header = motHeader(body.length, nm);
     const n = segmentCount(body.length, fb), list = carousel(n);
-    const out = [];
+    const out = [], cap = fb - 3;
+    // Datengruppen, die mit PPI nicht darstellbar wären (Längenbyte > 255), auf volle Paketgröße auffüllen
+    const padTo = (len) => (len > 255 && len < cap ? cap - 11 : 0);
     let pc = 0, contH = 0, contB = 0;
     for (const e of list) {
       let dg;
       if (e.kind === 'H') {
-        dg = dataGroup({ type: 3, cont: contH++, segNo: 0, last: true, tid: tid, payload: header });
+        dg = dataGroup({ type: 3, cont: contH++, segNo: 0, last: true, tid: tid, payload: header,
+                         padTo: padTo(11 + header.length) });
       } else {
-        dg = dataGroup({ type: 4, cont: contB++, segNo: e.seg, last: e.seg === n - 1, tid: tid,
-                         payload: body.subarray(e.seg * seg, (e.seg + 1) * seg) });
+        const pl = body.subarray(e.seg * seg, (e.seg + 1) * seg);
+        dg = dataGroup({ type: 4, cont: contB++, segNo: e.seg, last: e.seg === n - 1, tid: tid, payload: pl,
+                         padTo: padTo(11 + pl.length) });
       }
       out.push(packet(dg, fb, pc++));
     }

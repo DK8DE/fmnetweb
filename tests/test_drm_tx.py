@@ -66,6 +66,50 @@ out(res);""")
     assert max(r["sizes"]) == 116 and set(r["types"]) == {3, 4}
 
 
+@pytest.mark.parametrize("prot,last", [(0, 246), (1, 250), (1, 298), (0, 245)])
+def test_ppi_long_packets(prot, last):
+    """A/2,5/64-QAM (261 bzw. 313 Byte je Rahmen): kurzes letztes Segment mit Datengruppe von 256 bis 312 Byte."""
+    r = run_drm("""const M = FMNW_DRM_MOTTX, T = FMNW_DRM_TABLES, C = FMNW_DRM_CRC;
+const p = { mode: 'A', so: 1, qam: 64, prot: %d, longIl: true }, fb = T.frameBytes(p), seg = fb - 14;
+const body = new Uint8Array(2 * seg + %d); for (let i = 0; i < body.length; i++) body[i] = (i * 13 + 5) & 255;
+const pk = M.buildPackets(body, 'DF6AX_20261115-120000.jpg.rs2', p);
+const got = new Map(), res = { fb: fb, seg: seg, ok: true, ppi: [], pad: 0, n: pk.length, lastDg: 0 };
+for (const x of pk) {
+  const c = C.crc16(x.subarray(0, x.length - 2));
+  if (x.length !== fb || x[x.length - 2] !== (c >> 8) || x[x.length - 1] !== (c & 255)) res.ok = false;
+  const ppi = (x[0] >> 3) & 1; res.ppi.push(ppi);
+  let dg;
+  if (ppi) { if (x[1] > 255 || 2 + x[1] > x.length - 2) res.ok = false; dg = x.subarray(2, 2 + x[1]);
+    for (let i = 2 + x[1]; i < x.length - 2; i++) if (x[i] !== 0) res.ok = false; }
+  else dg = x.subarray(1, x.length - 2);
+  const d = C.crc16(dg.subarray(0, dg.length - 2));
+  if (dg[dg.length - 2] !== (d >> 8) || dg[dg.length - 1] !== (d & 255)) res.ok = false;
+  if ((dg[0] & 15) !== 4) continue;
+  const no = ((dg[2] & 127) << 8) | dg[3], sz = ((dg[7] & 31) << 8) | dg[8];
+  if (no === 2) res.lastDg = dg.length;
+  if (dg.length !== 11 + sz) res.pad++;               // Füllung innerhalb der Datengruppe
+  got.set(no, dg.slice(9, 9 + sz));
+}
+const rb = new Uint8Array(body.length); let off = 0;
+for (let i = 0; i < 3; i++) { rb.set(got.get(i), off); off += got.get(i).length; }
+res.same = off === body.length && rb.every((v, i) => v === body[i]);
+out(res);""" % (prot, last))
+    assert r["ok"] and r["same"]
+    assert r["fb"] == (261 if prot == 0 else 313)
+    # Datengruppe des letzten Segments liegt im Bereich 256..312; sie wird nie mit überlaufendem Längenbyte gesendet
+    assert 256 <= 11 + last <= 312
+    assert r["lastDg"] == r["fb"] - 3 and r["pad"] > 0
+
+
+def test_name_truncation_keeps_rs_suffix():
+    r = run_drm("""const M = FMNW_DRM_MOTTX, p = FMNW_DRM_TX.PROFILE_DEFAULT;
+const pk = M.buildPackets(new Uint8Array(300), 'X'.repeat(120) + '.jpg.rs2', p);
+const x = pk[0], dg = (x[0] & 8) ? x.subarray(2, 2 + x[1]) : x.subarray(1, x.length - 2);
+const n = dg[9 + 15] - 1, nm = String.fromCharCode(...dg.subarray(9 + 17, 9 + 17 + n));
+out([n, nm.slice(-8), dg[0] & 15]);""")
+    assert r[0] == 80 and r[1].endswith(".rs2") and r[2] == 3
+
+
 def test_carousel_counts():
     r = run_drm("""const M = FMNW_DRM_MOTTX, N = 173, c = M.carousel(N);
 const s = (e) => e.kind === 'S', f = (e) => e.kind + (e.seg === undefined ? '' : e.seg);
