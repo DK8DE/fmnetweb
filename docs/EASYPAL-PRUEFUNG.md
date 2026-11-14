@@ -45,3 +45,12 @@ Frage: In welcher Byte-Reihenfolge steht die CRC-16 hinter Paket und MOT-Datengr
 Die Prüfsumme selbst ist gegen den Standardwert geprüft (`"123456789"` ergibt 0xD64E), die Reihenfolge
 im Datenstrom nicht.
 Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt. Stelle: `crc16` in `drm/drm-crc.js`.
+
+### CONV-ORDER
+
+Frage: Stimmen die Reihenfolge der vier Ausgänge je Schritt (B0..B3, Generatoren 133/171/145/133), die Lage
+der Punktierungsmaske (Bit j = B_j) und die Tail-Muster (ab idx = nCoded − nInfo·RY/RX − 12; beim FAC läuft
+das Hauptmuster durch den Tail) mit QSSTV und EasyPal überein? Intern sind Encoder und Viterbi
+selbstkonsistent und gegen die Generator-Impulsantwort geprüft, die Reihenfolge im Strom nicht.
+Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt (FAC-CRC und MSC-CRC müssen stimmen).
+Stelle: `GEN` und `makePuncture` in `drm/drm-conv.js`.
