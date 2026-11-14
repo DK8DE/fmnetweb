@@ -26,10 +26,13 @@ SOURCE_SUFFIXES = {".py", ".js", ".css", ".html", ".sh"}
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 
 
+VENDOR_DIR = ROOT / "fmnetweb/static/vendor"   # fremder Code mit eigener Lizenz (siehe vendor/*/LICENSE)
+
+
 def shipped_sources():
     for top in ("fmnetweb", "install"):
         for p in sorted((ROOT / top).rglob("*")):
-            if p.is_file() and p.suffix in SOURCE_SUFFIXES and "__pycache__" not in p.parts:
+            if p.is_file() and p.suffix in SOURCE_SUFFIXES and "__pycache__" not in p.parts                     and VENDOR_DIR not in p.parents:
                 yield p
 
 

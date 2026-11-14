@@ -10,6 +10,7 @@ import hmac
 import html
 import json
 import logging
+import mimetypes
 import os
 import plistlib
 import re
@@ -435,6 +436,8 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_post("/api/update/check", update_check)
     app.router.add_post("/api/update/install", update_install)
     app.router.add_get("/ws", ws_handler)
+    # Browser verlangen für instantiateStreaming application/wasm; nicht jedes System kennt .wasm
+    mimetypes.add_type("application/wasm", ".wasm")
     app.router.add_static("/static/", STATIC_DIR)
 
     # Statische Dateien jedes Mal nachfragen lassen (ETag/Last-Modified → 304):

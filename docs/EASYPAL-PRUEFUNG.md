@@ -254,3 +254,16 @@ ContentType oder andere Präfixe.
 Prüfung: Eine Hybrid-Sendung aus EasyPal oder QSSTV als WAV aufnehmen (nur lokal, nichts senden) und prüfen, dass unser
 Empfänger `hybrid` meldet. Eine normale Datei mit dem Namen `de_test.jpg` in QSSTV senden (WAV) und vergleichen, ob QSSTV
 sie ebenfalls als Hybrid behandelt. Stelle: `isHybrid` in `drm/drm-mot-rx.js`.
+
+### IMG-JP2
+
+Frage: Welchen Container verwenden EasyPal, QSSTV und die FM-Funknetz-App für JPEG 2000: JP2 mit Boxen (Signatur, `ftyp`,
+`jp2h`, `jp2c`) oder einen nackten J2K-Codestream (`FF 4F FF 51`), und mit welcher Endung? Offene Frage 2 der Referenz.
+Unser Empfang nimmt beides an: Der Typ wird an den ersten Bytes erkannt (nicht an der Endung), bei JP2 wird die Nutzlast der
+`jp2c`-Box (auch mit XLBox und Boxlänge 0) an den Decoder gegeben. Eine abgeschnittene Box oder ein Codestream ohne
+Endmarker (FF D9) wird als unvollständig abgelehnt und kommt nicht in die Galerie. Dekodiert werden 1, 3 oder 4 Komponenten
+mit 8 Bit; andere Bittiefen (z. B. 12 Bit) lehnt der Empfang ab. Bei RS-Dateien liegt hinter einem nackten Codestream
+Nullauffüllung, die vor dem Decoder abgeschnitten wird.
+Prüfung: `.jp2`- und `.jpg`-Aufnahmen von EasyPal und QSSTV als WAV durch den Empfang schicken (`tools/drm-wav.py`) und das
+Bild mit dem Original vergleichen; auffällig sind Bilder mit anderer Bittiefe oder Farbraum (YCC, Palette).
+Stelle: `jp2Codestream` in `drm/drm-image.js`.

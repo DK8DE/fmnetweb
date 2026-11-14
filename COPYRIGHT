@@ -17,3 +17,9 @@ Amateurfunk-Hinweis: Senden über das FM-Funknetz ist nur mit gültiger
 Amateurfunk-Zulassung und eigenem Zugang erlaubt.
 
 Das Protokoll orientiert sich an SvxLink (https://github.com/sm0svx/svxlink, GPL).
+
+Eingecheckter Fremdcode: Für JPEG-2000-Bilder im EasyPal-Empfang liegt unter
+fmnetweb/static/vendor/openjpeg/ der Decoder des npm-Pakets
+@cornerstonejs/codec-openjpeg 1.3.6 (Wrapper: MIT, Open Health Imaging Foundation;
+OpenJPEG: BSD-2-Clause, Universite catholique de Louvain u. a.). Lizenztexte und
+Herkunft stehen in fmnetweb/static/vendor/openjpeg/LICENSE und SOURCE.txt.

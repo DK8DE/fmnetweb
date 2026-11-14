@@ -1,0 +1,14 @@
+Paket:    @cornerstonejs/codec-openjpeg
+Version:  1.3.6 (npm)
+Inhalt:   OpenJPEG 2.x per Emscripten, nur der Decoder (kein Encoder, keine reine JS-Fassung)
+Abruf:    2026-11-14, unverändert, ohne Änderung am Inhalt
+Dateiliste: https://data.jsdelivr.com/v1/package/npm/@cornerstonejs/codec-openjpeg@1.3.6
+Lizenz:   siehe LICENSE in diesem Ordner (MIT für den Wrapper, BSD-2-Clause für OpenJPEG)
+
+Datei                         Bytes   Quelle
+openjpegwasm_decode.js        55759   https://cdn.jsdelivr.net/npm/@cornerstonejs/codec-openjpeg@1.3.6/dist/openjpegwasm_decode.js
+openjpegwasm_decode.wasm      260334  https://cdn.jsdelivr.net/npm/@cornerstonejs/codec-openjpeg@1.3.6/dist/openjpegwasm_decode.wasm
+
+SHA-256:
+8e6d4ea409ed817ee08aed0c440048616091781fce5b22b81c7cd850d80937b5  openjpegwasm_decode.js
+5aff4e65444480a402898fe7369a9d2bc77e8181f858fc0d10150b2dabf07dee  openjpegwasm_decode.wasm
