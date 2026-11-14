@@ -46,7 +46,8 @@
 
   const tone = (f, ms) => ({ f: f, ms: ms });
   const chan = (ch, ms) => ({ ch: ch, ms: ms });
-  const sumMs = (segs) => Math.round(segs.reduce((t, s) => t + s.ms, 0) * 1000) / 1000;
+  // auf 1 ns gerundet (nur Gleitkommarauschen weg, Pasokon P5: 614,0625 ms bleibt exakt)
+  const sumMs = (segs) => Math.round(segs.reduce((t, s) => t + s.ms, 0) * 1e6) / 1e6;
 
   // Robot36: Y in jeder Zeile, Chroma abwechselnd R-Y (gerade) / B-Y (ungerade)
   const ROBOT36 = {
@@ -166,9 +167,10 @@
     pd('pd120', 'PD120', 95, 640, 496, 121.6), pd('pd160', 'PD160', 98, 512, 400, 195.584),
     pd('pd180', 'PD180', 96, 640, 496, 183.04), pd('pd240', 'PD240', 97, 640, 496, 244.48),
     pd('pd290', 'PD290', 94, 800, 616, 228.8),
-    pasokon('p3', 'Pasokon P3', 113, 5.208, 1.042, 133.333),
-    pasokon('p5', 'Pasokon P5', 114, 7.813, 1.563, 200),
-    pasokon('p7', 'Pasokon P7', 115, 10.417, 2.083, 266.666),
+    // Pasokon: Sync, Porch und Kanal in Einheiten von 1/192 ms (exakt wie MMSSTV)
+    pasokon('p3', 'Pasokon P3', 113, 1000 / 192, 200 / 192, 25600 / 192),
+    pasokon('p5', 'Pasokon P5', 114, 1500 / 192, 300 / 192, 38400 / 192),
+    pasokon('p7', 'Pasokon P7', 115, 2000 / 192, 400 / 192, 51200 / 192),
     mp('mp73', 'MP73', 0x25, 140), mp('mp115', 'MP115', 0x29, 223),
     mp('mp140', 'MP140', 0x2A, 270), mp('mp175', 'MP175', 0x2C, 340),
   ];

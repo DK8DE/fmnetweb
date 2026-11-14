@@ -14,6 +14,17 @@ QSSTV_TIME = {
     "mp73": 72.9642, "mp115": 115.464, "mp140": 139.528, "mp175": 175.373,
 }
 
+# Periodenlänge in ms nach MMSSTV (PD, MP: zwei Bildzeilen je Periode). Schon
+# 0,001 ms Abweichung je Zeile macht über ein langes Bild sichtbare Schräglage.
+MMSSTV_LINE_MS = {
+    "martin2": 226.798, "scottie1": 428.22, "scottie2": 277.692, "scottiedx": 1050.3,
+    "robot24": 200, "bw8": 66.9, "bw12": 100,
+    "pd50": 388.16, "pd90": 703.04, "pd120": 508.48, "pd160": 804.416, "pd180": 754.24,
+    "pd240": 1000.0, "pd290": 937.28,
+    "p3": 409.375, "p5": 614.0625, "p7": 818.75,
+    "mp73": 570, "mp115": 902, "mp140": 1090, "mp175": 1370,
+}
+
 VIS8 = {
     "robot36": 8, "robot72": 12, "martin1": 44, "martin2": 40, "scottie1": 60,
     "scottie2": 56, "scottiedx": 76, "robot24": 4, "bw8": 2, "bw12": 6, "pd50": 93,
@@ -48,6 +59,19 @@ def test_durations_match_qsstv():
     got = dict(r)
     for mid, want in QSSTV_TIME.items():
         assert abs(got[mid] - want) <= want * 0.001, (mid, got[mid], want)
+
+
+def test_line_ms_match_mmsstv():
+    # lineMs (Decoder) und Summe der Segmente (Encoder) gegen MMSSTV
+    r = run_js("""
+      const M = FMNW_SSTV_MODES;
+      out(Object.values(M.MODES).map((m) => [m.id, m.lineMs,
+        [0, 1].map((p) => m.line(p).reduce((t, s) => t + s.ms, 0))]));""")
+    got = {mid: (line, sums) for mid, line, sums in r}
+    for mid, want in MMSSTV_LINE_MS.items():
+        line, sums = got[mid]
+        assert abs(line - want) <= 0.001, (mid, line, want)
+        assert all(abs(s - want) <= 0.001 for s in sums), (mid, sums, want)
 
 
 def test_vis_lookup():
