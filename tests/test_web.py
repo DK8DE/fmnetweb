@@ -1467,3 +1467,23 @@ async def test_state_contains_names_of_favorites_and_monitor(env):
     # Favoriten 262, 91, 9990 und Monitor 262, 9990 – Namen aus der TG-Datenbank
     assert st["tg_names"] == {"262": "Deutschland", "91": "Weltweit", "9990": "Echotest"}
     await ws.close()
+
+
+def test_sstv_js_helpers_only_used_in_their_block():
+    """Hilfsfunktionen des ersten Blocks von sstv.js sind in den anderen Blöcken nur über S erreichbar.
+
+    Regression: blockReason rief tgsOf direkt auf, das im Senden-Block nicht existiert
+    (ReferenceError beim Bildende, Bild erschien nicht)."""
+    import re
+    src = (Path(__file__).resolve().parent.parent / "fmnetweb/static/sstv.js").read_text(encoding="utf-8")
+    blocks = re.split(r"^\(function \(\) \{$", src, flags=re.M)[1:]
+    first = blocks[0]
+    helpers = [n for n in re.findall(r"^  function (\w+)\(", first, flags=re.M)]
+    assert "tgsOf" in helpers
+    for i, b in enumerate(blocks[1:], start=2):
+        own = set(re.findall(r"function (\w+)\(", b)) | set(re.findall(r"(?:const|let) (\w+) =", b))
+        for h in helpers:
+            if h in own:
+                continue
+            bare = re.findall(r"(?<![\w.])" + h + r"\(", b)
+            assert not bare, "Block %d ruft %s() ohne S. auf" % (i, h)
