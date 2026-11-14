@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import random
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, List
 
 import pytest
+
+from fmnetweb import opus
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "fmnetweb/static"
@@ -35,7 +38,7 @@ _DRM = {
     "drm_fac": ("drm-fac.js", "FAC"), "drm_mlc": ("drm-mlc.js", "MLC"),
     "drm_ofdm_tx": ("drm-ofdm-tx.js", "OFDM_TX"), "drm_rs": ("drm-rs.js", "RSC"),
     "drm_mot_tx": ("drm-mot-tx.js", "MOTTX"), "drm_tx": ("drm-tx.js", "TX"),
-    "drm_acquire": ("drm-acquire.js", "ACQUIRE"), "drm_track": ("drm-track.js", "TRACK"),
+    "drm_acquire": ("drm-acquire.js", "ACQ"), "drm_track": ("drm-track.js", "TRACK"),
     "drm_chanest": ("drm-chanest.js", "CHANEST"), "drm_frame": ("drm-frame.js", "FRAME"),
     "drm_mot_rx": ("drm-mot-rx.js", "MOT_RX"), "drm_rx": ("drm-rx.js", "RX"),
     "drm_image": ("drm-image.js", "IMAGE"),
@@ -208,3 +211,26 @@ def edge_columns(rgba: bytes, w: int, h: int) -> List[int]:
         best = max(range(1, w), key=lambda x: lum[x] - lum[x - 1])
         cols.append(best)
     return cols
+
+
+# Opus-Sendeprofile und der echte Opus-Weg (wie Pi -> Reflektor -> Pi) für die Qualitäts- und DRM-Tests:
+# 20-ms-Rahmen kodieren und wieder dekodieren, verlorene Rahmen per PLC wie auf dem Pi.
+PROFILES = {
+    "voice": dict(application=opus.OPUS_APPLICATION_VOIP, bitrate=opus.BITRATE),
+    "sstv": dict(application=opus.OPUS_APPLICATION_AUDIO, bitrate=opus.SSTV_BITRATE),
+}
+
+
+def through_opus(pcm: bytes, profile: str, loss: float = 0.0, seed: int = 1) -> bytes:
+    enc = opus.OpusEncoder(**PROFILES[profile])
+    dec = opus.OpusDecoder()
+    rnd = random.Random(seed)
+    out = bytearray()
+    n = len(pcm) // 640 * 640
+    for i in range(0, n, 640):
+        pkt = enc.encode(pcm[i:i + 640])
+        if loss and rnd.random() < loss:
+            out += dec.decode_lost(320)
+        else:
+            out += dec.decode(pkt)
+    return bytes(out)

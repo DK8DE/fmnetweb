@@ -8,24 +8,19 @@ from __future__ import annotations
 
 import json
 import os
-import random
 import tempfile
 
 import pytest
 
 from fmnetweb import opus
 from tests import sstv_js
-from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js_bytes
+from tests.sstv_js import PROFILES, decode, edge_columns, mean_abs_diff, run_js_bytes, through_opus  # noqa: F401
 
 OLD = ["robot36", "martin1"]
 NEW = ["martin2", "scottie1", "robot24", "bw8", "bw12", "pd120", "p3", "mp73"]
 # Ohne Verlust auch über das Sprachprofil zu halten; sonst dort nur Messung (mit
 # Verlust schwankt das Sprachprofil je nach Verlustmuster um die Schwelle)
 VOICE_MUST = {"robot36", "martin1", "bw8", "bw12"}
-PROFILES = {
-    "voice": dict(application=opus.OPUS_APPLICATION_VOIP, bitrate=opus.BITRATE),
-    "sstv": dict(application=opus.OPUS_APPLICATION_AUDIO, bitrate=opus.SSTV_BITRATE),
-}
 _ref: dict = {}
 _cache: dict = {}
 
@@ -41,21 +36,6 @@ def ref(mode: str) -> bytes:
     if mode not in _ref:
         _ref[mode] = sstv_js.ref(mode)   # Größe und Graustufen aus der Modustabelle
     return _ref[mode]
-
-
-def through_opus(pcm: bytes, profile: str, loss: float = 0.0, seed: int = 1) -> bytes:
-    enc = opus.OpusEncoder(**PROFILES[profile])
-    dec = opus.OpusDecoder()
-    rnd = random.Random(seed)
-    out = bytearray()
-    n = len(pcm) // 640 * 640
-    for i in range(0, n, 640):
-        pkt = enc.encode(pcm[i:i + 640])
-        if loss and rnd.random() < loss:
-            out += dec.decode_lost(320)
-        else:
-            out += dec.decode(pkt)
-    return bytes(out)
 
 
 def run(mode: str, profile: str, loss: float = 0.0, factor: float = 1.0) -> dict:

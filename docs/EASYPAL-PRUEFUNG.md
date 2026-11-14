@@ -25,12 +25,18 @@ Der QSSTV-Sender setzt ihn (`CellMappingTable.cpp`, Regel aus Mode D), der QSSTV
 nur für Mode D (`demodulator.cpp:670`).
 Prüfung: Aufnahme eines QSSTV- und eines EasyPal-Senders in Modus E gegen beide Varianten
 korrelieren (`RX_VARIANTS`). Stelle: `TX_VARIANT.eJump` in `drm/drm-tables.js`.
+Empfänger: Die Akquisition (`drm/drm-acquire.js`) nimmt beide Varianten an. Die ganzzahlige
+Frequenzsuche vergleicht Symbol s mit s−2, dort hebt sich der Sprung auf; die Feinzeit prüft
+beide Varianten und meldet die passende als `eJump` (im Test bei allen 8 `RX_VARIANTS` richtig).
 
 ### PILOT-B-TIMEREF
 
 Frage: Ist die letzte Zeitreferenz in Modus B 944 (QSSTV-Sender, `TableCarMap.h`) oder 950
 (QSSTV-Empfänger, `drm.cpp:39`)?
 Prüfung: wie oben. Stelle: `TX_VARIANT.bTimeLast` in `drm/drm-tables.js`.
+Empfänger: Die Rahmensynchronisation korreliert mit beiden Varianten und meldet die bessere als
+`timeRef`. Die Werte unterscheiden sich nur um 6/1024 (2°) an einem von 15 Trägern; erkannt wird
+das Signal mit beiden, die Angabe `timeRef` selbst ist aber nicht belastbar.
 
 ### PILOT-A-BOOST
 
@@ -38,6 +44,8 @@ Frage: Ist in Modus A, SO 0, der zweite Randpilot bei Träger 4 (QSSTV-Sender) o
 (QSSTV-Empfänger)? Träger 4 ist kein Platz eines verstreuten Piloten, die Senderangabe wirkt
 also nicht. Bei SO 1 steht in beiden Tabellen 6.
 Prüfung: wie oben. Stelle: `TX_VARIANT.aBoost` in `drm/drm-tables.js`.
+Empfänger: Für die Akquisition ohne Belang, sie wertet nur Pilotphasen aus (der Randpilot
+unterscheidet sich nur in der Amplitude).
 
 ### CRC-BYTEORDER
 
