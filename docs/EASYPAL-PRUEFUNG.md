@@ -34,9 +34,11 @@ beide Varianten und meldet die passende als `eJump` (im Test bei allen 8 `RX_VAR
 Frage: Ist die letzte Zeitreferenz in Modus B 944 (QSSTV-Sender, `TableCarMap.h`) oder 950
 (QSSTV-Empfänger, `drm.cpp:39`)?
 Prüfung: wie oben. Stelle: `TX_VARIANT.bTimeLast` in `drm/drm-tables.js`.
-Empfänger: Die Rahmensynchronisation korreliert mit beiden Varianten und meldet die bessere als
-`timeRef`. Die Werte unterscheiden sich nur um 6/1024 (2°) an einem von 15 Trägern; erkannt wird
-das Signal mit beiden, die Angabe `timeRef` selbst ist aber nicht belastbar.
+Empfänger: Die Rahmensynchronisation korreliert mit beiden Varianten. Die Werte unterscheiden sich
+nur um 6/1024 (2°) an einem von 15 Trägern; erkannt wird das Signal mit beiden. `timeRef` meldet
+eine Variante nur bei klarem Abstand der Korrelationen (≥ 0,05), sonst `null` – mit eigenen
+Aufnahmen also praktisch immer `null`. Entscheiden lässt sich die Frage nur mit einer Fremdaufnahme
+und dem über viele Rahmen gemittelten Phasenvergleich dieser einen Zelle, nicht über die Akquisition.
 
 ### PILOT-A-BOOST
 

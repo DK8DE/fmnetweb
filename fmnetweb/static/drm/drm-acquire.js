@@ -16,20 +16,28 @@
   const HOP = 1000;              // Abstand der Versuche in Samples; kein Vielfaches von Ts, die Lage wandert mit
   const MODE_IDS = ['A', 'B', 'E'];
 
-  // Schwellen, gemessen über alle 6 Modus/SO und die Kanäle ideal, AWGN 0–10 dB, Opus sstv/voice, PLC 2/10 %,
-  // ±1000 ppm (kleinste Werte erfolgreicher Versuche) gegen 60 s Rauschen, synthetische Sprache, Pilottöne und
-  // martin1/robot36/scottie1/pd120 (größte Werte, je Stufe mit abgeschalteten Vorstufen gemessen):
-  //   Schutzlücke: Signal ab 0,51, Störer bis 0,36 · Frequenzpiloten: Signal ab 0,56, Rauschen bis 0,75, SSTV bis 0,99
-  //   Zeitreferenz: Signal ab 0,55, Rauschen bis 0,75, SSTV bis 0,45 · quality: Signal ab 0,91, Rauschen bis 0,70.
-  // Keine Stufe trennt allein; erst zusammen gab es keinen Fehlalarm.
+  // Schwellen. Gemessen (tools/drm-acq-measure.py) über alle 6 Modus/SO und die Kanäle ideal, AWGN 0–10 dB,
+  // Opus sstv/voice, PLC 2/10 %, ±1000 ppm (kleinste Werte der 864 erfolgreichen Versuche) gegen alle 24 analogen
+  // SSTV-Modi (sauber, AWGN 20 dB, Opus voice), 60 s Rauschen, synthetische Sprache und Pilottöne (größte Werte):
+  //   Schutzlücke κ (1):           Signal ab 0,51; Rauschen bis 0,20, Sprache 0,24, SSTV bis 0,76 (mp115, pd180)
+  //   Struktur je Symbol q30 (1b): Signal ab 0,27; SSTV bis 0,031 bei κ ≥ 0,30 (0,23 bei beliebigem κ),
+  //                                Rauschen bis 0,18 (dort trennt κ)
+  //   Frequenzpiloten ab 0,59 · Flachheit ab 0,88 · Zeitreferenz ab 0,62 · quality ab 0,94 (Signal).
+  // SSTV trennt Stufe 1b (Faktor 9 zur Schwelle 0,12 nach oben, 2,3 nach unten), Rauschen trennt κ; die
+  // Pilotstufen dahinter sind zweite Linie: Ohne Stufe 1 und mit quality-Schwelle 0,60 ließen sie auf 60 s
+  // Rauschen bis zu 4 Ergebnisse durch; mit Flachheit und 0,85 keines, aber Rauschen erreicht quality 0,70.
   const TH_GUARD = 0.30;         // Kontrast der gefalteten Schutzlücken-Korrelation (Spitze minus Boden)
   const TH_GUARD_RATIO = 1.5;    // bester Modus gegen zweitbesten
+  const TH_SYM = 0.12;           // Kontrast je Symbol (Schritt 1b), erreicht von mindestens NS_MIN Symbolen
+  const NS_MIN = 14;             // Symbole mit Struktur, die ein Versuch mindestens braucht
   const TH_FREQ = 0.55;          // Kohärenz jedes der drei Frequenzpiloten über die Symbole
   const TH_FLAT = 0.35;          // Median/Mittel der Bin-Leistungen im Nutzband (Schritt 4)
   const TH_TREF = 0.55;          // Korrelation mit der Zeitreferenz (Symbol 0)
   const TH_TREF_GAP = 0.15;      // Abstand zum zweitbesten Symbolindex
   const TH_QUAL = 0.85;          // Kohärenz aller Piloten nach Feinzeit (quality)
 
+  const LOCK_KEEP = 5 * FS;       // Puffer nach einem Ergebnis (since)
+  const TH_TREF_VAR = 0.05;      // Abstand der Varianten 944/950, ab dem timeRef gemeldet wird
   const spanOf = (M) => (NS + 1) * M.Ts + M.Tu;
   let WIN = 0;                   // längstes Fenster aller Modi (beim ersten Aufruf gesetzt)
 
@@ -56,18 +64,20 @@
     return p;
   }
 
-  // Kleinste Quadrate y = a + b·x mit einer Runde Ausreißerentfernung (|Rest| > lim).
-  function linfit(xs, ys, lim) {
-    let use = xs.map(() => true), a = 0, b = 0;
+  // Gewichtete kleinste Quadrate y = a + b·x (Gewichte ws, sonst 1) mit einer Runde Ausreißerentfernung (|Rest| > lim).
+  function linfit(xs, ys, lim, ws) {
+    const use = xs.map(() => true), w = (i) => (ws ? ws[i] : 1);
+    let a = 0, b = 0;
     for (let round = 0; round < 2; round++) {
-      let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      let n = 0, sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
       for (let i = 0; i < xs.length; i++) {
         if (!use[i]) continue;
-        n++; sx += xs[i]; sy += ys[i]; sxx += xs[i] * xs[i]; sxy += xs[i] * ys[i];
+        const v = w(i);
+        n++; sw += v; sx += v * xs[i]; sy += v * ys[i]; sxx += v * xs[i] * xs[i]; sxy += v * xs[i] * ys[i];
       }
-      const d = n * sxx - sx * sx;
-      if (n < 3 || d === 0) return null;
-      b = (n * sxy - sx * sy) / d; a = (sy - b * sx) / n;
+      const d = sw * sxx - sx * sx;
+      if (n < 3 || !(d > 0)) return null;
+      b = (sw * sxy - sx * sy) / d; a = (sy - b * sx) / sw;
       if (round === 0) {
         let kept = 0;
         for (let i = 0; i < xs.length; i++) { use[i] = Math.abs(ys[i] - a - b * xs[i]) <= lim; if (use[i]) kept++; }
@@ -84,14 +94,41 @@
     return Math.max(-0.5, Math.min(0.5, 0.5 * (ym - yp) / d));
   }
 
+  // Schritt 1b, Struktur je Symbol. Kennzeichen von OFDM mit zyklischer Schutzlücke: In jedem einzelnen Symbol ist
+  // r(n) mit r(n+Tu) innerhalb der Schutzlücke korreliert und außerhalb unkorreliert, und zwar auf dem gemeinsamen
+  // Symbolraster. Kontrast c_s = Spitze von |γ|/Φ (±Tg/4 um das Raster) minus Mittel über den Bereich "aus"
+  // (Fensteranfänge, deren Tg-Fenster die Korrelationsdichte [gs, gs+Tg+Tg/4] nicht berührt, Rand 2).
+  // SSTV und Sprache haben lange Abschnitte mit stetiger Frequenz: Dort ist |γ|/Φ überall hoch, c_s ≈ 0.
+  function structure(M, fb, gr, gi, ph) {
+    const Ts = M.Ts, Tg = M.Tg, R = Tg >> 2, nTh = NS * Ts;
+    const hw = Math.floor((Ts - 2 * Tg - R) / 2) - 2, mid = Math.round(Ts / 2 + R / 2);
+    const lr = (t) => Math.hypot(gr[t], gi[t]) / (ph[t] + 1e-30);
+    const cs = [];
+    for (let s = 0; s < NS; s++) {
+      const c = fb + s * Ts;
+      let pk = 0;
+      for (let t = Math.max(0, c - (Tg >> 2)); t <= Math.min(nTh - 1, c + (Tg >> 2)); t++) pk = Math.max(pk, lr(t));
+      // "aus"-Bereich nach der Spitze, am Fensterende der davor liegende
+      let base = c + mid;
+      if (base + hw > nTh - 1) base = c - Ts + mid;
+      let o = 0, n = 0;
+      for (let d = -hw; d <= hw; d++) { const t = base + d; if (t >= 0 && t < nTh) { o += lr(t); n++; } }
+      cs.push(pk - (n ? o / n : 0));
+    }
+    const srt = cs.slice().sort((p, q) => p - q);
+    return { cs: cs, q30: srt[NS - NS_MIN], cMed: srt[NS >> 1] };   // q30: 14.-größter Kontrast
+  }
+
   /* Acquirer({maxPpm = 1000}): .push(cplx) -> AcqResult | null, .reset(), .since(idx) -> CArray.
    * AcqResult: {mode, so, t0, ppm, dcHz, timeRef, quality, eJump}
    *   t0      absoluter Index (12 kHz, Float, gezählt ab dem ersten Sample nach reset) des Beginns der Schutzlücke von
    *           Symbol 0 eines Rahmens (des ersten im Suchfenster; es liegt höchstens 0,6 s vor dem Ende des Brockens)
    *   ppm     Sendertakt schneller als unserer (positiv: Symbole kürzer); |ppm| > maxPpm ergibt kein Ergebnis
-   *   dcHz    Lage des DC-Trägers (Soll 350 Hz), timeRef 944|950 (nur Modus B unterscheidbar, Abstand 2°),
+   *   dcHz    Lage des DC-Trägers (Soll 350 Hz); timeRef 944|950 nur in Modus B bei klarem Abstand der Varianten,
+   *           sonst null (praktisch immer null, die Varianten unterscheiden sich um 2° an einem Träger)
    *   quality Kohärenz aller Piloten nach Feinzeit (0…1), eJump: Phasensprung der Frequenzpiloten (nur Modus E gemessen)
-   * Nach einem Ergebnis ruht der Acquirer bis reset(); since(t0) liefert die gepufferten Samples ab t0. */
+   * Nach einem Ergebnis sucht der Acquirer nicht mehr (push gibt null) bis reset(), puffert aber die jüngsten 5 s
+   * weiter; since(t0) liefert die Samples ab t0, solange t0 >= bufferStart(). */
   function Acquirer(opts) {
     const o = opts || {};
     this.maxPpm = o.maxPpm === undefined ? 1000 : o.maxPpm;
@@ -111,10 +148,17 @@
 
   Acquirer.prototype._append = function (c, off, n) {
     if (n <= 0) return;
+    if (this._locked && n > LOCK_KEEP) {        // gesperrt: nur die jüngsten LOCK_KEEP Samples behalten
+      this._buf = Float32Array.from(c.subarray(2 * (off + n - LOCK_KEEP), 2 * (off + n)));
+      this._total += n; this._base = this._total - LOCK_KEEP;
+      return;
+    }
     let used = this._total - this._base;
-    if (2 * (used + n) > this._buf.length) {
-      // Vorderen Teil verwerfen, den das nächste Fenster nicht mehr braucht; sonst vergrößern
-      const keepFrom = Math.max(this._base, Math.min(this._total, this._next - WIN));
+    if (2 * (used + n) > this._buf.length || (this._locked && used + n > LOCK_KEEP)) {
+      // Vorderen Teil verwerfen, den das nächste Fenster nicht mehr braucht (gesperrt: was über LOCK_KEEP
+      // hinausgeht); sonst vergrößern
+      const keepFrom = this._locked ? Math.max(this._base, this._total + n - LOCK_KEEP)
+        : Math.max(this._base, Math.min(this._total, this._next - WIN));
       const drop = keepFrom - this._base;
       let buf = this._buf;
       if (2 * (used - drop + n) > buf.length) buf = new Float32Array(2 * Math.max(2 * (used - drop + n), 4 * WIN));
@@ -125,15 +169,19 @@
     this._total += n;
   };
 
-  // Gepufferte Samples ab dem absoluten Index idx bis zum Ende des letzten Brockens (für die Nachführung nach
-  // einem Ergebnis: dort liegen t0 und alles danach).
+  // Gepufferte Samples ab dem absoluten Index idx (frühestens bufferStart()) bis zum Ende des letzten Brockens.
+  // Nach einem Ergebnis puffert der Acquirer weiter, höchstens die jüngsten LOCK_KEEP Samples (5 s): Die
+  // Nachführung kann bis etwa 4,4 s nach dem Ergebnis ohne Verlust ab t0 einsteigen (t0 liegt bis 0,6 s davor).
+  // Absoluter Index des ältesten gepufferten Samples (since() liefert nie Älteres).
+  Acquirer.prototype.bufferStart = function () { return this._base; };
+
   Acquirer.prototype.since = function (idx) {
     const from = Math.max(this._base, Math.min(this._total, Math.round(idx)));
     return this._buf.slice(2 * (from - this._base), 2 * (this._total - this._base));
   };
 
   Acquirer.prototype.push = function (c) {
-    if (this._locked) return null;
+    if (this._locked) { this._append(c, 0, c.length >> 1); return null; }
     const n = c.length >> 1;
     let off = 0;
     while (off < n) {
@@ -193,8 +241,9 @@
     floor /= nf;
     let fb = 0;
     for (let f = 1; f < Ts; f++) if (lam[f] > lam[fb]) fb = f;
+    const st = structure(M, fb, gr, gi, ph);
     return { mode: mode, kappa: lam[fb] - floor, peak: lam[fb], phi: fb, G: [Gr[fb], Gi[fb]],
-             gr: gr, gi: gi, ph: ph, off: off, start: e - span };
+             gr: gr, gi: gi, ph: ph, off: off, start: e - span, st: st };
   };
 
   Acquirer.prototype._attempt = function (e) {
@@ -202,7 +251,14 @@
     const g = MODE_IDS.map((m) => this._guard(m, e)).sort((p, q) => q.kappa - p.kappa);
     const best = g[0], diag = { e: e, guard: g.map((x) => [x.mode, +x.kappa.toFixed(3)]) };
     this.diag = diag;
+    if (best.st) diag.st = { q30: +best.st.q30.toFixed(3), cMed: +best.st.cMed.toFixed(3) };
     if (best.kappa < TH_GUARD || best.kappa < TH_GUARD_RATIO * g[1].kappa) return null;
+    // Mindestens NS_MIN Symbole müssen einzeln die Struktur zeigen. Nur diese gehen in die weiteren Stufen;
+    // gestörte (PLC) oder fremde Symbole (Wechsel von Modus oder Sender im Fenster) fallen heraus.
+    if (best.st.q30 < TH_SYM) return null;
+    const lim = Math.max(TH_SYM, 0.4 * best.st.cMed), good = best.st.cs.map((c) => c >= lim);
+    diag.nGood = good.filter(Boolean).length;
+    if (diag.nGood < NS_MIN) return null;
     diag.stage = 1;
 
     const mode = best.mode, M = t.MODES[mode], Tu = M.Tu, Tg = M.Tg, Ts = M.Ts, nTh = NS * Ts;
@@ -211,6 +267,7 @@
     const met = (th) => Math.hypot(best.gr[th], best.gi[th]) - rho * best.ph[th];
     const xs = [], ys = [];
     for (let s = 0; s < NS; s++) {
+      if (!good[s]) continue;
       const c = best.phi + s * Ts;
       let bt = -1, bv = -Infinity;
       for (let th = Math.max(1, c - (Tg >> 1)); th <= Math.min(nTh - 2, c + (Tg >> 1)); th++) {
@@ -233,6 +290,7 @@
     const W = [], Y = [], x = this._buf;
     const re = new Float64Array(Tu), im = new Float64Array(Tu);
     for (let s = 0; s < NS; s++) {
+      if (!good[s]) continue;
       const w = Math.round(cf.a + s * slope + Tg / 2);                   // relativ zum Fensterbeginn
       if (w < 0 || w + Tu > spanOf(M)) continue;
       const wa = best.start + w;                                         // absolut
@@ -247,7 +305,7 @@
       for (let k = 0; k < Tu; k++) { y[2 * k] = re[k]; y[2 * k + 1] = im[k]; }
       W.push({ s: s, w: wa }); Y.push(y);
     }
-    if (Y.length < NS - 2) return null;
+    if (Y.length < NS_MIN) return null;
     const ns = Y.length;
 
     // Schritt 3: ganzzahlige Ablage. Kohärenz je Bin über Symbolpaare (s, s−2), das hebt auch den Sprung in E auf.
@@ -341,6 +399,7 @@
     if (mode === 'B') for (const last of [944, 950]) vars.push(Object.assign({}, t.TX_VARIANT, { bTimeLast: last }));
     else vars.push(t.TX_VARIANT);
     let tr = null;
+    const vScore = [];
     for (const v of vars) {
       const r0 = pilots(mode, so, v).rows[0], S = new Float64Array(nSym), N = new Float64Array(nSym);
       let pe = 0;
@@ -361,6 +420,7 @@
         const v = S[p] / N[p];
         if (v > v1) { v2 = v1; v1 = v; b1 = p; } else if (v > v2) v2 = v;
       }
+      vScore.push(v1);
       if (!tr || v1 > tr.v1) tr = { v: v, ph: b1, v1: v1, v2: v2 };
     }
     diag.tref = [+tr.v1.toFixed(3), +tr.v2.toFixed(3)];
@@ -372,7 +432,7 @@
     let fine = null;
     for (const ej of ejs) {
       const pv = pilots(mode, so, Object.assign({}, tr.v, { eJump: ej }));
-      const as = [], us = [], fs = [];
+      const as = [], us = [], fs = [], ws = [];
       let num = 0, den = 0;
       for (let i = 0; i < ns; i++) {
         const row = pv.rows[((W[i].s - tr.ph) % nSym + nSym) % nSym];
@@ -394,16 +454,20 @@
         for (let a = aStar - 4; a <= aStar + 4 + 1e-9; a += 0.25) { const v = F(a); if (v > bv) { bv = v; ba = a; } }
         const a = ba + 0.25 * parab(F(ba - 0.25), bv, F(ba + 0.25));
         const fv = F(a);
-        num += fv; as.push(a); us.push(W[i].w + a); fs.push(W[i].s);
+        let zs = 0;
+        for (let j = 0; j < zr.length; j++) zs += Math.hypot(zr[j], zi[j]);
+        const rc = Math.min(0.999, fv / (zs + 1e-30));                     // Kohärenz dieses Symbols
+        num += fv; as.push(a); us.push(W[i].w + a); fs.push(W[i].s); ws.push(rc * rc / (1 - rc * rc));
+
       }
       const q = num / (den + 1e-30);
-      if (!fine || q > fine.q) fine = { q: q, ej: ej, as: as, us: us, fs: fs, pv: pv };
+      if (!fine || q > fine.q) fine = { q: q, ej: ej, as: as, us: us, fs: fs, ws: ws, pv: pv };
     }
     diag.quality = +fine.q.toFixed(3);
     if (fine.q < TH_QUAL) return null;
 
     // Regression der Nutzteilanfänge -> Feinzeit und Abtastrate
-    const lf = linfit(fine.fs, fine.us, 1.5);
+    const lf = linfit(fine.fs, fine.us, 1.5, fine.ws);       // Gewicht ~ SNR des Symbols (Kohärenz der Piloten)
     if (!lf) return null;
     const TsR = lf.b, ppm = (Ts / TsR - 1) * 1e6;
     diag.ppm = ppm;
@@ -423,7 +487,11 @@
     }
     const dcHz = dcBins * FS / Tu + Math.atan2(zi, zr) * FS / (2 * Math.PI * 2 * TsR);
 
-    return { mode: mode, so: so, t0: t0, ppm: ppm, dcHz: dcHz, timeRef: tr.v.bTimeLast, quality: fine.q,
+    // timeRef nur in Modus B und nur, wenn eine Variante klar besser passt (944/950 unterscheiden sich um 2° an
+    // einem von 15 Trägern; praktisch bleibt es null)
+    // (siehe PILOT-B-TIMEREF in docs/EASYPAL-PRUEFUNG.md)
+    const timeRef = vScore.length === 2 && Math.abs(vScore[0] - vScore[1]) >= TH_TREF_VAR ? tr.v.bTimeLast : null;
+    return { mode: mode, so: so, t0: t0, ppm: ppm, dcHz: dcHz, timeRef: timeRef, quality: fine.q,
              eJump: mode === 'E' ? fine.ej : t.TX_VARIANT.eJump };
   };
 
