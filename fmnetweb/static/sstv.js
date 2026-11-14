@@ -165,6 +165,7 @@
 
   let source = null;     // {width, height, data} des gewählten Bildes (begrenzt)
   let tx = null;         // laufende Sendung
+  let camMsg = '';       // Kamerafehler: hat Vorrang vor Sperrgrund und lastMsg
   let lastMsg = '';      // Ergebnis der letzten Sendung (bleibt stehen)
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -200,6 +201,8 @@
 
   // --- Bild laden und Vorschau ------------------------------------------------
   async function loadFile(file) {
+    camClose();
+    camMsg = '';
     try {
       let bmp = await createImageBitmap(file);
       const big = Math.max(bmp.width, bmp.height);
@@ -319,7 +322,7 @@
     if (tx) return;
     const why = blockReason();
     $('sstv-send').disabled = !!why;
-    $('sstv-tx-status').textContent = why || lastMsg;
+    $('sstv-tx-status').textContent = camMsg || why || lastMsg;
   }
 
   // --- Sendung -------------------------------------------------------------------
@@ -328,7 +331,7 @@
     $('sstv-cancel').classList.toggle('hidden', !on);
     $('sstv-tx-progress').classList.toggle('hidden', !on);
     $('sstv-pick').disabled = on;
-    $('sstv-cam').disabled = on;
+    $('sstv-cam').disabled = on || camPending;
     $('sstv-mode').disabled = on;
     $('sstv-callsign').disabled = on;
     $('sstv-text').disabled = on;
@@ -433,10 +436,17 @@
 
   // --- Kamera ------------------------------------------------------------------
   let camOn = false;
+  let camPending = false;   // open() läuft (Freigabe-Dialog): keine zweite Öffnung
+  function setCamPending(on) {
+    camPending = on;
+    $('sstv-cam').disabled = on || !!tx;
+    $('sstv-cam-dev').disabled = on;
+  }
   let camSeq = 0;   // verwirft späte Antworten von open(), wenn inzwischen geschlossen wurde
   function camClose() {
     camSeq++;
     camOn = false;
+    setCamPending(false);
     if (CAM) CAM.close();
     $('sstv-cam-video').classList.add('hidden');
     $('sstv-cam-bar').classList.add('hidden');
@@ -445,18 +455,21 @@
   function camError(e) {
     camClose();
     const n = e && e.name;
-    lastMsg = n === 'NotAllowedError' ? 'Kamera nicht freigegeben'
+    camMsg = n === 'NotAllowedError' ? 'Kamera nicht freigegeben'
       : n === 'NotFoundError' ? 'Keine Kamera gefunden' : 'Kamera nicht verfügbar';
     update();
-    $('sstv-tx-status').textContent = lastMsg;   // auch wenn gerade ein anderer Grund angezeigt wird
   }
   async function camOpen(deviceId) {
+    if (camPending) return;
     const seq = ++camSeq;
+    camMsg = '';
+    setCamPending(true);
     const v = $('sstv-cam-video');
     try {
       const r = await CAM.open(v, deviceId);
       if (seq !== camSeq) { CAM.close(); return; }   // inzwischen abgebrochen
       camOn = true;
+      setCamPending(false);
       lastMsg = '';
       v.classList.remove('hidden');
       $('sstv-tx-canvas').classList.add('hidden');
@@ -482,6 +495,7 @@
     try {
       source = CAM.capture($('sstv-cam-video'), MAX_EDGE);
       lastMsg = '';
+      camMsg = '';
     } catch (e) {
       camError(e);
       return;
@@ -494,7 +508,7 @@
     const btn = $('sstv-cam');
     if (!CAM || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
     btn.classList.remove('hidden');
-    btn.addEventListener('click', () => { if (!tx && !camOn) camOpen(lsGet(LS_CAM) || undefined); });
+    btn.addEventListener('click', () => { if (!tx && !camOn && !camPending) camOpen(lsGet(LS_CAM) || undefined); });
     $('sstv-cam-shot').addEventListener('click', camShot);
     $('sstv-cam-stop').addEventListener('click', camClose);
     $('sstv-cam-dev').addEventListener('change', () => {

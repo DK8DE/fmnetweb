@@ -4,12 +4,17 @@
 (function () {
   'use strict';
   let stream = null;
+  let gen = 0;   // jede open()/close() zählt hoch: späte Streams älterer Aufrufe werden gestoppt
 
   // Idempotent: stoppt alle Tracks und löst das Video vom Stream
+  function stopStream(s) {
+    if (s) for (const t of s.getTracks()) { try { t.stop(); } catch (e) { /* egal */ } }
+  }
   function close() {
+    gen++;
     const s = stream;
     stream = null;
-    if (s) for (const t of s.getTracks()) { try { t.stop(); } catch (e) { /* egal */ } }
+    stopStream(s);
     const v = document.getElementById('sstv-cam-video');
     if (v) { try { v.pause(); } catch (e) { /* egal */ } v.srcObject = null; }
   }
@@ -18,6 +23,7 @@
   // Liefert die Liste der Videoeingänge (Namen gibt es erst nach der Freigabe).
   async function open(videoEl, deviceId) {
     close();
+    const my = gen;
     const video = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'environment' };
     let s;
     try {
@@ -28,6 +34,12 @@
         s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       } else { throw e; }
     }
+    if (my !== gen) {   // inzwischen neu geöffnet oder geschlossen: dieser Stream wird nicht gebraucht
+      stopStream(s);
+      const e = new Error('abgebrochen'); e.name = 'AbortError';
+      throw e;
+    }
+    stopStream(stream);   // nie zwei Streams gleichzeitig halten
     stream = s;
     try {
       videoEl.srcObject = s;
@@ -35,7 +47,7 @@
       const all = await navigator.mediaDevices.enumerateDevices();
       return { devices: all.filter((d) => d.kind === 'videoinput') };
     } catch (e) {
-      close();
+      if (my === gen) close();
       throw e;
     }
   }
