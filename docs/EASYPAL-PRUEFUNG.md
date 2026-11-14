@@ -101,3 +101,13 @@ Frage: Passen Pegel (RMS −21 dBFS, Knie 0,25 FS, Spitze höchstens 0,3 FS) und
 und zum Opus-Pfad des Netzes (offene Frage 9)? Zu laut übersteuert Opus, zu leise kostet Abstand zum Rauschen.
 Prüfung: Aufnahmen von App-Sendungen und eigene Sendungen im Dashboard vergleichen (Pegel, Decodierquote je QAM-Stufe).
 Stelle: `PcmOut` in `drm/drm-ofdm-tx.js`.
+
+### OFDM-SHAPING
+
+Frage: Dream und QSSTV senden mit Rechteckübergängen zwischen den OFDM-Symbolen. Unser Sender formt die ersten
+Tg/4 Samples jeder Schutzlücke (sin²-Anstieg, überlappt mit der cos²-abfallenden zyklischen Fortsetzung des
+Vorgängersymbols), damit das Spektrum außerhalb des Nutzbands um 1 bis 12 dB niedriger liegt (Außerband bei 16 kHz
+gemessen: -31 bis -43 dB statt -28 bis -32 dB). Der Nutzteil bleibt unberührt, die Schutzlücken-Korrelation sinkt auf
+etwa 0,9. Offen ist, ob Empfänger mit Schutzlückenkorrelation (QSSTV, EasyPal) dadurch schlechter synchronisieren.
+Prüfung: QSSTV und EasyPal synchronisieren und decodieren mit und ohne Formung (`shapeFrac: 0`) gleich gut.
+Stelle: `OfdmTx#_shape` in `drm/drm-ofdm-tx.js`.

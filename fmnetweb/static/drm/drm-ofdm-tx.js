@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – EasyPal/HamDRM: OFDM-Sender (Zellen und Piloten, IFFT, Schutzlücke, Mischung auf 350 Hz)
  * und PCM-Ausgang (Pegel, weiche Begrenzung, 12 -> 16 kHz).
- * Vorlage: QSSTV drmtx/common/ofdmcellmapping/OFDMCellMapping.cpp, OFDM.cpp, DRMSignalIO.cpp
+ * Vorlage: QSSTV drmtx/common/ofdmcellmapping/OFDMCellMapping.cpp, drmtx/common/OFDM.cpp, drmtx/common/DRMSignalIO.cpp
  *   (Dream, TU Darmstadt, V. Fischer; HamDRM-Anpassung PA0MBO; GPL-2-or-later), nach JavaScript portiert und
  *   von 48 kHz auf die interne Rate von 12 kHz umgerechnet (Tu = 288/256/160 statt 1152/1024/640). */
 (function (root) {
@@ -16,7 +16,9 @@
   const mixC = new Float64Array(MIX_N), mixS = new Float64Array(MIX_N);
   for (let i = 0; i < MIX_N; i++) { mixC[i] = Math.cos(2 * Math.PI * 7 * i / MIX_N); mixS[i] = Math.sin(2 * Math.PI * 7 * i / MIX_N); }
 
-  function OfdmTx(mode, so, variant) {
+  // opts.shapeFrac: Länge der Übergangsformung als Anteil von Tg (Voreinstellung 0,25, ganze Samples gerundet);
+  // 0 = Rechteckübergänge, reine zyklische Schutzlücke wie Dream/QSSTV.
+  function OfdmTx(mode, so, variant, opts) {
     const t = T();
     this.mode = mode; this.so = so;
     this.map = t.buildCellMap(mode, so, variant || t.TX_VARIANT);
@@ -33,9 +35,14 @@
     this._scale = 1 / Math.sqrt(e);          // ungewichtete IFFT: mittlere Leistung = Σ|c|²
     // Verstärkung Zelle -> Wert der Vorwärts-FFT über den Nutzteil (für Tests)
     this.cellGain = this._scale * this._M.Tu;
-    this._n = 0;
+    const frac = opts && opts.shapeFrac !== undefined ? opts.shapeFrac : 0.25;
+    this.shapeSamples = Math.min(this._M.Tg, Math.max(0, Math.round(this._M.Tg * frac)));
+    this._n = 0; this._tail = null;
     this._re = new Float64Array(this._M.Tu); this._im = new Float64Array(this._M.Tu);
   }
+
+  // Beginnt eine neue Aussendung: Mischerphase und Rest des letzten Symbols werden verworfen.
+  OfdmTx.prototype.reset = function () { this._n = 0; this._tail = null; };
 
   // Ein Rahmen als komplexes Basisband (CArray, 4800 Abtastwerte), noch ohne Mischung.
   OfdmTx.prototype.frameComplex = function (msc, fac) {
@@ -69,12 +76,17 @@
     return out;
   };
 
-  // Spektrale Formung der Symbolübergänge: Die ersten R = Tg/2 Abtastwerte der Schutzlücke steigen mit sin²
+  // Spektrale Formung der Symbolübergänge: Die ersten R = shapeSamples (Tg/4) Abtastwerte der Schutzlücke steigen mit sin²
   // an, und die zyklische Fortsetzung des vorigen Symbols (sein Nutzteilanfang) fällt mit cos² ab. Beides
   // wird addiert (Überlappung wie bei gefenstertem OFDM). Der Nutzteil bleibt unberührt, die FFT-Fenster des
   // Empfängers sehen nichts davon. Die Fortsetzung des letzten Symbols geht als Rest in den nächsten Rahmen.
+  // INTEROP: OFDM-SHAPING – Dream/QSSTV senden mit Rechteckübergängen; wir formen die ersten shapeSamples
+  // (Tg/4) der Schutzlücke. Ob QSSTV und EasyPal damit gleich gut synchronisieren und decodieren, ist nur
+  // gegen Fremdsoftware prüfbar (shapeFrac: 0 schaltet die Formung ab).
   OfdmTx.prototype._shape = function (z) {
-    const M = this._M, R = M.Tg >> 1, out = Float32Array.from(z);
+    const M = this._M, R = this.shapeSamples;
+    if (R === 0) return z;
+    const out = Float32Array.from(z);
     if (!this._tail) this._tail = new Float32Array(2 * R);
     const up = (i) => { const a = Math.sin(Math.PI / 2 * (i + 0.5) / R); return a * a; };
     for (let s = 0; s < M.nSym; s++) {
@@ -122,6 +134,11 @@
     this._skip = Math.round(this._rs.delay);   // Filterverzögerung am Anfang verwerfen
     this._in = 0; this._out = 0;
   }
+  // Neue Aussendung: Umtaster, Zähler und Anfangsverzögerung zurücksetzen.
+  PcmOut.prototype.reset = function () {
+    this._rs = new (RS().Resampler)(12000, 16000);
+    this._skip = Math.round(this._rs.delay); this._in = 0; this._out = 0;
+  };
   PcmOut.prototype._limit = function (v) {
     const a = Math.abs(v), k = KNEE, p = this._peak;
     if (a <= k) return v;

@@ -174,3 +174,30 @@ out(res);""")
         assert pk <= 0.3, (k, pk)
         assert abs(rms + 21) <= 1, (k, rms)
         assert n == 64000, (k, n)   # 10 Rahmen · 4800 · 4/3
+
+
+def test_unshaped_is_pure_cyclic_prefix_and_shaping_confined():
+    r = run_drm(PRELUDE + """
+const res = {};
+for (const [mode, so] of MODES) {
+  const M = T.MODES[mode], c = cells(mode, so), ref = new O.OfdmTx(mode, so);
+  const z = ref.frameComplex(c.msc, c.fac);
+  const expect = new Float32Array(4800);
+  for (let i = 0; i < 4800; i++) { const a = 2 * Math.PI * 7 * (i % 240) / 240;
+    expect[i] = z[2 * i] * Math.cos(a) - z[2 * i + 1] * Math.sin(a); }
+  const t0 = new O.OfdmTx(mode, so, undefined, { shapeFrac: 0 }), y0 = t0.frame(c.msc, c.fac);
+  const t1 = new O.OfdmTx(mode, so), y1 = t1.frame(c.msc, c.fac), R = t1.shapeSamples;
+  let e0 = 0, outside = 0, inside = 0;
+  for (let i = 0; i < 4800; i++) {
+    e0 = Math.max(e0, Math.abs(y0[i] - expect[i]));
+    const r = i % M.Ts, d = Math.abs(y1[i] - expect[i]);
+    if (r < R) inside = Math.max(inside, d); else outside = Math.max(outside, d);
+  }
+  res[mode + so] = [e0, outside, inside, R, M.Tg];
+}
+out(res);""")
+    for k, (e0, outside, inside, R, Tg) in r.items():
+        assert e0 < 1e-6, k
+        assert outside < 1e-6, k      # Formung nur in den ersten R Samples der Schutzlücke
+        assert R == round(Tg / 4), k
+        assert inside > 1e-3, k
