@@ -18,7 +18,10 @@ from tests import sstv_js
 from tests.sstv_js import decode, edge_columns, mean_abs_diff, run_js_bytes
 
 OLD = ["robot36", "martin1"]
-NEW = ["martin2", "scottie1", "robot24", "bw8", "pd120", "p3", "mp73"]
+NEW = ["martin2", "scottie1", "robot24", "bw8", "bw12", "pd120", "p3", "mp73"]
+# Ohne Verlust auch über das Sprachprofil zu halten; sonst dort nur Messung (mit
+# Verlust schwankt das Sprachprofil je nach Verlustmuster um die Schwelle)
+VOICE_MUST = {"robot36", "martin1", "bw8", "bw12"}
 PROFILES = {
     "voice": dict(application=opus.OPUS_APPLICATION_VOIP, bitrate=opus.BITRATE),
     "sstv": dict(application=opus.OPUS_APPLICATION_AUDIO, bitrate=opus.SSTV_BITRATE),
@@ -85,8 +88,8 @@ def run(mode: str, profile: str, loss: float = 0.0, factor: float = 1.0) -> dict
     return res
 
 
-def _voice_xfail(profile: str):
-    if profile == "voice":
+def _voice_xfail(profile: str, mode: str = ""):
+    if profile == "voice" and mode not in VOICE_MUST:
         pytest.xfail("nur Messung: Sprachprofil")
 
 
@@ -94,7 +97,7 @@ def _voice_xfail(profile: str):
 @pytest.mark.parametrize("profile", ["sstv", "voice"])
 def test_opus_clean(mode, profile):
     r = run(mode, profile)
-    _voice_xfail(profile) if r["mad"] > 14 or r["edges"] < 1 else None
+    _voice_xfail(profile, mode) if r["mad"] > 14 or r["edges"] < 1 else None
     assert r["mad"] <= 14
     assert r["edges"] == 1.0
 

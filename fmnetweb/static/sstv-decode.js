@@ -41,6 +41,12 @@
   const LP_CUT = 1100;
   const SYNC_THRESH = 1350;
   const SEARCH_MS = 30;
+  // Sprachprofil (SILK): Nach einem weißen Zeilenende liegt im Sync noch 2300 Hz,
+  // die Momentanfrequenz schwankt dann zwischen 950 und 1950 Hz (Schwebung), ihr
+  // Mittel bleibt bei 1200 Hz. Findet die Suche keinen Sync, sucht sie ein zweites
+  // Mal auf der über SYNC_SMOOTH_MS gemittelten Spur, dann mit strengerer Annahme.
+  const SYNC_SMOOTH_MS = 1;
+  const SYNC_SMOOTH_INSIDE = 0.85;
   // Lange Perioden (bis 1,4 s) verlieren öfter mehrere 20-ms-Blöcke in einer Periode:
   // Suchfenster mindestens dieser Anteil der Periode (alte Modi bleiben bei 30 ms)
   const SEARCH_FRAC = 0.065;
@@ -497,6 +503,8 @@
       // Fenster (Verluste machen ihn nur früher). Zweite Suche davor, solange sie
       // nicht bis zum Sync der Vorperiode reicht.
       if (a === null && im.missed === 0 && 3 * W < 0.5 * P) a = this.findSync(pred - 2 * W, W, L);
+      // Sync durch den Sprachcodec verzerrt: gemittelte Spur
+      if (a === null) a = this.findSync(pred, W, L, true);
       const base = a !== null ? a : pred;
       const end = base + this.tail(im) + 1;          // ganze Periode; Signalende: finish()
       if (this.len < end) {
@@ -625,14 +633,29 @@
       im.vals[p] = nv;
     }
 
-    // Ende des Sync-Impulses suchen; liefert den Beginn (Ende - L) oder null
-    findSync(pred, W, L) {
+    // Ende des Sync-Impulses suchen; liefert den Beginn (Ende - L) oder null.
+    // sm: auf der gemittelten Frequenzspur (Ausreißer auf 0 … PIX_MAX begrenzt)
+    findSync(pred, W, L, sm) {
       const a0 = Math.max(this.off, Math.floor(pred + L - W - L));
       const a1 = Math.min(this.len, Math.ceil(pred + L + W + L / 2));
       const n = a1 - a0;
       if (n <= L) return null;
       const cs = new Int32Array(n + 1);
-      for (let k = 0; k < n; k++) cs[k + 1] = cs[k] + (this.fr[a0 + k - this.off] < SYNC_THRESH ? 1 : 0);
+      if (!sm) {
+        for (let k = 0; k < n; k++) cs[k + 1] = cs[k] + (this.fr[a0 + k - this.off] < SYNC_THRESH ? 1 : 0);
+      } else {
+        const h = Math.round(this.ms(SYNC_SMOOTH_MS) / 2);
+        const b0 = Math.max(this.off, a0 - h), b1 = Math.min(this.len, a1 + h);
+        const ps = new Float64Array(b1 - b0 + 1);
+        for (let k = b0; k < b1; k++) {
+          ps[k - b0 + 1] = ps[k - b0] + Math.min(PIX_MAX, Math.max(0, this.fr[k - this.off]));
+        }
+        for (let k = 0; k < n; k++) {
+          const lo = Math.max(b0, a0 + k - h), hi = Math.min(b1, a0 + k + h + 1);
+          const f = (ps[hi - b0] - ps[lo - b0]) / (hi - lo);
+          cs[k + 1] = cs[k] + (f < SYNC_THRESH ? 1 : 0);
+        }
+      }
       const Li = Math.round(L);
       const Hi = Math.round(L / 2);
       const lo = Math.max(Li, Math.round(pred + L - W) - a0);
@@ -650,7 +673,7 @@
       if (bestK < 0) return null;
       const inside = cs[bestK] - cs[bestK - Li];
       const after = cs[bestK + Hi] - cs[bestK];
-      if (inside < 0.6 * Li || after > 0.2 * Hi) return null;
+      if (inside < (sm ? SYNC_SMOOTH_INSIDE : 0.6) * Li || after > 0.2 * Hi) return null;
       // Am unteren Fensterrand nur teilweise im Fenster: das echte Sync-Ende liegt
       // davor (Anker wäre zu spät). Lieber nicht gefunden, dann wird repariert.
       if (bestK === lo && inside < 0.9 * Li) return null;
@@ -787,13 +810,26 @@
         const tol = this.ms(2);
         let lastRes = null;
         for (let y = Y0; y < Y; y++) {
-          // Glätten nur innerhalb desselben Abschnitts (Sprünge bleiben erhalten)
+          // Glätten nur innerhalb desselben Abschnitts (Sprünge bleiben erhalten).
+          // Ein Anker, zu dem kein gefundener Nachbar passt, während der nächste
+          // gefundene davor und der danach zueinander passen, ist ein Ausreißer
+          // (Sprachcodec: Schwarz nach dem Sync bis 4 ms lang unter 1350 Hz, der Sync
+          // scheint später zu enden) und zählt wie nicht gefunden. Ein echter Sprung
+          // (fehlende Blöcke machen Syncs nur früher) trennt davor und danach.
           let a;
+          const near = [];
+          let before = -1, after = -1;
           if (im.found[y]) {
-            const near = [];
             for (let j = Math.max(Y0, y - 4); j <= Math.min(Y - 1, y + 4); j++) {
-              if (im.found[j] && Math.abs(res[j] - res[y]) <= tol) near.push(res[j]);
+              if (!im.found[j]) continue;
+              if (j < y) before = j;
+              else if (j > y && after < 0) after = j;
+              if (Math.abs(res[j] - res[y]) <= tol) near.push(res[j]);
             }
+          }
+          const outlier = near.length === 1 && before >= 0 && after >= 0
+            && Math.abs(res[after] - res[before]) <= tol;
+          if (im.found[y] && !outlier) {
             lastRes = median(near);
             a = im.t0 + y * P + lastRes;
           } else {
