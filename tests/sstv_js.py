@@ -34,7 +34,7 @@ _DRM = {
     "drm_conv": ("drm-conv.js", "CONV"), "drm_interleave": ("drm-interleave.js", "IL"),
     "drm_fac": ("drm-fac.js", "FAC"), "drm_mlc": ("drm-mlc.js", "MLC"),
     "drm_ofdm_tx": ("drm-ofdm-tx.js", "OFDM_TX"), "drm_rs": ("drm-rs.js", "RSC"),
-    "drm_mot_tx": ("drm-mot-tx.js", "MOT_TX"), "drm_tx": ("drm-tx.js", "TX"),
+    "drm_mot_tx": ("drm-mot-tx.js", "MOTTX"), "drm_tx": ("drm-tx.js", "TX"),
     "drm_acquire": ("drm-acquire.js", "ACQUIRE"), "drm_track": ("drm-track.js", "TRACK"),
     "drm_chanest": ("drm-chanest.js", "CHANEST"), "drm_frame": ("drm-frame.js", "FRAME"),
     "drm_mot_rx": ("drm-mot-rx.js", "MOT_RX"), "drm_rx": ("drm-rx.js", "RX"),

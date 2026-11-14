@@ -147,3 +147,52 @@ Sendern ohne Auffüllung.
 Offen: wie EasyPal selbst die Größe bestimmt und ob unsere Auffüllung dort stört.
 Prüfung: JPEGs mit `size mod k` in {k−6 … k−1}, 0 und 1 (vor dem Auffüllen) als `.rs2` an QSSTV und EasyPal senden (WAV) und die
 empfangene Dateigröße vergleichen. Stelle: `rsSafeSize` und `rsDecodeFile` in `drm/drm-rs.js`.
+
+### MOT-TID
+
+Frage: Berechnen QSSTV und EasyPal die Transport-ID genauso wie wir? Unser Hash: für jedes Zeichen `c` mit Index `k`
+gilt `xor ^= c; add = (add + c) & 0xFF; add ^= k`, `TID = 256·add + xor`, bei `TID ≤ 2` wird die Namenslänge addiert
+(Ref. §2.3, `DABMOT.cpp:113-123`). Offen ist der 8-Bit-Überlauf von `add` (QSSTV rechnet mit einem Byte-Typ, wir
+maskieren ausdrücklich). Fremde Empfänger brauchen die TID nur, um Segmente einer Datei zusammenzuhalten und Wiederholungen
+zu erkennen; ein abweichender Wert stört also nur, wenn die Fremdsoftware die TID aus dem Namen nachrechnet und prüft.
+Der Dateiname enthält einen UTC-Zeitstempel (`fileName`), damit zwei Bilder verschiedene TIDs haben.
+Prüfung: Eine Sendung als WAV in QSSTV („From file“) und EasyPal laden; Bild und „already received“-Verhalten bei zwei
+aufeinanderfolgenden Dateien prüfen. Stelle: `transportId` in `drm/drm-mot-tx.js`.
+
+### MOT-HEADER
+
+Frage: Stimmt die Bitbelegung des MOT-Headers mit QSSTV und EasyPal überein? Kern 7 Byte (BodySize 28 Bit, HeaderSize
+13 Bit, ContentType 6 Bit = 2, ContentSubType 9 Bit = 1), dann TriggerTime (PLI 2, ID 5, 4 Byte 0), VersionNumber (PLI 1,
+ID 6, 1 Byte 0) und ContentName (PLI 3, ID 12, Länge in 7 Bit, Zeichensatzbyte 0, Name höchstens 80 Zeichen).
+Das ist nach Ref. §2.4 aus `DABMOT.cpp:182-286` gelesen und nur gegen unsere eigene Auslegung getestet.
+Prüfung: WAV in QSSTV und EasyPal laden: Dateiname und Größe müssen erscheinen. Stelle: `motHeader` in `drm/drm-mot-tx.js`.
+
+### MOT-SEGMENT
+
+Frage: Passen Aufbau der MSC-Datengruppe (Flags 0/1/1/1, Typ 3 Header oder 4 Body, Continuity je Typ mod 16,
+Repetition 0, Last-Flag und Segmentnummer, TransportID-Feld mit Längenindikator 2, Segmentkopf mit 13 Bit Größe, CRC-16
+High-Byte zuerst) und des Datenpakets (Header First=Last=1, ID 0, PPI, Continuity mod 8; kürzere Inhalte mit PPI = 1,
+Längenbyte und Nullfüllung) zu QSSTV und EasyPal? Das Overhead von 14 Byte je Rahmen ist mit der Referenz
+(Segment = Bytes je Rahmen − 14) abgeglichen, die Feldfolge nicht.
+Prüfung: wie MOT-HEADER; zusätzlich ein Bild mit kurzem letztem Segment (PPI-Pfad). Stelle: `dataGroup` und `packet` in
+`drm/drm-mot-tx.js`.
+
+### MOT-CAROUSEL
+
+Frage: Stimmt die Sendereihenfolge mit QSSTV und EasyPal überein, und stört unsere Abweichung nicht? Wir senden den
+Run-in als „Header, letztes Segment, Segment 0, 1, …“ bis 24 Segmenteinträge (das letzte Segment zählt, der Header
+nicht), dann alle Segmente mit Header und letztem Segment vor jedem 50. Segment (auch vor Segment 0), dann den Run-out
+mit 10 Segmenteinträgen und zuletzt 5 Zusatzrahmen im Wechsel Header / letztes Segment (H, L, H, L, H), die den
+Zellinterleaver leeren. Die Zählweise passt in allen fünf Beispielen der Ref. §2.5 auf ±1 s (20 000 Byte, mit und ohne
+RS2), einen Bit-Vergleich gibt es nicht (offene Frage 7). Bei weniger als 24 Segmenten läuft der Run-in mehrfach um.
+Prüfung: Dauer und Reihenfolge einer QSSTV-Aufnahme (WAV) mit unserer vergleichen; ein Empfänger, der erst nach dem
+Run-in einsteigt, muss das Bild mit RS2 vollständig lesen. Stelle: `carousel` in `drm/drm-mot-tx.js`.
+
+### IMG-JPEG
+
+Frage: Lesen EasyPal, QSSTV, die FM-Funknetz-App und das Dashboard unsere JPEG-Dateien (Name
+`<RUFZEICHEN>_<JJJJMMTT-HHMMSS>.jpg`, ContentSubType 1, Endung `.jpg`, mit RS `.jpg.rsN`, Auffüllung mit Nullen nach
+dem EOI-Marker), und gilt das auch für den vom Browser erzeugten JPEG-Strom (Baseline, YCbCr 4:2:0)? Offene Fragen 2
+und 3 der Referenz.
+Prüfung: WAV mit `tools/drm-wav.py encode` erzeugen und in QSSTV („From file“) und EasyPal öffnen; in einer Test-TG ohne Funk
+nur lokal mit dem Fake-Reflektor das Dashboard prüfen. Stelle: `fileName` in `drm/drm-tx.js`.
