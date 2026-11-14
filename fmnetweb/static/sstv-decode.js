@@ -56,6 +56,17 @@
   const TRAIN_KEEP_MS = Math.max(2500, (TRAIN_LINES_RX + 1)
     * Math.max(...Object.values(M.MODES).map((m) => m.lineMs)));
   const VIS_EXT_EXTRA_MS = 240;  // 16-Bit-VIS: 8 Bits mehr
+  // Pegel: SSTV ist ein Ton konstanter Amplitude. Rahmenersatz (PLC) nach einem
+  // verlorenen Opus-Paket und der Rahmen danach brechen im Pegel ein oder schießen
+  // über (gemessen 0 … 3,6 × Pegel, saubere Rahmen 0,37 … 1,28); dort ist die
+  // Frequenz unbrauchbar (Ausreißer bis 3 kHz). Solche Pixel werden ersetzt.
+  const LVL_TC = 1600;         // Zeitkonstante des laufenden Pegels (Samples, 100 ms)
+  const LVL_LO = 0.3;          // gültig: Betrag zwischen LVL_LO und LVL_HI × Pegel
+  const LVL_HI = 1.6;
+  const LVL_BACK_MS = 20;      // ein Opus-Rahmen vor dem auffälligen Einschwingen
+  const LVL_FWD_MS = 4;
+  const LVL_MIN_N = 4;         // ab so vielen Samples außerhalb des Pegels
+  const FILL_MAX = 4;          // so viele Perioden weit wird ein Ersatzpixel gesucht
   const VIS_LEAD_MS = 610;    // Vorspann + Pause + Vorspann vor dem VIS-Startbit
 
   function lowpassTaps(n, fc, rate) {
@@ -100,6 +111,8 @@
       this.osc = 0;
       this.pi = 0; this.pq = 0;
       this.fr = new Float32Array(1 << 16);
+      this.am = new Float32Array(1 << 16);         // Betrag relativ zum laufenden Pegel
+      this.lvl = 0;
       this.off = 0;                                 // absoluter Index von fr[0]
       this.len = 0;                                 // absolutes Ende der Frequenzspur
       this.state = 'idle';
@@ -142,6 +155,11 @@
         const k = this.n - 1 - D;                 // Index, zu dem dieser Wert gehört
         if (k < 0) continue;
         this.fr[k - this.off] = F_CENTER + Math.atan2(im, re) * k2f;
+        const mag = Math.sqrt(i * i + q * q);
+        if (this.lvl === 0) this.lvl = mag;
+        this.am[k - this.off] = this.lvl > 0 ? mag / this.lvl : 1;
+        // Pegel langsam nachführen, Ausreißer nur begrenzt
+        this.lvl += (Math.min(Math.max(mag, 0.5 * this.lvl), 2 * this.lvl) - this.lvl) / LVL_TC;
         this.len = k + 1;
       }
       this.work();
@@ -155,6 +173,9 @@
       const a = new Float32Array(cap);
       a.set(this.fr.subarray(0, this.len - this.off));
       this.fr = a;
+      const b = new Float32Array(cap);
+      b.set(this.am.subarray(0, this.len - this.off));
+      this.am = b;
     }
 
     // Ältere Daten verwerfen (nur im Leerlauf), Puffer bleibt klein
@@ -162,6 +183,7 @@
       const drop = Math.min(keepFrom, this.len) - this.off;
       if (drop < this.rate * 2) return;
       this.fr.copyWithin(0, drop, this.len - this.off);
+      this.am.copyWithin(0, drop, this.len - this.off);
       this.off += drop;
     }
 
@@ -177,6 +199,30 @@
     }
 
     ms(v) { return v * this.rate / 1000; }
+
+    // Pegelfehler im Kanal [start, stop): null, wenn keiner; sonst eine Funktion, die
+    // für ein Pixelfenster [a, b) sagt, ob es betroffen ist. Der Ersatzrahmen selbst
+    // setzt oft den vorigen Ton mit richtigem Pegel fort, auffällig ist erst das
+    // Einschwingen danach: deshalb zählt ein Fehler bis LVL_BACK_MS nach dem Pixel
+    // (und LVL_FWD_MS davor). Ab LVL_MIN_N Samples außerhalb des Pegels.
+    levelSpan(start, stop) {
+      const back = this.ms(LVL_BACK_MS), fwd = this.ms(LVL_FWD_MS);
+      const s0 = Math.max(this.off, Math.floor(start - fwd));
+      const s1 = Math.min(this.len, Math.ceil(stop + back));
+      if (s1 <= s0) return null;
+      const cs = new Int32Array(s1 - s0 + 1);
+      for (let k = s0; k < s1; k++) {
+        const r = this.am[k - this.off];
+        cs[k - s0 + 1] = cs[k - s0] + (r < LVL_LO || r > LVL_HI ? 1 : 0);
+      }
+      if (cs[s1 - s0] < LVL_MIN_N) return null;
+      const n = s1 - s0;
+      return (a, b) => {
+        const lo = Math.min(n, Math.max(0, Math.floor(a - fwd) - s0));
+        const hi = Math.min(n, Math.max(0, Math.ceil(b + back) - s0));
+        return cs[hi] - cs[lo] >= LVL_MIN_N;
+      };
+    }
 
     // SSTV-Signal erkannt (Bild läuft oder VIS-Vorspann): für die Stummschaltung
     get active() {
@@ -454,6 +500,7 @@
         }
       }
       if (this.damaged(p)) this.repair(p);
+      this.fill(p);
       this.paint(p, true);
       if (im.missed >= MAX_MISSED) { this.finalize(); return true; }
       if (im.p >= mode.lines) { this.finalize(); return true; }
@@ -511,6 +558,35 @@
       }
     }
 
+    // Pixel mit Pegelfehler (readLine: vals.bad) aus der nächsten Bildzeile mit
+    // gültigem Wert ersetzen: bei PD/MP aus der Partnerzeile derselben Periode
+    // (y <-> y2, 280 ms und mehr entfernt), sonst aus der nächsten Periode mit
+    // demselben Kanal (Robot36-Chroma also aus der übernächsten).
+    fill(p) {
+      const im = this.img;
+      const v = im.vals[p];
+      if (!v || !v.bad) return;
+      const okAt = (u, ch, x) => u && u[ch] && !(u.bad && u.bad[ch] && u.bad[ch][x]);
+      const nv = Object.assign({}, v);
+      nv.bad = null;
+      for (const ch of Object.keys(v.bad)) {
+        const bad = v.bad[ch];
+        const out = new Float32Array(v[ch]);
+        const partner = im.mode.color === 'pd' && (ch === 'y' || ch === 'y2')
+          ? (ch === 'y' ? 'y2' : 'y') : null;
+        for (let x = 0; x < bad.length; x++) {
+          if (!bad[x]) continue;
+          if (partner && okAt(v, partner, x)) { out[x] = v[partner][x]; continue; }
+          for (let d = 1; d <= FILL_MAX; d++) {
+            const q = [p - d, p + d].find((j) => j >= im.p0 && j < im.p && okAt(im.vals[j], ch, x));
+            if (q !== undefined) { out[x] = im.vals[q][ch][x]; break; }
+          }
+        }
+        nv[ch] = out;
+      }
+      im.vals[p] = nv;
+    }
+
     // Ende des Sync-Impulses suchen; liefert den Beginn (Ende - L) oder null
     findSync(pred, W, L) {
       const a0 = Math.max(this.off, Math.floor(pred + L - W - L));
@@ -565,6 +641,8 @@
         // ... und nicht über das Datenende hinaus (letzte Periode über finish())
         const stop = Math.min(start + this.ms(c.ms) * rate - (full ? guard : guard / 2), this.len);
         const v = new Float32Array(w);
+        const lv = this.levelSpan(start, stop);
+        let bad = null;
         let prev = null;
         for (let x = 0; x < w; x++) {
           const a = start + x * pw;
@@ -574,8 +652,13 @@
           if (f === 0 && prev !== null) v[x] = prev;
           else v[x] = f === 0 ? 0 : M.valueForFreq(f);
           prev = v[x];
+          if (lv && lv(a, b)) {
+            if (!bad) bad = new Uint8Array(w);
+            bad[x] = 1;
+          }
         }
         out[c.ch] = v;
+        if (bad) (out.bad || (out.bad = {}))[c.ch] = bad;
       }
       return out;
     }
@@ -681,6 +764,7 @@
           im.vals[y] = this.readLine(mode, y, a, im.rate);
         }
         for (let y = Y0; y < Y; y++) if (this.damaged(y)) this.repair(y);
+        for (let y = Y0; y < Y; y++) this.fill(y);
         for (let y = Y0; y < Y; y++) this.paintRow(y);
         this.onDone({
           mode: mode, width: mode.width, height: mode.height, rgba: im.rgba,
