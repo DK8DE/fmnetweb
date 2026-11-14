@@ -227,3 +227,17 @@ die CRC-16 steht am Ende der aufgefüllten Gruppe. Offen ist, ob QSSTV und EasyP
 `SegmentSize` Bytes) oder an der CRC-Lage scheitern.
 Prüfung: Bild in A/2,5/64-QAM mit kurzem letztem Segment (Datengruppe 256-312 Byte) als WAV in QSSTV und EasyPal laden; das
 letzte Segment muss ankommen. Stelle: `packet` und `padTo` in `drm/drm-mot-tx.js`.
+
+### MOT-RS63
+
+Frage: Dekodieren QSSTV und EasyPal eine `.rsN`-Datei zum selben Zeitpunkt und mit denselben Erasures wie wir? Unser
+Empfänger folgt `sourcedecoder.cpp:459-503`: Er versucht `rsDecodeFile` erst, wenn der Header (Dateiname mit `.rsN`), das
+letzte Segment (Gesamtzahl) und mindestens 63 % der Segmente (ganzzahlig, `got·100 ≥ 63·total`) da sind, danach bei jedem
+neuen Segment. Fehlende Segmente werden mit Nullen gefüllt und als Segmentindizes (Erasure-Liste wie
+`[totalSegments, segmentSize, Indizes…]`) übergeben. Zusätzlich zählen wir vorab die Erasures je Codewort und rufen den
+Decoder nicht auf, solange ein Codewort mehr als 255 − k hat (er würde ohnehin scheitern). Gemessen: RS2 liest bei 20 %
+fehlenden Segmenten (4 Seeds) und bei spätem Einstieg nach 25 % der Sendung (≈ 15 % fehlend); bei 25 % fehlenden Segmenten
+in 0 von 6 Fällen. Offen ist, ob EasyPal schon unter 63 % dekodiert, Segmente mit Fehlern anders löscht oder ein Bild
+aus einer Sendung mit FIX-Segmenten anderer Segmentgröße zusammensetzt (wir beginnen dann neu).
+Prüfung: Eine EasyPal-Aufnahme mit RS2 ab verschiedenen Einstiegspunkten in QSSTV und unserem Empfänger abspielen und
+vergleichen, ab welchem Anteil das Bild erscheint. Stelle: `_complete` in `drm/drm-mot-rx.js`.
