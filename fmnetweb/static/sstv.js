@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
-/* FMNetWeb – SSTV-Ansicht: Reiter, Sitzung auf dem Pi (TG 26599), Empfang,
+/* FMNetWeb – SSTV-Ansicht: Reiter, Sitzung auf dem Pi (TG 26599 oder 265990), Empfang,
  * Galerie, Senden. Baut auf window.FMNW (app.js) und den sstv-*.js-Modulen auf. */
 'use strict';
 (function () {
@@ -8,7 +8,7 @@
   const F = window.FMNW;
   const M = window.FMNW_SSTV_MODES;
   if (!F || !M) return;
-  const SSTV_TG = M.SSTV_TG;
+  const TGS = M.SSTV_TGS;
 
   let viewOn = false;
   // Ansicht verlassen: laufende Sendung zuerst abbrechen (Senden-Teil setzt das)
@@ -16,7 +16,17 @@
   const enterHooks = [];
 
   function st() { return F.state(); }
-  function onTg() { const s = st(); return !!s && s.tg === SSTV_TG; }
+  function tgsOf(s) { return s && s.sstv && Array.isArray(s.sstv.tgs) ? s.sstv.tgs : TGS; }
+  // Liegt die tatsächliche TG des Geräts auf einer SSTV-TG? Sie entscheidet, was gesendet wird.
+  function onSstvTg(s) { return !!s && tgsOf(s).indexOf(s.tg) >= 0; }
+  function onTg() { return onSstvTg(st()); }
+  // Angezeigte SSTV-TG: die echte TG, wenn sie SSTV-TG ist, sonst die gemerkte
+  function activeTg(s) {
+    if (!s) return TGS[0];
+    if (tgsOf(s).indexOf(s.tg) >= 0) return s.tg;
+    return s.sstv && s.sstv.tg ? s.sstv.tg : TGS[0];
+  }
+  function otherTg(s) { const a = activeTg(s); return tgsOf(s).find((t) => t !== a); }
 
   // --- Reiter --------------------------------------------------------------
   function setView(on) {
@@ -35,26 +45,59 @@
     if (on) window.scrollTo(0, 0);
   }
 
-  // Roter Punkt am Reiter, solange jemand auf der SSTV-TG sendet (nicht bei eigener Sendung)
+  // Roter Punkt am Reiter, solange jemand auf einer der SSTV-TGs sendet (nicht bei eigener Sendung)
+  function activityOf(s) {
+    const act = s && s.sstv && s.sstv.activity ? s.sstv.activity : null;
+    if (act) return act;
+    const o = {};
+    if (s && s.sstv && s.sstv.busy) o[s.sstv.tg] = s.sstv.busy;
+    return o;
+  }
   function renderDot() {
     const s = st();
-    const busy = s && s.state === 'verbunden' && s.sstv && s.sstv.busy;
+    const act = activityOf(s);
     const own = s && s.tx && s.tx.active;
-    const on = !!busy && !own;
-    const call = on ? (busy.call || 'unbekannt') : '';
+    const list = [];
+    if (s && s.state === 'verbunden' && !own) {
+      for (const t of tgsOf(s)) if (act[t]) list.push('TG ' + t + ': ' + (act[t].call || 'unbekannt'));
+    }
+    const on = list.length > 0;
     $('sstv-dot').classList.toggle('hidden', !on);
     const tab = $('tab-sstv');
-    tab.title = on ? 'Betrieb auf TG ' + SSTV_TG + ': ' + call : '';
-    if (on) tab.setAttribute('aria-label', 'SSTV – Betrieb auf TG ' + SSTV_TG + ': ' + call);
+    tab.title = on ? 'Betrieb auf ' + list.join(', ') : '';
+    if (on) tab.setAttribute('aria-label', 'SSTV – Betrieb auf ' + list.join(', '));
     else tab.removeAttribute('aria-label');
   }
 
   function renderBanner() {
     const b = $('sstv-banner');
     const s = st();
-    const wrong = viewOn && s && s.sstv && s.sstv.in_session && s.tg !== SSTV_TG;
-    b.textContent = wrong ? 'TG gewechselt – SSTV nur auf ' + SSTV_TG : '';
+    const wrong = viewOn && s && s.sstv && s.sstv.in_session && tgsOf(s).indexOf(s.tg) < 0;
+    b.textContent = wrong ? 'TG gewechselt – SSTV nur auf TG ' + tgsOf(s).join(' oder ') : '';
     b.classList.toggle('hidden', !wrong);
+  }
+
+  // Umschaltung der SSTV-TG im Kopf der Empfangskarte und Hinweis auf die andere TG
+  function renderTg() {
+    const s = st();
+    const a = activeTg(s);
+    for (const t of TGS) {
+      const b = $('sstv-tg-' + t);
+      b.setAttribute('aria-pressed', t === a ? 'true' : 'false');
+      b.disabled = !!(s && s.tx && s.tx.active) || !s || s.state !== 'verbunden';
+    }
+    const box = $('sstv-other');
+    const o = otherTg(s);
+    const act = activityOf(s);
+    const who = s && s.state === 'verbunden' && o !== undefined ? act[o] : null;
+    if (who && !(s.tx && s.tx.active)) {
+      $('sstv-other-text').textContent = '📷 Auf TG ' + o + ' sendet ' + (who.call || 'unbekannt');
+      $('sstv-other-go').textContent = 'Umschalten';
+      $('sstv-other-go').dataset.tg = String(o);
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+    }
   }
 
   // Hinweis in der Funk-Ansicht, wenn ein Bild ankommt
@@ -74,15 +117,25 @@
       hintText = '';
     });
     F.on('open', () => { if (viewOn) F.send({ cmd: 'sstv_view', on: true }); });
+    for (const t of TGS) {
+      $('sstv-tg-' + t).addEventListener('click', () => F.send({ cmd: 'sstv_tg', tg: t }));
+    }
+    $('sstv-other-go').addEventListener('click', () => {
+      const t = parseInt($('sstv-other-go').dataset.tg, 10);
+      if (t) F.send({ cmd: 'sstv_tg', tg: t });
+    });
     F.on('state', renderBanner);
     F.on('state', renderDot);
+    F.on('state', renderTg);
+    renderTg();
   }
 
   setup();
 
   // Für die Teile Empfang/Senden in dieser Datei
   window.FMNW_SSTV = {
-    get viewOn() { return viewOn; }, onTg: onTg, setView: setView,
+    get viewOn() { return viewOn; }, onTg: onTg, onSstvTg: onSstvTg, activeTg: activeTg,
+    setView: setView,
     incomingHint: incomingHint, onLeave: (fn) => leaveHooks.push(fn),
     onEnter: (fn) => enterHooks.push(fn),
     rxBusy: false, addToGallery: null,
@@ -101,6 +154,8 @@
 
   const LS_CALL = 'fmnw-sstv-callsign';
   const LS_TEXT = 'fmnw-sstv-text';
+  const LS_MODE = 'fmnw-sstv-mode';
+  const GROUPS = ['Martin', 'Scottie', 'Robot', 'PD', 'Pasokon', 'MP', 'Schwarzweiß'];
   const MAX_EDGE = 1600;   // reicht für 320×256, spart Speicher am Handy
   const CONFIRM_MS = 2000;
   const MARGIN_S = 5;
@@ -117,6 +172,29 @@
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   }
   function mode() { return M.MODES[$('sstv-mode').value] || M.MODES.martin1; }
+
+  // Moduswahl aus der Tabelle: je Familie eine Gruppe, darin nach Dauer sortiert
+  function buildModes() {
+    const sel = $('sstv-mode');
+    sel.textContent = '';
+    const fams = GROUPS.concat(Object.values(M.MODES).map((m) => m.family).filter((f) => GROUPS.indexOf(f) < 0));
+    for (const fam of new Set(fams)) {
+      const ms = Object.values(M.MODES).filter((m) => m.family === fam).sort((a, b) => a.durationS - b.durationS);
+      if (!ms.length) continue;
+      const og = document.createElement('optgroup');
+      og.label = fam;
+      for (const m of ms) {
+        const o = document.createElement('option');
+        o.value = m.id;
+        o.textContent = m.name;
+        og.appendChild(o);
+      }
+      sel.appendChild(og);
+    }
+    const saved = lsGet(LS_MODE);
+    sel.value = saved && M.MODES[saved] ? saved : 'martin1';
+    if (!sel.value) sel.value = 'martin1';
+  }
 
   // --- Bild laden und Vorschau ------------------------------------------------
   async function loadFile(file) {
@@ -190,6 +268,7 @@
     const m = mode();
     const c = $('sstv-tx-canvas');
     c.width = m.width; c.height = m.height;
+    c.classList.toggle('sstv-pixel', m.width < 320);
     const g = c.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#000';
     g.fillRect(0, 0, m.width, m.height);
@@ -209,7 +288,7 @@
   function blockReason() {
     const s = F.state();
     if (!s || s.state !== 'verbunden') return 'Nicht verbunden';
-    if (s.tg !== M.SSTV_TG) return 'SSTV nur auf TG ' + M.SSTV_TG;
+    if (!s.sstv || s.sstv.tgs.indexOf(s.tg) < 0) return 'SSTV nur auf TG ' + M.SSTV_TGS.join(' oder ');
     if (s.talker) return 'Gerade spricht ' + (s.talker.call || '?');
     if (S.rxBusy) return 'Empfang läuft';
     if (s.tx && s.tx.active) {
@@ -263,6 +342,7 @@
   function start() {
     if (tx || blockReason()) { update(); return; }
     const m = mode();
+    const s0 = F.state();
     const rgba = framePixels();
     let pcm;
     try {
@@ -271,7 +351,7 @@
       F.notice('Bild konnte nicht kodiert werden');
       return;
     }
-    tx = { mode: m, rgba: new Uint8ClampedArray(rgba), pcm: pcm, worker: null, phase: 'wait',
+    tx = { tg: s0.tg, mode: m, rgba: new Uint8ClampedArray(rgba), pcm: pcm, worker: null, phase: 'wait',
            queue: [], timer: null, lock: null };
     setSending(true);
     $('sstv-tx-status').textContent = 'Warte auf Freigabe …';
@@ -330,7 +410,7 @@
     setSending(false);
     if (!reason && S.addToGallery) {
       S.addToGallery({ rgba: t.rgba, width: t.mode.width, height: t.mode.height, mode: t.mode.id,
-                       call: (F.state() || {}).callsign || '', ts: Date.now() / 1000, sent: true,
+                       call: (F.state() || {}).callsign || '', ts: Date.now() / 1000, sent: true, tg: t.tg,
                        partial: false });
     }
     lastMsg = reason || ('Gesendet: ' + t.mode.name);
@@ -340,7 +420,7 @@
   function onState(s) {
     if (tx) {
       const mine = !!(s.tx && s.tx.active && s.tx.owner_is_me);
-      if (s.tg !== M.SSTV_TG) finish('TG gewechselt – Sendung abgebrochen');
+      if (s.tg !== tx.tg) finish('TG gewechselt – Sendung abgebrochen');
       else if (tx.phase === 'wait' && mine) begin();
       else if (tx.phase === 'send' && !mine) finish('Sendung vom Dienst beendet');
     }
@@ -354,7 +434,11 @@
     const tf = $('sstv-text');
     tf.value = lsGet(LS_TEXT) || '';
     tf.addEventListener('input', () => { lsSet(LS_TEXT, tf.value); renderPreview(); });
-    $('sstv-mode').addEventListener('change', () => { renderPreview(); update(); });
+    buildModes();
+    $('sstv-mode').addEventListener('change', () => {
+      lsSet(LS_MODE, $('sstv-mode').value);
+      renderPreview(); update();
+    });
     $('sstv-pick').addEventListener('click', () => $('sstv-file').click());
     $('sstv-file').addEventListener('change', () => {
       const f = $('sstv-file').files && $('sstv-file').files[0];
@@ -443,7 +527,7 @@
     const blob = await toBlob(e.rgba, e.width, e.height);
     if (!blob) return null;
     const rec = { blob: blob, width: e.width, height: e.height, mode: e.mode, call: e.call || '',
-                  ts: e.ts, sent: !!e.sent, partial: !!e.partial };
+                  ts: e.ts, sent: !!e.sent, partial: !!e.partial, tg: e.tg || 26599 };
     if (db) {
       const id = await tx('readwrite', (s) => s.add(rec));
       rec.id = id !== undefined ? id : 'm' + nextId++;
@@ -467,12 +551,13 @@
   }
 
   function two(n) { return String(n).padStart(2, '0'); }
+  function tgOf(e) { return e.tg || 26599; }   // alte Einträge ohne TG: 26599
   function fileName(e) {
     const d = new Date(e.ts * 1000);
     const call = String(e.call || 'unbekannt').toUpperCase().replace(/[^A-Z0-9-]/g, '');
-    return 'sstv_' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '_'
-      + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '_' + (call || 'unbekannt')
-      + '_' + e.mode + '.png';
+    return 'sstv-' + (call || 'unbekannt') + '-' + e.mode + '-tg' + tgOf(e) + '-'
+      + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-'
+      + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.png';
   }
 
   function save(e) {
@@ -503,7 +588,8 @@
       const d = new Date(e.ts * 1000);
       const meta = document.createElement('div');
       meta.className = 't-meta';
-      meta.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ' · ' + (e.call || '?');
+      meta.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ' · ' + (e.call || '?')
+        + (tgOf(e) !== 26599 ? ' · TG ' + tgOf(e) : '');
       li.appendChild(meta);
       li.title = fileName(e);
       li.addEventListener('click', () => show(e));
@@ -516,7 +602,9 @@
     shown = e;
     const d = new Date(e.ts * 1000);
     $('sstv-dlg-title').textContent = (e.call || '?') + ' · ' + two(d.getHours()) + ':'
-      + two(d.getMinutes()) + (e.sent ? ' · gesendet' : e.partial ? ' · unvollständig' : '');
+      + two(d.getMinutes()) + ' · TG ' + tgOf(e)
+      + (e.sent ? ' · gesendet' : e.partial ? ' · unvollständig' : '');
+    $('sstv-dlg-img').classList.toggle('sstv-pixel', e.width < 320);
     $('sstv-dlg-img').src = url(e);
     const dlg = $('sstv-dialog');
     if (typeof dlg.showModal === 'function') dlg.showModal();
@@ -543,8 +631,9 @@
 
   let call = '';          // Rufzeichen des laufenden Bildes
   let late = '';          // Statuszusatz bei spätem Einstieg
-  let lastTalker = null;  // Sprecher auf 26599 beim letzten state
-  let wasOnTg = false;
+  let lastTalker = null;  // Sprecher auf der SSTV-TG beim letzten state
+  let lastTg = null;      // SSTV-TG beim letzten state (null: nicht auf einer SSTV-TG)
+  let rxTg = 26599;       // TG des laufenden Bildes
   let saved = null;       // zuletzt fertig empfangenes Bild (für „Speichern“)
   // Später Einstieg: Beginn der laufenden Sendung (performance.now()) aus talker.elapsed_s
   let talkCall = null;
@@ -568,8 +657,7 @@
   function lineAt(mode, ageMs) {
     if (!talkCall) return null;
     if (imageInTalk || talkStart === null) return NaN;
-    const el = performance.now() - talkStart - ageMs;
-    return (el - M.VIS_MS) / mode.lineMs;
+    return M.periodAtTime(mode, performance.now() - talkStart - ageMs);
   }
 
   // Nur SSTV-Töne stumm: solange der Decoder ein Signal sieht. Der Empfangspuffer
@@ -595,7 +683,9 @@
       late = info.blind ? ' · Einstieg mitten im Bild' : info.y0 > 0 ? ' · ab Zeile ' + info.y0 : '';
       const s = F.state();
       call = s && s.talker && s.talker.call ? s.talker.call : '';
+      rxTg = s && s.tg ? s.tg : 26599;
       canvas.width = m.width; canvas.height = m.height;
+      canvas.classList.toggle('sstv-pixel', m.width < 320);
       g.fillStyle = '#000';
       g.fillRect(0, 0, m.width, m.height);
       $('sstv-rx-save').classList.add('hidden');
@@ -614,7 +704,7 @@
       saved = null;
       if (S.addToGallery) {
         S.addToGallery({ rgba: r.rgba, width: r.width, height: r.height, mode: r.mode.id, call: call,
-                         ts: Date.now() / 1000, sent: false, partial: r.partial })
+                         ts: Date.now() / 1000, sent: false, partial: r.partial, tg: rxTg })
           .then((rec) => { saved = rec; $('sstv-rx-save').classList.toggle('hidden', !rec); });
       }
     },
@@ -622,7 +712,8 @@
       if (S.rxBusy) return;
       const s = F.state();
       const who = s && s.talker && s.talker.call ? ' · ' + s.talker.call : '';
-      status('Modus nicht unterstützt: ' + (u.name || 'unbekannt') + ' (VIS ' + u.vis + ')' + who);
+      const vis = u.vis > 255 ? '0x' + u.vis.toString(16) : u.vis;
+      status('Modus nicht unterstützt: ' + (u.name || 'unbekannt') + ' (VIS ' + vis + ')' + who);
     },
   });
 
@@ -639,19 +730,22 @@
 
   F.on('audio', (pcm) => {
     const s = F.state();
-    if (!s || s.tg !== M.SSTV_TG) return;
+    if (!S.onSstvTg(s)) return;
     if (s.tx && s.tx.active && s.tx.owner_is_me) return;   // eigene Sendung
     dec.push(pcm);
     updateMute();
   });
 
   F.on('state', (s) => {
-    const on = s.tg === M.SSTV_TG;
+    const on = S.onSstvTg(s);
+    const tg = on ? s.tg : null;
     const talker = on && s.talker ? s.talker.call : null;
-    if (wasOnTg && !on) close(true);
+    // Verlassen der SSTV-TGs oder Wechsel zwischen ihnen: Teilbild abschließen
+    if (lastTg !== null && tg !== lastTg) close(true);
     else if (on && lastTalker && !talker) close(false);
     if (on && talker && S.rxBusy && !call) call = talker;
     const el = on && s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
+    if (lastTg !== null && tg !== lastTg) talkCall = undefined;   // TG gewechselt: neu zuordnen
     if (talker !== talkCall) {
       talkCall = talker;
       imageInTalk = false;
@@ -659,7 +753,7 @@
     } else if (talker && talkStart === null && el !== null) {
       talkStart = performance.now() - el * 1000;
     }
-    wasOnTg = on;
+    lastTg = tg;
     lastTalker = talker;
   });
 

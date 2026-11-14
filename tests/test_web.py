@@ -1423,6 +1423,14 @@ async def test_static_files_revalidate(env):
     assert r.headers.get("Cache-Control") == "no-cache"
 
 
+def test_index_has_sstv_tg_switch():
+    # SSTV-Ansicht: Umschaltung zwischen beiden SSTV-TGs und Hinweis auf die andere TG
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    for ident in ("sstv-tg-26599", "sstv-tg-265990", "sstv-other"):
+        assert 'id="%s"' % ident in html
+
+
 async def test_talker_from_active_list_when_joining_mid_transmission(env):
     # TG ohne Monitor: der Reflektor meldet den laufenden Sprecher nicht nach
     import time as _time

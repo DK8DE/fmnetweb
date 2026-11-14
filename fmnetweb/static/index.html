@@ -147,13 +147,22 @@
     <div id="sstv-banner" class="sstv-banner hidden" role="status"></div>
     <div class="sstv-main">
       <section class="card sstv-rx" aria-label="Empfang">
-        <div class="card-title">Empfang <small>TG 26599</small></div>
+        <div class="card-title">Empfang
+          <span class="seg" role="group" aria-label="SSTV-TG">
+            <button id="sstv-tg-26599" class="sstv-mini" type="button" aria-pressed="true">TG 26599</button>
+            <button id="sstv-tg-265990" class="sstv-mini" type="button" aria-pressed="false">TG 265990</button>
+          </span>
+        </div>
+        <div id="sstv-other" class="sstv-other hidden" role="status">
+          <span id="sstv-other-text"></span>
+          <button id="sstv-other-go" class="sstv-mini" type="button">Umschalten</button>
+        </div>
         <canvas id="sstv-rx-canvas" class="sstv-canvas" width="320" height="256"></canvas>
         <div class="sstv-rx-line">
           <span id="sstv-rx-status" class="sstv-status">Warte auf Bild …</span>
           <button id="sstv-rx-save" class="sstv-mini hidden" type="button">Speichern</button>
         </div>
-        <label class="sstv-check" title="Nur die SSTV-Töne, Sprache auf TG 26599 bleibt hörbar. Der Empfang läuft weiter.">
+        <label class="sstv-check" title="Nur die SSTV-Töne, Sprache auf der SSTV-TG bleibt hörbar. Der Empfang läuft weiter.">
           <input id="sstv-mute" type="checkbox"> SSTV-Töne stumm</label>
       </section>
       <div class="sstv-side">
@@ -163,10 +172,7 @@
           <input id="sstv-file" type="file" accept="image/*" class="hidden">
           <div class="sstv-row">
             <button id="sstv-pick" class="sstv-mini" type="button">Bild wählen</button>
-            <select id="sstv-mode" aria-label="SSTV-Modus">
-              <option value="martin1" selected>Martin M1 (1:55)</option>
-              <option value="robot36">Robot36 (37 s)</option>
-            </select>
+            <select id="sstv-mode" aria-label="SSTV-Modus"></select>
           </div>
           <label class="sstv-check"><input id="sstv-callsign" type="checkbox" checked> Rufzeichen ins Bild</label>
           <input id="sstv-text" class="sstv-text" type="text" maxlength="40" placeholder="Text unten im Bild (optional)" aria-label="Text unten im Bild" autocomplete="off">

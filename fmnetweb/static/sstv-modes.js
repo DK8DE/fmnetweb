@@ -13,6 +13,7 @@
 'use strict';
 (function (root) {
   const SSTV_TG = 26599;
+  const SSTV_TGS = [26599, 265990];   // beide SSTV-TGs (SSTV_TG: Standard)
 
   const F_SYNC = 1200;
   const F_BLACK = 1500;
@@ -251,7 +252,7 @@
   function valueForFreq(f) { return (f - F_BLACK) * 255 / (F_WHITE - F_BLACK); }
 
   const api = {
-    SSTV_TG: SSTV_TG, MODES: MODES, byVis: byVis, byVisExt: byVisExt, visName: visName,
+    SSTV_TG: SSTV_TG, SSTV_TGS: SSTV_TGS, MODES: MODES, byVis: byVis, byVisExt: byVisExt, visName: visName,
     visSegments: visSegments, VIS_MS: VIS_MS, visMs: visMs, leadMs: leadMs,
     syncTimeMs: syncTimeMs, periodAtTime: periodAtTime,
     channels: channels, rgbToYuv: rgbToYuv, yuvToRgb: yuvToRgb,

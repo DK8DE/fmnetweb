@@ -670,7 +670,14 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   padding: 4px 8px; font-size: 15px; }
 .sstv-progress { height: 8px; margin-top: 8px; border-radius: 4px; background: var(--rx-dim); overflow: hidden; }
 .sstv-progress > div { height: 100%; width: 0; background: var(--ptt); }
-.sstv-preview { max-width: 240px; margin: 0 auto; }
+/* Kleine Bilder (unter 320 Pixel Breite) nicht weichzeichnen */
+.sstv-pixel, .sstv-big.sstv-pixel { image-rendering: pixelated; }
+.sstv-rx .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sstv-other { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding: 6px 8px;
+  border-radius: 6px; background: var(--btn-active); border: 1px solid var(--row-own-line); font-size: 14px; }
+.sstv-other > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.sstv-rx .seg .sstv-mini:disabled { opacity: .55; cursor: default; }
+.sstv-row select { min-width: 0; }
 .sstv-thumbs { list-style: none; margin: 0; padding: 0; display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .sstv-thumbs li { position: relative; cursor: pointer; }
