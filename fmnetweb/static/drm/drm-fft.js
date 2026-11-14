@@ -8,6 +8,7 @@
 
   const plans = new Map();
   const t = new Float64Array(8);
+  const sr5 = new Float64Array(5), si5 = new Float64Array(5);   // Arbeitsfelder der Radix-3/5-Butterflies (kein Allokieren je Aufruf)
 
   // Plan: Faktorenfolge, Drehfaktoren exp(-2πik/N) und Arbeitsfelder je N.
   function plan(N) {
@@ -58,7 +59,7 @@
       }
     } else {
       // allgemeiner Butterfly für 3 und 5 (O(f²) je Spalte)
-      const tr = new Float64Array(f), ti = new Float64Array(f);
+      const tr = sr5, ti = si5;
       for (let k = 0; k < m; k++) {
         for (let q = 0; q < f; q++) {
           const idx = (k * q * step) % p.N;

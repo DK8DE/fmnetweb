@@ -84,3 +84,20 @@ Intern sind Encoder und Multistage-Decoder selbstkonsistent und gegen eine unabh
 im Test geprüft, die Lage im Strom nicht.
 Prüfung: WAV-Datei von QSSTV und EasyPal in allen drei QAM-Stufen empfangen und umgekehrt (MSC-CRC der Pakete
 muss stimmen). Stelle: `bytesToBits` und `mlcEncode` in `drm/drm-mlc.js`.
+
+### OFDM-SIDEBAND
+
+Frage: Stimmen die Lage der Träger im Audioband (Träger k bei 350 Hz + k·Δf, ohne Spiegelung), die Phasenlage der
+Träger gegenüber dem Mischer (Bezug: Beginn des Nutzteils, Mischer stetig über Symbole und Rahmen, Phase 0 am
+Rahmenanfang) und die Normierung des Realteils mit QSSTV und EasyPal überein? Ein gespiegeltes Signal (unteres statt
+oberes Seitenband) würde dort nicht synchronisieren. Intern ist der Sender gegen eine eigene Rückgewinnung der Zellen
+(Pilotbetrag ±1 %, Phase ±1°) und das Spektrum (Piloten bei 725, 1475 und 1850 Hz) geprüft, die Lage zu Fremdsoftware nicht.
+Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt (Synchronisation und FAC-CRC müssen stimmen).
+Stelle: `OfdmTx#frame` in `drm/drm-ofdm-tx.js`.
+
+### OFDM-LEVEL
+
+Frage: Passen Pegel (RMS −21 dBFS, Knie 0,25 FS, Spitze höchstens 0,3 FS) und Crest-Faktor zu den Sendungen der App
+und zum Opus-Pfad des Netzes (offene Frage 9)? Zu laut übersteuert Opus, zu leise kostet Abstand zum Rauschen.
+Prüfung: Aufnahmen von App-Sendungen und eigene Sendungen im Dashboard vergleichen (Pegel, Decodierquote je QAM-Stufe).
+Stelle: `PcmOut` in `drm/drm-ofdm-tx.js`.
