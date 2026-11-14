@@ -110,7 +110,7 @@ def test_bad_size_raises():
 
 def test_unknown_mode_raises():
     r = run_js("""
-      try { FMNW_SSTV_ENC.encode('scottie1', new Uint8ClampedArray(320*256*4)); out('ok'); }
+      try { FMNW_SSTV_ENC.encode('martin3', new Uint8ClampedArray(320*256*4)); out('ok'); }
       catch (e) { out('Fehler'); }""", "modes", "enc")
     assert r == "Fehler"
 
@@ -132,7 +132,7 @@ def test_modes_table():
       const M = FMNW_SSTV_MODES;
       out({tg: M.SSTV_TG, r: [M.MODES.robot36.vis, M.MODES.robot36.width, M.MODES.robot36.height],
            m: [M.MODES.martin1.vis, M.MODES.martin1.width, M.MODES.martin1.height],
-           v8: M.byVis(8).id, v44: M.byVis(44).id, none: M.byVis(99),
+           v8: M.byVis(8).id, v44: M.byVis(44).id, none: M.byVis(100),
            f0: M.freqForValue(0), f255: M.freqForValue(255)});""")
     assert r == {"tg": 26599, "r": [8, 320, 240], "m": [44, 320, 256],
                  "v8": "robot36", "v44": "martin1", "none": None,

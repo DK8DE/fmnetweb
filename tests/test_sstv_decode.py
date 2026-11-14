@@ -279,14 +279,14 @@ def test_late_join_with_implausible_time_still_decodes(mode):
 
 
 def test_unknown_vis_reported():
-    # Scottie S1 (VIS 60) wird nicht unterstützt: Meldung statt Schweigen
-    r = decode("""const segs = FMNW_SSTV_MODES.visSegments(60);
+    # Martin M3 (VIS 32) wird nicht unterstützt: Meldung statt Schweigen
+    r = decode("""const segs = FMNW_SSTV_MODES.visSegments(32);
       const pcm = concat(tones(segs), tones([{ f: 1500, ms: 2000 }]));
       const seen = [];
       const d = new FMNW_SSTV_DEC.Decoder({ onUnknown: (u) => seen.push(u) });
       for (let i = 0; i < pcm.length; i += 320) d.push(pcm.subarray(i, i + 320));
       out({ starts: [], done: [], seen: seen });""")
-    assert r["seen"] == [{"vis": 60, "name": "Scottie S1"}]
+    assert r["seen"] == [{"vis": 32, "name": "Martin M3"}]
 
 
 def test_active_flag_for_muting():
