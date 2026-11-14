@@ -49,10 +49,11 @@ function summarize(evs, tx, off, nFramesIn) {
   return evs.map((e) => {
     if (e.type === 'packet') {
       const want = tx.packets[e.frame + off];
-      return { type: 'packet', frame: e.frame, at: e.at, ok: !!want && hex(want) === hex(e.bytes), len: e.bytes.length };
+      return { type: 'packet', frame: e.frame, at: e.at, ok: !!want && hex(want) === hex(e.bytes), len: e.bytes.length,
+               erased: e.erased };
     }
     if (e.type === 'fac') return { type: 'fac', frame: e.frame, at: e.at, id: e.info.frameId, sfPos: e.sfPos, callsign: e.callsign,
-                                   profile: e.profile, snrDb: e.snrDb };
+                                   profile: e.profile, applied: e.applied, snrDb: e.snrDb };
     return { type: e.type, frame: e.frame, at: e.at, sfPos: e.sfPos };
   });
 }
@@ -178,27 +179,44 @@ out(summarize(feed(fd, tx, 0, %d, 0), tx, 0));""" % (json.dumps(prof), n, n))
     assert facs[0]["profile"] == prof
     assert pk[0]["at"] == D and pk[0]["frame"] == 0
     assert [e["frame"] for e in pk] == list(range(n - D + 1))
-    assert all(e["ok"] for e in pk), pk
+    assert all(e["ok"] and e["erased"] == 0 for e in pk), pk
+    assert all(e["applied"] for e in facs)
 
 
-@pytest.mark.parametrize("long_il", [True, False], ids=["lang", "kurz"])
-def test_fac_fail_discards(long_il):
+FAIL_SEEDS = [101, 102, 103, 104, 105, 106]
+
+
+@pytest.mark.parametrize("prof", [
+    _prof("B", 1, 16), _prof("B", 1, 16, prot=1), _prof("B", 1, 64), _prof("B", 1, 4), _prof("B", 1, 16, long_il=False),
+], ids=lambda p: "%s%d_%d_%s_p%d" % (p["mode"], p["so"], p["qam"], "lang" if p["longIl"] else "kurz", p["prot"]))
+def test_fac_fail_discards(prof):
+    """Ein verfälschtes FAC (Rahmen 7): genau ein facfail; Pakete mit erased == 0 stimmen, nur Pakete mit erased > 0
+    dürfen falsch sein (höchstens D je FAC-Fehler), danach wieder alles richtig. Kurz: das betroffene Paket fehlt."""
     n, bad = 16, 7
-    prof = _prof("B", 1, 16, long_il=long_il)
-    r = cells_run("""const P = %s, tx = ftx([{ profile: P, frames: %d }], 12);
-const r = rng(99);
-for (let i = 0; i < tx.frames[%d].fac.length; i++) tx.frames[%d].fac[i] = (r() < 0.5 ? -1 : 1) * Math.SQRT1_2;
-const fd = new FMNW_DRM_FRAME.FrameDecoder({ mode: 'B' });
-out(summarize(feed(fd, tx, 0, %d, 0), tx, 0));""" % (json.dumps(prof), n, bad, bad, n))
-    D = 5 if long_il else 1
-    ff = [e for e in r if e["type"] == "facfail"]
-    assert [e["frame"] for e in ff] == [bad]
-    assert ff[0]["sfPos"] == bad % 3
-    pk = [e for e in r if e["type"] == "packet"]
-    assert all(e["ok"] for e in pk), pk
-    frames = [e["frame"] for e in pk]
-    assert len(frames) >= n - D + 1 - 1
-    assert frames == sorted(frames) and frames[-1] == n - D
+    r = cells_run("""const P = %s, res = [];
+for (const seed of %s) {
+  const tx = ftx([{ profile: P, frames: %d }], seed), r = rng(seed + 1000);
+  for (let i = 0; i < tx.frames[%d].fac.length; i++) tx.frames[%d].fac[i] = (r() < 0.5 ? -1 : 1) * Math.SQRT1_2;
+  res.push(summarize(feed(new FMNW_DRM_FRAME.FrameDecoder({ mode: P.mode }), tx, 0, %d, 0), tx, 0));
+}
+out(res);""" % (json.dumps(prof), json.dumps(FAIL_SEEDS), n, bad, bad, n))
+    D = 5 if prof["longIl"] else 1
+    wrong_total = 0
+    for seed, evs in zip(FAIL_SEEDS, r):
+        ff = [e for e in evs if e["type"] == "facfail"]
+        assert [e["frame"] for e in ff] == [bad] and ff[0]["sfPos"] == bad % 3, seed
+        pk = [e for e in evs if e["type"] == "packet"]
+        assert all(e["ok"] for e in pk if e["erased"] == 0), seed                  # (a), damit auch (b)
+        hit = [e for e in pk if e["erased"] > 0]
+        assert len(hit) <= D and all(e["erased"] == 1 for e in hit), seed           # (d)
+        assert all(bad - D + 1 <= e["frame"] <= bad for e in hit), seed             # nur Fenster mit Rahmen 7
+        assert all(e["ok"] and e["erased"] == 0 for e in pk if e["frame"] > bad), seed   # (c)
+        frames = [e["frame"] for e in pk]
+        assert frames == sorted(frames) and frames[-1] == n - D and len(frames) >= n - D, seed
+        if D == 1:
+            assert bad not in frames and not hit, seed
+        wrong_total += sum(1 for e in pk if not e["ok"])
+    print("FACFAIL %s: falsche Pakete (alle mit erased > 0) über %d Seeds: %d" % (prof, len(FAIL_SEEDS), wrong_total))
 
 
 def test_profile_change():
@@ -215,6 +233,10 @@ out(summarize(feed(fd, tx, 0, %d, 0), tx, 0));""" % (json.dumps(p1), n1, json.du
     assert after == list(range(n1, n1 + n2 - 4))
     facs = [e for e in r if e["type"] == "fac"]
     assert facs[-1]["profile"]["qam"] == 64 and facs[0]["profile"]["qam"] == 16
+    # applied: der erste 64-QAM-Rahmen ist ein unbestätigter Wechsel, ab dem zweiten gilt das neue Profil
+    assert [e["applied"] for e in facs] == [True] * n1 + [False] + [True] * (n2 - 1)
+    # Der unbestätigte Rahmen zählt im alten Entschachteler als gelöscht: Datenrahmen 8 höchstens mit erased 1
+    assert all(e["erased"] == 0 for e in pk if e["frame"] != n1 - 4)
 
 
 def test_callsign_event():
