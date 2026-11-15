@@ -4,12 +4,14 @@
  * (in Node testbar). Die Ansicht (Senden-Teil von sstv.js) liest und schreibt nur die Felder.
  * Vorlage: Senden-Teil von sstv.js (Statuszeile, Sperren) und Spec §6.3.
  *
- * Einstellungen {mode: 'A'|'B'|'E', qam: 4|16|64, rs: 0..4, size: '320x240'|'640x496', target: 30|60|90|120},
+ * Einstellungen {mode: 'A'|'B'|'E', qam: 4|16|64, rs: 0..4, size: '320x240'|'640x496', target: 60|90|120|180},
  *   als JSON unter localStorage 'fmnw-sstv-drm'. Bandbreite 2,5 kHz, Schutz High und langer Interleaver sind fest.
  * load(str) -> Einstellungen (Unbekanntes fällt auf DEFAULTS), dump(s) -> str, profile(s) -> DRM-Profil,
  * label(s) -> 'B · 16-QAM · RS2', kB(n) -> '15,2 kB', summary(s, fit) -> '<Profil> · ~m:ss · xx,x kB',
  * status(s, fit) -> 'EasyPal · <Profil> · ~m:ss · xx,x kB',
  * fitOptions(s, txMaxS, marginS) -> Optionen für FMNW_DRM_TX.fitJpeg, problem(fit, targetS, maxS) -> Sperrgrund,
+ * targetLabel(t, maxS) -> '180 s (max. 2:55)' (Zieldauer über der Grenze wirkt nur bis maxS),
+ * txCheck(durationS, txMaxS, marginS) -> Sperrgrund nach dem Kodieren ('' = passt),
  * shapeFrac(str) -> Entwickleroption 'fmnw-drm-shape' (0..1) oder undefined. */
 (function (root) {
   'use strict';
@@ -17,7 +19,7 @@
   // Controller: Zieldauer 90 s statt 60 s (60 s reichen im Standardprofil mit RS2 nur für etwa 10 kB JPEG)
   const DEFAULTS = { mode: 'B', qam: 16, rs: 2, size: '320x240', target: 90 };
   const CHOICES = { mode: ['A', 'B', 'E'], qam: [4, 16, 64], rs: [0, 1, 2, 3, 4], size: ['320x240', '640x496'],
-                    target: [30, 60, 90, 120] };
+                    target: [60, 90, 120, 180] };
   const SIZES = { '320x240': { width: 320, height: 240 }, '640x496': { width: 640, height: 496 } };
 
   function pick(key, v) {
@@ -65,6 +67,17 @@
     return 'Zieldauer zu kurz für EasyPal – längere Zieldauer, kleineres Bild oder anderes Profil wählen';
   }
 
+  // Auswahl der Zieldauer: Werte über maxS (= max_s − Reserve) bleiben wählbar, fitJpeg begrenzt auf maxS
+  function targetLabel(t, maxS) {
+    return t + ' s' + (t > maxS ? ' (max. ' + fmt(Math.floor(maxS)) + ')' : '');
+  }
+
+  // Nach dem Kodieren: tatsächliche Dauer gegen die dann gültige max. Sendezeit (sie kann sich geändert haben)
+  function txCheck(durationS, txMaxS, marginS) {
+    if (typeof txMaxS !== 'number' || !isFinite(txMaxS)) return '';
+    return durationS > txMaxS - (marginS || 0) ? 'Max. Sendezeit zu kurz für EasyPal (~' + fmt(durationS) + ')' : '';
+  }
+
   // Entwickleroption (nur über localStorage 'fmnw-drm-shape'): Formung der OFDM-Übergänge, 0 = Rechteck wie Dream.
   // Für den A/B-Vergleich der Interop-Prüfung (docs/EASYPAL-PRUEFUNG.md, OFDM-SHAPING).
   function shapeFrac(str) {
@@ -75,7 +88,7 @@
 
   const api = { DEFAULTS: DEFAULTS, CHOICES: CHOICES, SIZES: SIZES, load: load, dump: dump, profile: profile,
                 label: label, kB: kB, summary: summary, status: status, fitOptions: fitOptions, problem: problem,
-                shapeFrac: shapeFrac };
+                targetLabel: targetLabel, txCheck: txCheck, shapeFrac: shapeFrac };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMNW_SSTV_DRMTX = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1471,7 +1471,7 @@ def test_index_has_easypal_send():
     assert [(v, t) for v, _, t in opts("sstv-drm-qam")] == [("4", "4-QAM (robust)"), ("16", "16-QAM"), ("64", "64-QAM")]
     assert [(v, t) for v, _, t in opts("sstv-drm-rs")] == [("0", "keine"), ("1", "RS1"), ("2", "RS2"), ("3", "RS3"), ("4", "RS4")]
     assert [v for v, _, _ in opts("sstv-drm-size")] == ["320x240", "640x496"]
-    assert [v for v, _, _ in opts("sstv-drm-target")] == ["30", "60", "90", "120"]
+    assert [v for v, _, _ in opts("sstv-drm-target")] == ["60", "90", "120", "180"]
     # Voreinstellung im HTML wie im Code: B, 16-QAM, RS2, 320×240, 90 s
     for ident, want in (("sstv-drm-mode", "B"), ("sstv-drm-qam", "16"), ("sstv-drm-rs", "2"),
                         ("sstv-drm-size", "320x240"), ("sstv-drm-target", "90")):

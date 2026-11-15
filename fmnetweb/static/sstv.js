@@ -168,6 +168,7 @@
   const EASYPAL = 'easypal';
   const DRM_FIELDS = { mode: 'sstv-drm-mode', qam: 'sstv-drm-qam', rs: 'sstv-drm-rs', size: 'sstv-drm-size',
                        target: 'sstv-drm-target' };
+  const ENCODE_MS = 30000;  // EasyPal: Watchdog für das Kodieren im Worker (vor der Sendetaste)
   const FIT_MS = 300;       // Entprellung der JPEG-Anpassung nach Änderungen an Bild, Text oder Profil
   const MAX_EDGE = 1600;   // reicht für 320×256, spart Speicher am Handy
   const CONFIRM_MS = 2000;
@@ -256,8 +257,7 @@
       source = null;
       F.notice('Bild konnte nicht gelesen werden');
     }
-    renderPreview();
-    update();
+    renderPreview();   // ruft über scheduleFit auch update()
   }
 
   function drawCallsign(g, w, h) {
@@ -422,8 +422,17 @@
     }
   }
 
+  // Zieldauer über max_s − Reserve: wählbar, aber auf die Grenze begrenzt (Text zeigt es)
+  function updateTargets() {
+    if (!drmOk) return;
+    const max = txMax();
+    const lim = typeof max === 'number' ? max - MARGIN_S : Infinity;
+    for (const o of $('sstv-drm-target').options) o.textContent = DV.targetLabel(Number(o.value), lim);
+  }
+
   function update() {
     updateModes();
+    updateTargets();
     if (tx) return;
     // max. Sendezeit geändert: neu anpassen
     if (isDrm() && fit && !fit.error && fit.txMax !== txMax()) { scheduleFit(); return; }
@@ -511,6 +520,11 @@
       return;
     }
     attachWorker(t);
+    t.timer = setTimeout(() => {
+      if (tx !== t || t.phase !== 'encode') return;
+      F.notice('EasyPal-Kodierung hängt – abgebrochen');
+      finish('EasyPal-Kodierung hängt – abgebrochen');   // Phase encode: keine Sendetaste
+    }, ENCODE_MS);
     const file = fit.bytes.slice().buffer;
     t.worker.postMessage({ cmd: 'drm', file: file, name: DTX.fileName(s0.callsign, new Date()),
                            profile: DV.profile(set), rs: set.rs, callsign: s0.callsign || '',
@@ -536,8 +550,11 @@
       const d = ev.data;
       if (d.type === 'encoded') {
         if (t.phase !== 'encode') return;
+        clearTimeout(t.timer);
         const why = blockReason();   // beim Kodieren kann z. B. jemand zu sprechen begonnen haben
         if (why) { finish(why); return; }
+        const late = DV.txCheck(d.durationS, txMax(), MARGIN_S);   // tatsächliche Dauer gegen max_s − Reserve
+        if (late) { F.notice(late); finish(late); return; }
         requestPtt(t);
       } else if (d.type === 'error') {
         finish('Bild konnte nicht kodiert werden');
@@ -663,8 +680,7 @@
       return;
     }
     camClose();
-    renderPreview();
-    update();
+    renderPreview();   // ruft über scheduleFit auch update()
   }
   function setupCamera() {
     const btn = $('sstv-cam');
@@ -694,7 +710,7 @@
     setupDrm();
     $('sstv-mode').addEventListener('change', () => {
       lsSet(LS_MODE, $('sstv-mode').value);
-      renderPreview(); update();
+      renderPreview();   // ruft über scheduleFit auch update()
     });
     $('sstv-pick').addEventListener('click', () => $('sstv-file').click());
     $('sstv-file').addEventListener('change', () => {
@@ -718,8 +734,7 @@
       });
     });
     S.updateTx = update;
-    renderPreview();
-    update();
+    renderPreview();   // ruft über scheduleFit auch update()
   }
 
   setup();
