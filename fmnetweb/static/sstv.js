@@ -140,6 +140,7 @@
     incomingHint: incomingHint, onLeave: (fn) => leaveHooks.push(fn),
     onEnter: (fn) => enterHooks.push(fn),
     rxBusy: false, addToGallery: null,
+    adoptMode: null,   // Senden: Sendetyp eines empfangenen Bildes übernehmen (id, EasyPal-Profil)
   };
 })();
 
@@ -359,6 +360,37 @@
     lastMsg = '';
     renderPreview();   // Größe kann sich geändert haben; startet die Anpassung neu
   }
+
+  // Empfangenes Bild: gleichen Sendetyp einstellen (analog: Modus; EasyPal: dazu
+  // Modus A/B/E und QAM aus dem FAC). Nicht während einer Sendung.
+  S.adoptMode = (id, prof) => {
+    if (tx) return;
+    const sel = $('sstv-mode');
+    let changed = false;
+    if (id === EASYPAL) {
+      if (!drmOk) return;
+      if (sel.value !== EASYPAL) { sel.value = EASYPAL; changed = true; }
+      if (prof) {
+        const want = { mode: String(prof.mode), qam: String(prof.qam) };
+        for (const k of Object.keys(want)) {
+          const el = $(DRM_FIELDS[k]);
+          if (el.value !== want[k] && Array.from(el.options).some((o) => o.value === want[k])) {
+            el.value = want[k];
+            changed = true;
+          }
+        }
+        if (changed) { lsSet(LS_MODE, EASYPAL); readDrmFields(); return; }
+      }
+    } else {
+      const o = Array.from(sel.options).find((x) => x.value === id);
+      if (!o || o.disabled || sel.value === id) return;
+      sel.value = id;
+      changed = true;
+    }
+    if (!changed) return;
+    lsSet(LS_MODE, sel.value);
+    renderPreview();
+  };
 
   function setupDrm() {
     if (!drmOk) return;
@@ -989,6 +1021,7 @@
       $('sstv-rx-save').classList.add('hidden');
       busy(true);
       status('Empfang ' + m.name + ' · ' + (call || '?') + late + ' · 0 %');
+      if (S.adoptMode) S.adoptMode(m.id);
       S.incomingHint(call);
     },
     onLine(y, row, progress) {
@@ -1025,6 +1058,7 @@
     },
     setInfo(i) {
       $('sstv-drm-profile').textContent = i.profile && DTAB ? DTAB.profileLabel(i.profile) : '';
+      if (i.profile && S.adoptMode) S.adoptMode('easypal', i.profile);
       $('sstv-drm-call').textContent = i.callsign || '';
       $('sstv-drm-quality').textContent = typeof i.snrDb === 'number' && isFinite(i.snrDb)
         ? 'Signalgüte ' + Math.round(i.snrDb) + ' dB' : '';
