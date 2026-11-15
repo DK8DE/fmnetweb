@@ -668,6 +668,14 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .sstv-text { display: block; width: 100%; box-sizing: border-box; min-height: 36px; margin-top: 6px;
   border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: inherit;
   padding: 4px 8px; font-size: 15px; }
+/* EasyPal senden: Profilfeld unter der Moduswahl */
+.sstv-drm-tx { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 8px; margin-top: 8px;
+  padding: 8px; border: 1px solid var(--line); border-radius: 7px; }
+.sstv-drm-tx label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
+.sstv-drm-tx select { min-height: 34px; min-width: 0; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--panel); color: var(--text); padding: 2px 6px; font-size: 14px; }
+.sstv-drm-fixed { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.sstv-status.sstv-wrap { white-space: normal; }
 .sstv-progress { height: 8px; margin-top: 8px; border-radius: 4px; background: var(--rx-dim); overflow: hidden; }
 .sstv-progress > div { height: 100%; width: 0; background: var(--ptt); }
 /* Kleine Bilder (unter 320 Pixel Breite) nicht weichzeichnen */

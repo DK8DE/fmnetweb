@@ -152,13 +152,23 @@
   const ENC = window.FMNW_SSTV_ENC;
   const IMG = window.FMNW_SSTV_IMG;
   const CAM = window.FMNW_SSTV_CAM;
+  const DTX = window.FMNW_DRM_TX;       // EasyPal: fitJpeg, fileName (drm/drm-tx.js)
+  const DV = window.FMNW_SSTV_DRMTX;    // EasyPal: Profilfeld, Statuszeile, Sperrgrund (sstv-drm-tx.js)
   const LS_CAM = 'fmnw-sstv-cam';
   if (!F || !S || !M || !ENC || !IMG) return;
+  const drmOk = !!(DTX && DV);
 
   const LS_CALL = 'fmnw-sstv-callsign';
   const LS_TEXT = 'fmnw-sstv-text';
   const LS_MODE = 'fmnw-sstv-mode';
-  const GROUPS = ['Martin', 'Scottie', 'Robot', 'PD', 'Pasokon', 'MP', 'Schwarzweiß'];
+  const LS_DRM = 'fmnw-sstv-drm';
+  const LS_SHAPE = 'fmnw-drm-shape';   // Entwickleroption: OFDM-Formung (docs/EASYPAL-PRUEFUNG.md, OFDM-SHAPING)
+  const GROUPS = ['Martin', 'Scottie', 'Robot', 'PD', 'Pasokon', 'MP', 'Schwarzweiß', 'Digital'];
+  // EasyPal steht nur in der Moduswahl, nie in M.MODES (der analoge Decoder iteriert darüber)
+  const EASYPAL = 'easypal';
+  const DRM_FIELDS = { mode: 'sstv-drm-mode', qam: 'sstv-drm-qam', rs: 'sstv-drm-rs', size: 'sstv-drm-size',
+                       target: 'sstv-drm-target' };
+  const FIT_MS = 300;       // Entprellung der JPEG-Anpassung nach Änderungen an Bild, Text oder Profil
   const MAX_EDGE = 1600;   // reicht für 320×256, spart Speicher am Handy
   const CONFIRM_MS = 2000;
   const MARGIN_S = 5;
@@ -168,6 +178,10 @@
   let tx = null;         // laufende Sendung
   let camMsg = '';       // Kamerafehler: hat Vorrang vor Sperrgrund und lastMsg
   let lastMsg = '';      // Ergebnis der letzten Sendung (bleibt stehen)
+  let drmSet = drmOk ? DV.load(null) : null;   // EasyPal-Einstellungen {mode, qam, rs, size, target}
+  let fit = null;        // EasyPal: Ergebnis von fitJpeg für die aktuelle Vorschau (null: läuft noch)
+  let fitSeq = 0;        // verwirft Ergebnisse einer überholten Anpassung
+  let fitTimer = null;
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* egal */ } }
@@ -176,6 +190,9 @@
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   }
   function mode() { return M.MODES[$('sstv-mode').value] || M.MODES.martin1; }
+  function isDrm() { return drmOk && $('sstv-mode').value === EASYPAL; }
+  // Bildgröße der Vorschau: analoger Modus oder EasyPal-Größe
+  function dims() { return isDrm() ? DV.SIZES[drmSet.size] : mode(); }
 
   // Moduswahl aus der Tabelle: je Familie eine Gruppe, darin nach Dauer sortiert
   function buildModes() {
@@ -183,6 +200,17 @@
     sel.textContent = '';
     const fams = GROUPS.concat(Object.values(M.MODES).map((m) => m.family).filter((f) => GROUPS.indexOf(f) < 0));
     for (const fam of new Set(fams)) {
+      if (fam === 'Digital') {
+        if (!drmOk) continue;
+        const og = document.createElement('optgroup');
+        og.label = 'Digital';
+        const o = document.createElement('option');
+        o.value = EASYPAL;
+        o.textContent = 'EasyPal';
+        og.appendChild(o);
+        sel.appendChild(og);
+        continue;
+      }
       const ms = Object.values(M.MODES).filter((m) => m.family === fam).sort((a, b) => a.durationS - b.durationS);
       if (!ms.length) continue;
       const og = document.createElement('optgroup');
@@ -196,7 +224,7 @@
       sel.appendChild(og);
     }
     const saved = lsGet(LS_MODE);
-    sel.value = saved && M.MODES[saved] ? saved : 'martin1';
+    sel.value = saved && (M.MODES[saved] || (saved === EASYPAL && drmOk)) ? saved : 'martin1';
     if (!sel.value) sel.value = 'martin1';
   }
 
@@ -271,22 +299,92 @@
 
   // Vorschau = genau das Bild, das gesendet wird
   function renderPreview() {
-    const m = mode();
+    const m = dims();
+    $('sstv-drm-tx').classList.toggle('hidden', !isDrm());
     const c = $('sstv-tx-canvas');
     c.width = m.width; c.height = m.height;
     c.classList.toggle('sstv-pixel', m.width < 320);
     const g = c.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#000';
     g.fillRect(0, 0, m.width, m.height);
-    if (!source) return;
-    const px = IMG.fitImage(source, m.width, m.height);
-    g.putImageData(new ImageData(px, m.width, m.height), 0, 0);
-    drawCallsign(g, m.width, m.height);
-    drawText(g, m.width, m.height);
+    if (source) {
+      const px = IMG.fitImage(source, m.width, m.height);
+      g.putImageData(new ImageData(px, m.width, m.height), 0, 0);
+      drawCallsign(g, m.width, m.height);
+      drawText(g, m.width, m.height);
+    }
+    scheduleFit();
+  }
+
+  // --- EasyPal: JPEG-Qualität passend zu Zieldauer und max. Sendezeit -------------
+  function txMax() { const s = F.state(); return s && s.tx ? s.tx.max_s : undefined; }
+
+  function jpegOf(c, q) {
+    return new Promise((resolve, reject) => {
+      c.toBlob((b) => {
+        if (!b) { reject(new Error('toBlob')); return; }
+        b.arrayBuffer().then((a) => resolve(new Uint8Array(a)), reject);
+      }, 'image/jpeg', q);
+    });
+  }
+
+  // Nach jeder Änderung von Bild, Text oder Profil (entprellt): fitJpeg über canvas.toBlob
+  function scheduleFit() {
+    fit = null;
+    const seq = ++fitSeq;
+    clearTimeout(fitTimer);
+    fitTimer = null;
+    if (isDrm() && source) fitTimer = setTimeout(() => runFit(seq), FIT_MS);
+    update();
+  }
+
+  async function runFit(seq) {
+    const max = txMax();
+    const o = DV.fitOptions(drmSet, max, MARGIN_S);
+    let r = null;
+    try {
+      r = await DTX.fitJpeg((q) => jpegOf($('sstv-tx-canvas'), q), o);
+    } catch (e) { r = null; }
+    if (seq !== fitSeq) return;
+    fit = r ? { bytes: r.bytes, quality: r.quality, durationS: r.durationS, tooLong: r.tooLong,
+                targetS: o.targetS, maxS: o.maxS, txMax: max } : { error: true };
+    update();
+  }
+
+  function readDrmFields() {
+    const o = {};
+    for (const k of Object.keys(DRM_FIELDS)) o[k] = $(DRM_FIELDS[k]).value;
+    drmSet = DV.load(JSON.stringify(o));
+    lsSet(LS_DRM, DV.dump(drmSet));
+    lastMsg = '';
+    renderPreview();   // Größe kann sich geändert haben; startet die Anpassung neu
+  }
+
+  function setupDrm() {
+    if (!drmOk) return;
+    drmSet = DV.load(lsGet(LS_DRM));
+    for (const k of Object.keys(DRM_FIELDS)) {
+      const el = $(DRM_FIELDS[k]);
+      el.value = String(drmSet[k]);
+      el.addEventListener('change', readDrmFields);
+    }
+  }
+
+  // JPEG wie gesendet für die Galerie (null: nicht lesbar, dann die Vorschau)
+  async function jpegRgba(bytes, w, h) {
+    try {
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.drawImage(bmp, 0, 0, w, h);
+      bmp.close();
+      return g.getImageData(0, 0, w, h).data;
+    } catch (e) { return null; }
   }
 
   function framePixels() {
-    const m = mode();
+    const m = dims();
     return $('sstv-tx-canvas').getContext('2d', { willReadFrequently: true }).getImageData(0, 0, m.width, m.height).data;
   }
 
@@ -301,6 +399,11 @@
       return s.tx.owner_is_me ? 'Erst die Sprechtaste loslassen' : 'Es sendet bereits ein anderes Gerät';
     }
     if (!source) return 'Erst ein Bild wählen';
+    if (isDrm()) {
+      if (!fit) return 'EasyPal: Bildgröße wird berechnet …';
+      if (fit.error) return 'Bild konnte nicht kodiert werden';
+      return DV.problem(fit, fit.targetS, fit.maxS);   // tooLong: Sendezeit bzw. Zieldauer zu kurz
+    }
     const m = mode();
     if (s.tx && s.tx.max_s < m.durationS + MARGIN_S) return 'Max. Sendezeit zu kurz für ' + m.name;
     return '';
@@ -311,6 +414,7 @@
     const max = s && s.tx ? s.tx.max_s : 600;
     for (const o of $('sstv-mode').options) {
       const m = M.MODES[o.value];
+      if (!m) continue;   // EasyPal: Dauer hängt vom Bild ab (Statuszeile)
       const len = m.durationS < 60 ? Math.round(m.durationS) + ' s' : fmt(m.durationS);
       const short = max < m.durationS + MARGIN_S;
       o.disabled = short;
@@ -321,9 +425,19 @@
   function update() {
     updateModes();
     if (tx) return;
+    // max. Sendezeit geändert: neu anpassen
+    if (isDrm() && fit && !fit.error && fit.txMax !== txMax()) { scheduleFit(); return; }
     const why = blockReason();
     $('sstv-send').disabled = !!why;
-    $('sstv-tx-status').textContent = camMsg || why || lastMsg;
+    let text = camMsg || why || lastMsg;
+    if (isDrm() && fit && !fit.error && !camMsg) {
+      // Vorschau: Dauer und Dateigröße, auch beim Sperrgrund „zu lang“
+      if (!why) text = lastMsg || DV.status(drmSet, fit);
+      else if (fit.tooLong) text = why + ' (' + DV.summary(drmSet, fit) + ')';
+    }
+    const el = $('sstv-tx-status');
+    el.textContent = text;
+    el.classList.toggle('sstv-wrap', isDrm());
   }
 
   // --- Sendung -------------------------------------------------------------------
@@ -336,6 +450,7 @@
     $('sstv-mode').disabled = on;
     $('sstv-callsign').disabled = on;
     $('sstv-text').disabled = on;
+    for (const id of Object.values(DRM_FIELDS)) $(id).disabled = on;
     if (!on) $('sstv-tx-bar').style.width = '0';
   }
 
@@ -350,6 +465,7 @@
     if (tx || blockReason()) { update(); return; }
     camClose();
     camMsg = '';
+    if (isDrm()) { startDrm(); return; }
     const m = mode();
     const s0 = F.state();
     const rgba = framePixels();
@@ -363,12 +479,42 @@
     tx = { tg: s0.tg, mode: m, rgba: new Uint8ClampedArray(rgba), pcm: pcm, worker: null, phase: 'wait',
            queue: [], timer: null, lock: null };
     setSending(true);
+    requestPtt(tx);
+  }
+
+  // Sendetaste anfordern; ohne Bestätigung binnen CONFIRM_MS abbrechen
+  function requestPtt(t) {
+    t.phase = 'wait';
     $('sstv-tx-status').textContent = 'Warte auf Freigabe …';
     F.send({ cmd: 'ptt', on: true, mode: 'sstv' });
-    const t = tx;
     t.timer = setTimeout(() => {
       if (tx === t && t.phase === 'wait') finish('Senden nicht bestätigt');
     }, CONFIRM_MS);
+  }
+
+  // EasyPal: zuerst im Worker kodieren (die Oberfläche bleibt bedienbar), dann Sendetaste, dann 'go'.
+  // Der Dienst beendet eine Sendung nach 1 s ohne Ton (txguard.py); das Kodieren kann länger dauern.
+  function startDrm() {
+    const s0 = F.state();
+    const d = dims();
+    const set = drmSet;
+    tx = { tg: s0.tg, mode: { id: EASYPAL, name: 'EasyPal', width: d.width, height: d.height }, drm: true,
+           label: DV.label(set), rgba: new Uint8ClampedArray(framePixels()), jpeg: fit.bytes, pcm: null,
+           worker: null, phase: 'encode', queue: [], timer: null, lock: null };
+    const t = tx;
+    setSending(true);
+    $('sstv-tx-status').textContent = 'Kodiere EasyPal (' + t.label + ') …';
+    try {
+      t.worker = new Worker('/static/sstv-tx-worker.js');
+    } catch (e) {
+      finish('Bild konnte nicht kodiert werden');
+      return;
+    }
+    attachWorker(t);
+    const file = fit.bytes.slice().buffer;
+    t.worker.postMessage({ cmd: 'drm', file: file, name: DTX.fileName(s0.callsign, new Date()),
+                           profile: DV.profile(set), rs: set.rs, callsign: s0.callsign || '',
+                           shapeFrac: DV.shapeFrac(lsGet(LS_SHAPE)), hold: true }, [file]);
   }
 
   function begin() {
@@ -376,11 +522,26 @@
     t.phase = 'send';
     clearTimeout(t.timer);
     wakeLock().then((l) => { if (tx === t) t.lock = l; else if (l) l.release().catch(() => {}); });
+    if (t.drm) { t.worker.postMessage({ cmd: 'go' }); return; }
     t.worker = new Worker('/static/sstv-tx-worker.js');
+    attachWorker(t);
+    const buf = t.pcm.buffer;
+    t.pcm = null;
+    t.worker.postMessage({ cmd: 'start', pcm: buf }, [buf]);
+  }
+
+  function attachWorker(t) {
     t.worker.onmessage = (ev) => {
       if (tx !== t) return;
       const d = ev.data;
-      if (d.type === 'block') {
+      if (d.type === 'encoded') {
+        if (t.phase !== 'encode') return;
+        const why = blockReason();   // beim Kodieren kann z. B. jemand zu sprechen begonnen haben
+        if (why) { finish(why); return; }
+        requestPtt(t);
+      } else if (d.type === 'error') {
+        finish('Bild konnte nicht kodiert werden');
+      } else if (d.type === 'block') {
         // Bei vollem Sendepuffer nichts verwerfen (Zeitachse!), nur kurz zurückhalten
         t.queue.push(d.buf);
         while (t.queue.length && F.sendPcm(t.queue[0])) t.queue.shift();
@@ -392,10 +553,7 @@
         finish('');
       }
     };
-    t.worker.onerror = () => finish('Sendung abgebrochen (Fehler)');
-    const buf = t.pcm.buffer;
-    t.pcm = null;
-    t.worker.postMessage({ cmd: 'start', pcm: buf }, [buf]);
+    t.worker.onerror = () => { if (tx === t) finish('Sendung abgebrochen (Fehler)'); };
   }
 
   // Letzte zurückgehaltene Blöcke nachschieben, dann beenden
@@ -415,14 +573,15 @@
     clearTimeout(t.timer);
     if (t.worker) { t.worker.postMessage({ cmd: 'stop' }); t.worker.terminate(); }
     if (t.lock) t.lock.release().catch(() => {});
-    F.send({ cmd: 'ptt', on: false });
+    if (t.phase !== 'encode') F.send({ cmd: 'ptt', on: false });   // beim Kodieren war die Taste noch nicht angefordert
     setSending(false);
     if (!reason && S.addToGallery) {
-      S.addToGallery({ rgba: t.rgba, width: t.mode.width, height: t.mode.height, mode: t.mode.id,
-                       call: (F.state() || {}).callsign || '', ts: Date.now() / 1000, sent: true, tg: t.tg,
-                       partial: false });
+      const e = { rgba: t.rgba, width: t.mode.width, height: t.mode.height, mode: t.mode.id,
+                  call: (F.state() || {}).callsign || '', ts: Date.now() / 1000, sent: true, tg: t.tg, partial: false };
+      if (t.drm) jpegRgba(t.jpeg, e.width, e.height).then((px) => { if (px) e.rgba = px; S.addToGallery(e); });
+      else S.addToGallery(e);
     }
-    lastMsg = reason || ('Gesendet: ' + t.mode.name);
+    lastMsg = reason || ('Gesendet: ' + t.mode.name + (t.drm ? ' (' + t.label + ')' : ''));
     update();
   }
 
@@ -532,6 +691,7 @@
     tf.value = lsGet(LS_TEXT) || '';
     tf.addEventListener('input', () => { lsSet(LS_TEXT, tf.value); renderPreview(); });
     buildModes();
+    setupDrm();
     $('sstv-mode').addEventListener('change', () => {
       lsSet(LS_MODE, $('sstv-mode').value);
       renderPreview(); update();

@@ -25,9 +25,11 @@ MODULES = {
     "dec": "sstv-decode.js",
     "img": "sstv-image.js",
     "sstv_drm": "sstv-drm.js",
+    "sstv_drm_tx": "sstv-drm-tx.js",
 }
 GLOBALS = {"modes": "FMNW_SSTV_MODES", "enc": "FMNW_SSTV_ENC",
-           "dec": "FMNW_SSTV_DEC", "img": "FMNW_SSTV_IMG", "sstv_drm": "FMNW_SSTV_DRM"}
+           "dec": "FMNW_SSTV_DEC", "img": "FMNW_SSTV_IMG", "sstv_drm": "FMNW_SSTV_DRM",
+           "sstv_drm_tx": "FMNW_SSTV_DRMTX"}
 
 # EasyPal/HamDRM-Module unter static/drm/ (Schlüssel = Kurzname, Ladereihenfolge
 # bestimmt der Aufrufer, siehe tests/drm_js.py). Nicht jede Datei gibt es von Anfang an;

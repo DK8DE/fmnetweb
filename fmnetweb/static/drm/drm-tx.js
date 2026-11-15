@@ -47,7 +47,8 @@
     return m ? m[1].toLowerCase() : '';
   }
 
-  // Datei -> PCM 16 kHz (Int16). opts: {profile, rs, callsign}. Mit RS wird zuerst nach rsSafeSize aufgefüllt.
+  // Datei -> PCM 16 kHz (Int16). opts: {profile, rs, callsign, shapeFrac}. Mit RS wird zuerst nach rsSafeSize aufgefüllt.
+  // shapeFrac geht an OfdmTx (undefined = dessen Voreinstellung 0,25; 0 = Rechteckübergänge wie Dream).
   function encodeFile(bytes, baseName, opts) {
     const o = opts || {}, profile = o.profile || PROFILE_DEFAULT, rs = o.rs === undefined ? RS_DEFAULT : o.rs;
     const D = root, T = D.FMNW_DRM_TABLES, M = D.FMNW_DRM_MOTTX, L = D.FMNW_DRM_MLC, IL = D.FMNW_DRM_IL, F = D.FMNW_DRM_FAC,
@@ -63,7 +64,7 @@
     const cfg = L.mscConfig(profile), il = new IL.CellInterleaver(cfg.nMux, profile.longIl);
     const fac = [0, 1, 2].map((i) => F.facToCells(F.encodeFac({ frameId: i, so: profile.so, longIl: profile.longIl,
       qam: profile.qam, prot: profile.prot, callsign: o.callsign || '' })));
-    const tx = new OF.OfdmTx(profile.mode, profile.so), pcm = new OF.PcmOut();
+    const tx = new OF.OfdmTx(profile.mode, profile.so, undefined, { shapeFrac: o.shapeFrac }), pcm = new OF.PcmOut();
     tx.reset(); pcm.reset();
     const parts = [];
     let total = 0;

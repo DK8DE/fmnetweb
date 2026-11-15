@@ -187,6 +187,14 @@
             <button id="sstv-cam" class="sstv-mini hidden" type="button">Kamera</button>
             <select id="sstv-mode" aria-label="SSTV-Modus"></select>
           </div>
+          <div id="sstv-drm-tx" class="sstv-drm-tx hidden" role="group" aria-label="EasyPal-Profil">
+            <label>Modus <select id="sstv-drm-mode"><option value="A">A</option><option value="B" selected>B</option><option value="E">E</option></select></label>
+            <label>QAM <select id="sstv-drm-qam"><option value="4">4-QAM (robust)</option><option value="16" selected>16-QAM</option><option value="64">64-QAM</option></select></label>
+            <label>Fehlerschutz <select id="sstv-drm-rs"><option value="0">keine</option><option value="1">RS1</option><option value="2" selected>RS2</option><option value="3">RS3</option><option value="4">RS4</option></select></label>
+            <label>Bild <select id="sstv-drm-size"><option value="320x240" selected>320×240</option><option value="640x496">640×496</option></select></label>
+            <label>Zieldauer <select id="sstv-drm-target"><option value="30">30 s</option><option value="60">60 s</option><option value="90" selected>90 s</option><option value="120">120 s</option></select></label>
+            <div class="sstv-drm-fixed">fest: 2,5 kHz · Schutz High · langer Interleaver</div>
+          </div>
           <label class="sstv-check"><input id="sstv-callsign" type="checkbox" checked> Rufzeichen ins Bild</label>
           <input id="sstv-text" class="sstv-text" type="text" maxlength="40" placeholder="Text unten im Bild (optional)" aria-label="Text unten im Bild" autocomplete="off">
           <div class="sstv-progress hidden" id="sstv-tx-progress"><div id="sstv-tx-bar"></div></div>
@@ -264,7 +272,12 @@
 <script src="/static/sstv-camera.js"></script>
 <script src="/static/drm/drm-tables.js"></script>
 <script src="/static/drm/drm-image.js"></script>
+<script src="/static/drm/drm-crc.js"></script>
+<script src="/static/drm/drm-rs.js"></script>
+<script src="/static/drm/drm-mot-tx.js"></script>
+<script src="/static/drm/drm-tx.js"></script>
 <script src="/static/sstv-drm.js"></script>
+<script src="/static/sstv-drm-tx.js"></script>
 <script src="/static/sstv.js"></script>
 <script src="/static/band.js"></script>
 <!-- Chat vorerst deaktiviert (chat.fm-funknetz.de ist nicht der Main-Chat wie in JTRX); chat.js bleibt liegen -->

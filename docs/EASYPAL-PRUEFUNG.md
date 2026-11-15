@@ -123,6 +123,10 @@ gemessen: -31 bis -43 dB statt -28 bis -32 dB). Der Nutzteil bleibt unberührt, 
 etwa 0,9. Offen ist, ob Empfänger mit Schutzlückenkorrelation (QSSTV, EasyPal) dadurch schlechter synchronisieren.
 Prüfung: QSSTV und EasyPal synchronisieren und decodieren mit und ohne Formung (`shapeFrac: 0`) gleich gut.
 Stelle: `OfdmTx#_shape` in `drm/drm-ofdm-tx.js`.
+A/B-Vergleich im Browser (versteckte Entwickleroption, nicht in der Oberfläche): In der Browser-Konsole
+`localStorage.setItem('fmnw-drm-shape', '0')` setzt Rechteckübergänge wie Dream, `'0.25'` die Voreinstellung,
+`localStorage.removeItem('fmnw-drm-shape')` schaltet zurück. Erlaubt sind Werte von 0 bis 1, anderes wird ignoriert.
+Der Wert wird bei jedem Senden gelesen (`sstv.js` → `sstv-tx-worker.js` → `encodeFile` → `OfdmTx`).
 
 ### RS-PARITY
 

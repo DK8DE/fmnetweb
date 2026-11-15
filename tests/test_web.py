@@ -1455,6 +1455,53 @@ def test_index_has_easypal_receive():
         assert tag in html and html.index(tag) < sstv
 
 
+def test_index_has_easypal_send():
+    # EasyPal senden: Profilfeld (Modus, QAM, RS), Bildgröße, Zieldauer; Module für fitJpeg vor sstv.js
+    import re
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    for ident in ("sstv-drm-tx", "sstv-drm-mode", "sstv-drm-qam", "sstv-drm-rs", "sstv-drm-size", "sstv-drm-target"):
+        assert 'id="%s"' % ident in html
+
+    def opts(ident):
+        m = re.search(r'<select id="%s"[^>]*>(.*?)</select>' % ident, html, flags=re.S)
+        assert m, ident
+        return re.findall(r'<option value="([^"]*)"( selected)?>([^<]*)</option>', m.group(1))
+
+    assert [v for v, _, _ in opts("sstv-drm-mode")] == ["A", "B", "E"]
+    assert [(v, t) for v, _, t in opts("sstv-drm-qam")] == [("4", "4-QAM (robust)"), ("16", "16-QAM"), ("64", "64-QAM")]
+    assert [(v, t) for v, _, t in opts("sstv-drm-rs")] == [("0", "keine"), ("1", "RS1"), ("2", "RS2"), ("3", "RS3"), ("4", "RS4")]
+    assert [v for v, _, _ in opts("sstv-drm-size")] == ["320x240", "640x496"]
+    assert [v for v, _, _ in opts("sstv-drm-target")] == ["30", "60", "90", "120"]
+    # Voreinstellung im HTML wie im Code: B, 16-QAM, RS2, 320×240, 90 s
+    for ident, want in (("sstv-drm-mode", "B"), ("sstv-drm-qam", "16"), ("sstv-drm-rs", "2"),
+                        ("sstv-drm-size", "320x240"), ("sstv-drm-target", "90")):
+        assert [v for v, sel, _ in opts(ident) if sel] == [want], ident
+    sstv = html.index('<script src="/static/sstv.js"></script>')
+    for dep in ("drm/drm-crc.js", "drm/drm-rs.js", "drm/drm-mot-tx.js", "drm/drm-tx.js", "sstv-drm-tx.js"):
+        tag = '<script src="/static/%s"></script>' % dep
+        assert tag in html and html.index(tag) < sstv, dep
+
+
+def test_sstv_js_easypal_is_digital_group_not_a_mode():
+    # EasyPal nie in FMNW_SSTV_MODES.MODES (der analoge Decoder iteriert darüber); eigene Gruppe „Digital“
+    root = Path(__file__).resolve().parent.parent / "fmnetweb/static"
+    src = (root / "sstv.js").read_text(encoding="utf-8")
+    assert "'Digital'" in src and "'easypal'" in src and "'fmnw-sstv-drm'" in src
+    from tests.sstv_js import run_js
+    ids = run_js("out(Object.keys(FMNW_SSTV_MODES.MODES));")
+    assert "easypal" not in ids and all("easypal" not in i.lower() for i in ids)
+
+
+def test_sstv_tx_worker_loads_tx_modules():
+    # Befehl 'drm': der Sende-Worker lädt die Sendekette (alles, was drm-tx.js zur Laufzeit braucht)
+    import re
+    src = (Path(__file__).resolve().parent.parent / "fmnetweb/static/sstv-tx-worker.js").read_text(encoding="utf-8")
+    loaded = set(re.findall(r"'drm/([\w.-]+\.js)'", src))
+    want = {"drm-tables.js", "drm-fft.js", "drm-resample.js", "drm-crc.js", "drm-conv.js", "drm-interleave.js",
+            "drm-fac.js", "drm-mlc.js", "drm-ofdm-tx.js", "drm-rs.js", "drm-mot-tx.js", "drm-tx.js"}
+    assert want <= loaded, sorted(want - loaded)
+
+
 def test_drm_rx_worker_loads_all_receive_modules():
     # Der Worker lädt per importScripts jedes Empfangsmodul unter static/drm/ (alles außer Senden und Bildformaten)
     import re
