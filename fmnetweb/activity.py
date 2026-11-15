@@ -14,6 +14,8 @@ import aiohttp
 
 log = logging.getLogger(__name__)
 
+# Das Netz schickt nicht immer ein "stop" – ohne Meldung gilt eine Sendung
+# nach dieser Zeit als beendet.
 STALE_S = 300.0
 LASTHEARD_MAX = 20
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=10)
@@ -193,18 +195,27 @@ class NetActivity:
         key = (tg, call)
         now = self._clock()
         if talk == "start":
+            # Je TG spricht nur einer, und ein Rufzeichen nur auf einer TG: ein
+            # neuer Start beendet Einträge, deren "stop" verloren ging.
+            for k in [k for k in self._active
+                      if k != key and (k[0] == tg or k[1] == call)]:
+                self._end(k, now)
             self._active[key] = now
         elif talk == "stop":
-            since = self._active.pop(key, None)
-            if since is not None:
-                entry = {"tg": tg, "call": call, "ts": now,
-                         "duration": max(0.0, now - since)}
-                self._lastheard.insert(0, entry)
-                del self._lastheard[LASTHEARD_MAX:]
-                self._emit_lh()
+            self._end(key, now)
         else:
             return
         self._emit()
+
+    def _end(self, key: Tuple[int, str], now: float) -> None:
+        since = self._active.pop(key, None)
+        if since is None:
+            return
+        entry = {"tg": key[0], "call": key[1], "ts": now,
+                 "duration": max(0.0, now - since)}
+        self._lastheard.insert(0, entry)
+        del self._lastheard[LASTHEARD_MAX:]
+        self._emit_lh()
 
     def handle_live_json(self, items: List[dict]) -> None:
         new: Dict[Tuple[int, str], float] = {}

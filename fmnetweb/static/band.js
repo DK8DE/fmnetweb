@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – Scanner-Band: ein Streifen je Talkgroup, aktive TGs leuchten,
- * kürzlich aktive glimmen nach. Antippen wechselt auf die TG (der nächste
+ * kürzlich aktive glimmen kurz nach. Darunter ein Wasserfall (eine Zeile je
+ * Sekunde, neueste oben) für den Verlauf der letzten Minute. Antippen wechselt auf die TG (der nächste
  * leuchtende Streifen in Fingerbreite gewinnt). Dazu Suchlauf-Steuerung:
  * Start/Stopp und Quelle (Monitor-TGs oder ganzes Netz). */
 'use strict';
@@ -10,7 +11,10 @@
   const F = window.FMNW;
   if (!F || !$('band')) return;
 
-  const FADE_MS = 15 * 1000;         // so lange glimmt eine TG nach
+  const FADE_MS = 3 * 1000;          // so lange glimmt eine TG im Band nach
+  const WF_ROW_MS = 1000;            // eine Wasserfall-Zeile je Sekunde
+  const WF_ROW_PX = 2;               // Zeilenhöhe in CSS-Pixeln
+  const WF_ROWS = 60;                // 60 Zeilen = eine Minute Verlauf
   const ZOOMS = [0, 6, 12, 24];      // Streifenbreite in px, 0 = ganzes Band
   const HIT_PX = 16;                 // Fingerbreite für „nächster leuchtender Streifen“
   const LS_ZOOM = 'fmnw-band-zoom';
@@ -22,6 +26,7 @@
   let strips = new Map();            // tg -> div
   let zoom = 0;
   let pointed = null;                // TG unter dem Zeiger (Infozeile)
+  const rows = [];                   // Wasserfall: je Zeile die aktiven TGs, neueste vorn
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* egal */ } }
@@ -60,6 +65,7 @@
       strips.set(tg, d);
     }
     applyZoom(false);
+    drawWf();
     return true;
   }
 
@@ -89,6 +95,53 @@
     info();
   }
 
+  // --- Wasserfall -----------------------------------------------------------------
+  function inWf(tg) {
+    for (const r of rows) if (r.includes(tg)) return true;
+    return false;
+  }
+
+  function wfTick() {
+    const r = Array.from(active.keys());
+    // Kürzer als eine Zeile aktiv gewesen: trotzdem eine Zeile zeichnen
+    for (const tg of recent.keys()) if (Date.now() - recent.get(tg) < WF_ROW_MS && !r.includes(tg)) r.push(tg);
+    rows.unshift(r);
+    if (rows.length > WF_ROWS) rows.length = WF_ROWS;
+    drawWf();
+  }
+
+  function drawWf() {
+    const cv = $('band-wf');
+    const band = $('band');
+    const css = getComputedStyle(cv);
+    const w = band.scrollWidth;
+    const h = WF_ROWS * WF_ROW_PX;
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.style.width !== w + 'px') cv.style.width = w + 'px';
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const fg = css.getPropertyValue('--rx-fg').trim() || '#7dff7d';
+    const s = st();
+    const curD = s && strips.get(s.tg);
+    if (curD) {  // Spalte der aktuellen TG dezent markieren
+      g.fillStyle = 'rgba(255,255,255,.18)';
+      g.fillRect(curD.offsetLeft, 0, Math.max(curD.offsetWidth, 3), h);
+    }
+    g.fillStyle = fg;
+    for (let i = 0; i < rows.length; i++) {
+      g.globalAlpha = 1 - 0.6 * i / WF_ROWS;  // nach unten leicht verblassend
+      for (const tg of rows[i]) {
+        const d = strips.get(tg);
+        if (!d) continue;
+        g.fillRect(d.offsetLeft, i * WF_ROW_PX, Math.max(d.offsetWidth, 2), WF_ROW_PX);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   // --- Infozeile -----------------------------------------------------------------
   function label(tg) {
     const nm = names.get(tg) || '';
@@ -101,7 +154,7 @@
       const a = active.get(pointed);
       let t = label(pointed);
       if (a) t += ' · ◀ ' + (a.call || '?') + ' ' + fmt(Date.now() / 1000 - (a.since || 0));
-      else if (recent.has(pointed)) t += ' · eben noch aktiv';
+      else if (recent.has(pointed) || inWf(pointed)) t += ' · eben noch aktiv';
       el.textContent = t;
       return;
     }
@@ -120,6 +173,7 @@
     $('band-out').disabled = zoom === 0;
     $('band-all').disabled = zoom === 0;
     $('band-in').disabled = zoom === ZOOMS.length - 1;
+    drawWf();
     if (center) {
       const s = st();
       const d = s && strips.get(s.tg);
@@ -141,7 +195,7 @@
     for (const [tg, d] of strips) {
       const r = d.getBoundingClientRect();
       if (clientX >= r.left && clientX < r.right) under = tg;
-      if (glow(tg, now) <= 0) continue;
+      if (glow(tg, now) <= 0 && !inWf(tg)) continue;
       const dist = clientX < r.left ? r.left - clientX : clientX >= r.right ? clientX - r.right : 0;
       if (dist < bestD) { bestD = dist; best = tg; }
     }
@@ -164,15 +218,18 @@
     const z = Number(lsGet(LS_ZOOM));
     zoom = Number.isInteger(z) && z >= 0 && z < ZOOMS.length ? z : 0;
     const band = $('band');
-    band.addEventListener('click', (ev) => {
-      const tg = hit(ev.clientX);
-      if (tg === null) return;
-      const s = st();
-      if (s && s.tg === tg) return;
-      F.send({ cmd: 'select_tg', tg: tg });
-    });
-    band.addEventListener('pointermove', (ev) => { pointed = hit(ev.clientX); info(); });
-    band.addEventListener('pointerleave', () => { pointed = null; info(); });
+    for (const el of [band, $('band-wf')]) {
+      el.addEventListener('click', (ev) => {
+        const tg = hit(ev.clientX);
+        if (tg === null) return;
+        const s = st();
+        if (s && s.tg === tg) return;
+        F.send({ cmd: 'select_tg', tg: tg });
+      });
+      el.addEventListener('pointermove', (ev) => { pointed = hit(ev.clientX); info(); });
+      el.addEventListener('pointerleave', () => { pointed = null; info(); });
+    }
+    window.addEventListener('resize', drawWf);
     $('band-out').addEventListener('click', () => setZoom(zoom - 1));
     $('band-in').addEventListener('click', () => setZoom(zoom + 1));
     $('band-all').addEventListener('click', () => setZoom(0));
@@ -208,6 +265,7 @@
     F.on('state', () => { paint(); renderScan(); });
     // Nachglimmen und Laufzeit in der Infozeile
     setInterval(() => { if (active.size || recent.size || pointed !== null) paint(); }, 1000);
+    setInterval(wfTick, WF_ROW_MS);
     rebuild();
     applyZoom(true);
     paint();

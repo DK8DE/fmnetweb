@@ -820,6 +820,7 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 /* --- Scanner-Band ------------------------------------------------------- */
 .app .band-card { order: 4; }
 .band-wrap {
+  position: relative;
   overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
   border-radius: 6px; background: var(--rx-bg);
 }
@@ -829,6 +830,11 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   width: max-content; min-width: 100%;
 }
 .band.fit { width: 100%; }
+/* Wasserfall unter dem Band: jede Zeile eine Sekunde, oben die neueste */
+.band-wf { display: block; height: 120px; cursor: pointer; touch-action: pan-x; }
+/* Das Streifen-Band selbst ist unsichtbar: es liefert nur die Spalten (x-Lage
+   je TG) für den Wasserfall. */
+.band-wrap .band { height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
 .band-s {
   flex: 0 0 var(--w, 6px); min-width: 1px;
   border-radius: 1px; background: var(--rx-dim);

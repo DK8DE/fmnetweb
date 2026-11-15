@@ -94,6 +94,22 @@ def test_newest_first_and_lastheard_limit():
     assert [e["call"] for e in act.active()] == ["B", "A"]
 
 
+def test_new_talker_ends_entry_with_lost_stop():
+    # "stop" von DL1ABC ging verloren: der nächste Sprecher auf der TG beendet ihn.
+    clock = Clock()
+    act, _, _ = make(clock)
+    act.handle_mqtt("/server/statethr/1", _payload("start", "DL1ABC", "262"))
+    act.handle_mqtt("/server/statethr/1", _payload("start", "DB0XYZ", "9"))
+    clock.t += 5
+    act.handle_mqtt("/server/statethr/1", _payload("start", "DL2XYZ", "262"))
+    assert sorted((e["tg"], e["call"]) for e in act.active()) == [(9, "DB0XYZ"), (262, "DL2XYZ")]
+    lh = act.lastheard()
+    assert lh[0]["call"] == "DL1ABC" and lh[0]["duration"] == 5.0
+    # dasselbe Rufzeichen startet auf einer anderen TG: alter Eintrag endet
+    act.handle_mqtt("/server/statethr/1", _payload("start", "DB0XYZ", "26"))
+    assert sorted((e["tg"], e["call"]) for e in act.active()) == [(26, "DB0XYZ"), (262, "DL2XYZ")]
+
+
 def test_stale_entries_dropped():
     clock = Clock()
     act, changes, _ = make(clock)
