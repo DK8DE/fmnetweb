@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from . import config as C
 from .activity import NetActivity, TgNames
 from .aprs import AprsBeacon
+from .capture import SstvCapture
 from .reflector import ReflectorClient
 from .scanner import Scanner
 from .stations import StationDirectory, distance_km
@@ -70,6 +71,9 @@ class Station:
         self._history: Dict[int, deque] = {}
         self._rx_open: Dict[int, Dict[str, Any]] = {}
         self.tgnames = tgnames_factory(self.data_dir / "tgdb.json")
+        # Rohmitschnitt des SSTV-Empfangs (aus; nur per Konfigdatei einschaltbar)
+        self.capture: Optional[SstvCapture] = (
+            SstvCapture(self.data_dir / "capture") if self.cfg.sstv_capture else None)
         self.reflector = reflector_factory(self.cfg, self._on_reflector_event)
         self.reflector.set_monitor(self._refl_monitor(self.cfg))
         self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
@@ -124,6 +128,8 @@ class Station:
         await self.stations.stop()
         await self.activity.stop()
         await self.reflector.stop()
+        if self.capture is not None:
+            self.capture.close()
 
     async def _tick_loop(self) -> None:
         while True:
@@ -407,6 +413,12 @@ class Station:
                 return  # Halbduplex: kein Empfangston während eigener Sendung
             pcm = data.get("pcm")
             if pcm:
+                cap_tg = self.reflector.current_tg
+                if self.capture is not None:
+                    if cap_tg in SSTV_TGS:
+                        self.capture.audio(cap_tg, self._talkers.get(cap_tg, ""), bytes(pcm))
+                    else:
+                        self.capture.close()
                 self._send_all(bytes(pcm))
             return
         if name == "talker_start":
@@ -422,6 +434,8 @@ class Station:
             if _is_int(tg):
                 self._talk_end[tg] = self._wall()
             self._history_stop(tg)
+            if self.capture is not None and _is_int(tg):
+                self.capture.stop(tg)
             self.scanner.on_talker_stop(tg, self.reflector.current_tg)
         elif name == "state":
             if data.get("state") != CONNECTED:
@@ -458,6 +472,8 @@ class Station:
         self._broadcast_state()
 
     def _scan_select(self, tg: int) -> None:
+        if self.capture is not None:
+            self.capture.close()
         self.reflector.select_tg(tg)
 
     def _on_tx_stop(self, reason: str) -> None:
@@ -475,6 +491,8 @@ class Station:
                 and getattr(self.reflector, "tx_profile", "voice") == "sstv"):
             tx.stop(tx.owner, "TG gewechselt")   # SSTV nie auf einer anderen TG
         self.scanner.on_manual_select()
+        if old != tg and self.capture is not None:
+            self.capture.close()
         self.reflector.select_tg(tg)
         if old != tg:
             self._rx_open.pop(old, None)  # nicht mehr fest eingestellt

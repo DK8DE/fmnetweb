@@ -43,6 +43,7 @@ class Config:
     buddies: List[str] = field(default_factory=list)  # Rufzeichen; Hinweis, wenn sie sprechen
     scan_hold_s: int = 20
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs
+    sstv_capture: bool = False  # Rohmitschnitt des SSTV-Empfangs (nur per Konfigdatei)
     max_tx_s: int = 180
     rx_buffer_ms: int = 120
     locator: str = ""
@@ -425,6 +426,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("buddies", _to_call_list)
     run("scan_hold_s", lambda v: _to_int(v, 3, 600, "Scan-Haltezeit"))
     run("scan_net", _truthy)
+    run("sstv_capture", _truthy)
     run("max_tx_s", lambda v: _to_int(v, 10, 600, "Maximale Sendedauer"))
     run("rx_buffer_ms", lambda v: _to_int(v, 40, 500, "Empfangspuffer"))
     run("web_port", lambda v: _to_int(v, 1, 65535, "Web-Port"))
