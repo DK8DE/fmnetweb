@@ -83,6 +83,67 @@ def test_single_file_capped(tmp_path):
         assert w.getnframes() > 0
 
 
+def test_rotation_by_mtime_not_name(tmp_path):
+    # Uhr sprang zurück: die neueste Datei trägt die älteste Zeit im Namen und darf nicht zuerst weg
+    import os
+    old = tmp_path / "26599_DL1ABC_20261115-120000.wav"
+    new = tmp_path / "26599_DL1ABC_19700101-000005.wav"
+    for i, p in enumerate((old, new)):
+        p.write_bytes(b"x" * 100)
+        os.utime(p, (1000.0 + i * 100, 1000.0 + i * 100))
+    cap = SstvCapture(tmp_path, max_files=2, clock=Clk())
+    cap.audio(TG, "DO7XY", SEC)
+    cap.stop(TG)
+    names = {f.name for f in _files(tmp_path)}
+    assert old.name not in names
+    assert new.name in names and len(names) == 2
+
+
+def test_disk_total_bounded_while_writing(tmp_path):
+    # Spitzenlast: alte Dateien plus die offene Datei bleiben nach jedem Block <= max_bytes
+    clk = Clk()
+    limit = 1024 * 1024
+    cap = SstvCapture(tmp_path, max_bytes=limit, clock=clk)
+    for i in range(3):  # drei alte Durchgänge à 320 KB
+        clk.t += 1
+        for _ in range(10):
+            cap.audio(TG, "DL1ABC", SEC[:32000])
+        cap.stop(TG)
+    clk.t += 1
+    for _ in range(25):  # langer Durchgang, 800 KB
+        cap.audio(TG, "DO7XY", SEC[:32000])
+        cap._f.flush()
+        assert sum(f.stat().st_size for f in _files(tmp_path)) <= limit
+    cap.stop(TG)
+    assert sum(f.stat().st_size for f in _files(tmp_path)) <= limit
+    assert any("DO7XY" in f.name for f in _files(tmp_path))
+
+
+@pytest.mark.parametrize("call, part", [("../x", "_x_"), ("A/B", "_AB_"), (r"..\..", "_UNKNOWN_"),
+                                        ("DL1ABC-7", "_DL1ABC-7_")])
+def test_callsign_sanitised(tmp_path, call, part):
+    d = tmp_path / "cap"
+    cap = SstvCapture(d, clock=Clk())
+    cap.audio(TG, call, SEC)
+    cap.close()
+    (f,) = _files(d)
+    assert part in f.name and f.parent == d
+    assert list(tmp_path.glob("*.wav")) == []  # nichts außerhalb des Verzeichnisses
+
+
+def test_audio_before_callsign_same_file(tmp_path):
+    # Audio vor talker_start: keine eigene UNKNOWN-Datei, die Datei bekommt das Rufzeichen
+    cap = SstvCapture(tmp_path, clock=Clk())
+    cap.audio(TG, "", SEC[:3200])
+    cap.audio(TG, "DL1ABC", SEC)
+    cap.audio(TG, "DL1ABC", SEC)
+    cap.stop(TG)
+    (f,) = _files(tmp_path)
+    assert f.name == "26599_DL1ABC_20261115-120000.wav"
+    with wave.open(str(f)) as w:
+        assert w.getnframes() == 1600 + 2 * 16000
+
+
 def test_io_error_disables(tmp_path):
     blocker = tmp_path / "capture"
     blocker.write_bytes(b"x")  # Verzeichnis lässt sich nicht anlegen
@@ -126,6 +187,41 @@ async def test_station_captures_sstv_rx(tmp_path):
         assert len(fs) == 1 and fs[0].name.startswith("26599_DL1ABC_")
         with wave.open(str(fs[0])) as w:
             assert w.getnframes() == 3 * 320
+    finally:
+        await e.close()
+
+
+async def test_station_audio_before_talker_start(tmp_path):
+    e = await _station(tmp_path, TG)
+    try:
+        e.refl.emit("audio", {"pcm": FRAME})  # UDP vor dem TCP-TalkerStart
+        e.refl.emit("talker_start", {"tg": TG, "callsign": "DL1ABC"})
+        e.refl.emit("audio", {"pcm": FRAME})
+        e.refl.emit("talker_stop", {"tg": TG})
+        fs = _files(e.data_dir / "capture")
+        assert [f.name.split("_")[1] for f in fs] == ["DL1ABC"]
+        with wave.open(str(fs[0])) as w:
+            assert w.getnframes() == 2 * 320
+    finally:
+        await e.close()
+
+
+async def test_station_stop_closes_capture_on_error(tmp_path):
+    e = await _station(tmp_path, TG)
+    try:
+        e.refl.emit("talker_start", {"tg": TG, "callsign": "DL1ABC"})
+        e.refl.emit("audio", {"pcm": FRAME})
+
+        async def boom():
+            raise RuntimeError("x")
+        orig = e.station.aprs.stop
+        e.station.aprs.stop = boom
+        with pytest.raises(RuntimeError):
+            await e.station.stop()
+        e.station.aprs.stop = orig
+        assert e.station.capture._f is None  # Datei trotzdem geschlossen, Kopf nachgetragen
+        with wave.open(str(_files(e.data_dir / "capture")[0])) as w:
+            assert w.getnframes() == 320
     finally:
         await e.close()
 

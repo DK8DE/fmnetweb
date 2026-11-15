@@ -902,7 +902,8 @@
   const DRMV = window.FMNW_SSTV_DRM;    // EasyPal-Anzeige (sstv-drm.js)
   const DIMG = window.FMNW_DRM_IMG;     // Bildformate (drm/drm-image.js)
   const DTAB = window.FMNW_DRM_TABLES;  // Profilbezeichnung
-  if (!F || !S || !M || !DEC || !DRMV) return;
+  // Ohne sstv-drm.js (404, Inhaltsblocker, Syntax) läuft der analoge Empfang trotzdem: EasyPal bleibt dann aus
+  if (!F || !S || !M || !DEC) return;
 
   let call = '';          // Rufzeichen des laufenden Bildes
   let late = '';          // Statuszusatz bei spätem Einstieg
@@ -920,7 +921,9 @@
   let drmBusy = false;    // EasyPal-Karte offen
   let drmWorker = null;   // drm/drm-rx-worker.js, solange das Gerät auf einer SSTV-TG ist (wie der analoge Decoder)
   let drmDrawn = false;   // EasyPal-Bild im Canvas
-  let drmBroken = false;  // Worker ließ sich nicht starten oder ist abgestürzt: bis zum Neuladen nicht erneut
+  let drmBroken = false;  // Worker ließ sich nicht starten oder stürzte zu oft ab: bis zum Neuladen nicht erneut
+  let drmCrashes = [];    // Zeitpunkte der automatischen Neustarts nach einem Absturz (Date.now)
+  const DRM_RESTARTS = 3, DRM_RESTART_WINDOW_MS = 10 * 60 * 1000;   // höchstens 3 Neustarts je 10 min
   const canvas = $('sstv-rx-canvas');
   const g = canvas.getContext('2d');
 
@@ -947,7 +950,22 @@
 
   // Nur SSTV-Töne stumm: solange der analoge Decoder ein Signal sieht oder der EasyPal-Empfänger
   // synchron ist. Der Empfangspuffer spielt noch nach, deshalb erst danach wieder laut (sstv-drm.js).
-  const muteGate = DRMV.createMuteGate({
+  // Ersatz ohne sstv-drm.js: gleiche Regel wie createMuteGate dort (dann nur der analoge Decoder)
+  function localMuteGate(o) {
+    let timer = null;
+    function want() { return !!o.enabled() && !!o.active(); }
+    return {
+      update() {
+        if (want()) {
+          if (timer !== null) { clearTimeout(timer); timer = null; }
+          o.mute(true);
+        } else if (timer === null) {
+          timer = setTimeout(() => { timer = null; if (!want()) o.mute(false); }, o.delayMs());
+        }
+      },
+    };
+  }
+  const muteGate = (DRMV ? DRMV.createMuteGate : localMuteGate)({
     enabled: () => muteOn,
     active: () => dec.active || drm.active,
     mute: (on) => F.muteRx('sstv', on),
@@ -998,7 +1016,7 @@
   });
 
   // --- EasyPal (HamDRM): Empfänger im Worker, Anzeige über sstv-drm.js ---------
-  const drm = DRMV.createDrmView({
+  const drmDeps = {
     status: status,
     showCard(on) {
       if (on) { drmDrawn = false; $('sstv-rx-save').classList.add('hidden'); }
@@ -1042,7 +1060,9 @@
       const s = F.state();
       S.incomingHint(c || (s && s.talker && s.talker.call) || '', 'EasyPal-Bild');
     },
-  });
+  };
+  // Ohne sstv-drm.js: Anzeige ohne Wirkung, drmStart startet keinen Worker
+  const drm = DRMV ? DRMV.createDrmView(drmDeps) : { onEvent() {}, reset() { return 0; }, active: false, busy: false };
 
   function drmCmd(cmd) { if (drmWorker) drmWorker.postMessage({ cmd: cmd }); }
   // Ereignisse, die der Worker vor dem reset abgeschickt hat, verwirft die Anzeige bis zum Echo der Folgenummer
@@ -1059,24 +1079,36 @@
     updateMute();
   }
 
+  // Absturz des Workers (onerror oder gemeldete Ausnahme): neu starten, höchstens DRM_RESTARTS-mal je Zeitfenster,
+  // danach bis zum Neuladen aus. Die Statuszeile nur, wenn kein analoges Bild läuft.
   function drmFailed() {
-    drmBroken = true;
+    const now = Date.now();
+    drmCrashes = drmCrashes.filter((t) => now - t < DRM_RESTART_WINDOW_MS);
     drmStop();
-    status('EasyPal-Empfang ausgefallen');
+    if (drmCrashes.length >= DRM_RESTARTS) {
+      drmBroken = true;
+      if (!anaBusy) status('EasyPal-Empfang ausgefallen');
+      return;
+    }
+    drmCrashes.push(now);
+    if (!anaBusy) status('EasyPal-Empfang neu gestartet');
+    if (S.onSstvTg(F.state())) drmStart();
   }
 
   function drmStart() {
     if (drmWorker || drmBroken) return;
+    if (!DRMV) { drmBroken = true; return; }   // sstv-drm.js fehlt: kein EasyPal-Empfang, analog läuft weiter
     try {
       if (typeof Worker !== 'function') throw new Error('kein Worker');
       drmWorker = new Worker('/static/drm/drm-rx-worker.js');
     } catch (e) {
       drmWorker = null;
       drmBroken = true;
-      status('EasyPal-Empfang ausgefallen');
+      if (!anaBusy) status('EasyPal-Empfang ausgefallen');
       return;
     }
     drmWorker.onmessage = (ev) => {
+      if (ev.data && ev.data.type === 'error') { drmFailed(); return; }   // Worker fing eine Ausnahme ab
       drm.onEvent(ev.data);
       updateMute();
     };

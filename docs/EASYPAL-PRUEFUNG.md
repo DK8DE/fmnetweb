@@ -29,7 +29,7 @@ ausschließlich auf dem Test-Reflektor in einer Test-TG, gemeinsam mit DF6AX.
 
 ## Prüfpunkte
 
-Die fünf Punkte entsprechen Spec §7 (`docs/superpowers/specs/2026-11-15-easypal-design.md`) und Ref. §6.3.
+Die Punkte 1 bis 5 entsprechen Spec §7 (`docs/superpowers/specs/2026-11-15-easypal-design.md`) und Ref. §6.3.
 Die Spalte „IDs“ verweist auf die Abschnitte unter „Code-Stellen“.
 
 ### Prüfpunkt 1: QSSTV-WAV → unser Empfänger
@@ -121,6 +121,24 @@ Beweist: Die ganze Kette über Opus und Netz funktioniert, mit unserem Pegel, un
 nach dem Netzpfad.
 
 IDs: OFDM-LEVEL, OFDM-SIDEBAND, OFDM-SHAPING, MOT-TID, IMG-JPEG.
+
+### Prüfpunkt 6: Sendetaste geht in jedem Abbruchweg aus (PTT-aus-Prüfliste)
+
+Für den Ablauf Kodieren → Warten auf die Sendetaste → Senden gibt es noch keinen automatischen Test. Vor dem Feldtest
+und nach jeder Änderung an `finish()` oder `onState` in `sstv.js` deshalb jeden Weg einmal von Hand prüfen, nur auf
+dem Test-Reflektor in der Test-TG. Geprüft wird jedes Mal an der TX-LED bzw. am Sendebalken der Oberfläche **und** am
+Test-Reflektor bzw. an der Test-Empfangsstation, dass kein Sprecher mehr gemeldet ist.
+
+| ☐ | Schritt | Erwartet |
+|---|---|---|
+| ☐ | EasyPal senden, während „Kodiere …“ auf „Abbrechen“ tippen | PTT wird gar nicht erst angefordert, kein Sprecher am Reflektor. Status „Abgebrochen“ |
+| ☐ | EasyPal senden, nach Beginn der Aussendung auf „Abbrechen“ tippen | PTT geht sofort aus, die Empfangsstation meldet das Ende des Durchgangs. Status „Abgebrochen“ |
+| ☐ | Während der Aussendung in der Funk-Ansicht oder per Scanner die TG wechseln | PTT geht aus (der Dienst beendet SSTV auf einer anderen TG selbst). Status „TG gewechselt – Sendung abgebrochen“ |
+| ☐ | Während der Aussendung den Browser-Tab schließen | PTT geht aus (pagehide sendet „ptt aus“, sonst beendet der Dienst nach Verbindungsende bzw. 1 s ohne Ton). Am Reflektor endet der Durchgang nach höchstens etwa 1 s |
+| ☐ | Während der Aussendung den Dienst stoppen (`sudo systemctl stop fmnetweb`) | PTT geht aus, der Reflektor meldet das Ende. Nach dem Neustart Status „Sendung vom Dienst beendet“ oder getrennte Verbindung, keine neue Aussendung |
+| ☐ | Worker-Fehler: in den Entwicklerwerkzeugen `sstv-tx-worker.js` blockieren (Netzwerk → Anfrage blockieren), dann senden | PTT wird nicht angefordert, kein Sprecher am Reflektor. Status „Sendung abgebrochen (Fehler)“ (meldet der Worker selbst einen Fehler: „Bild konnte nicht kodiert werden“) |
+
+Zusätzlich je einmal analog (z. B. Robot36) „Abbrechen“ während der Aussendung: PTT geht aus, Status „Abgebrochen“.
 
 ## Code-Stellen
 

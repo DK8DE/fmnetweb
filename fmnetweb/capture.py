@@ -9,11 +9,12 @@ stören: bei jedem Dateifehler wird er einmal gemeldet und abgeschaltet.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import struct
 import time
 from pathlib import Path
-from typing import BinaryIO, Callable, List, Optional, Tuple
+from typing import BinaryIO, Callable, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
@@ -28,9 +29,7 @@ def _header(data_bytes: int) -> bytes:
             + b"data" + struct.pack("<I", data_bytes))
 
 
-def _age_key(p: Path) -> Tuple[str, str]:
-    # Name: <tg>_<CALL>_<JJJJMMTT-HHMMSS>[-n].wav, älteste zuerst
-    return (p.stem.rsplit("_", 1)[-1], p.name)
+UNKNOWN = "UNKNOWN"
 
 
 class SstvCapture:
@@ -48,6 +47,7 @@ class SstvCapture:
         self._data = 0
         self._hdr_at = 0.0
         self._full_tg: Optional[int] = None  # Datei voll: bis stop() nichts mehr
+        self._others_bytes = 0  # Größe der übrigen Dateien beim letzten _rotate
         self.disabled = False
 
     # --- öffentlich -----------------------------------------------------
@@ -55,8 +55,12 @@ class SstvCapture:
         if self.disabled or not pcm:
             return
         try:
-            call = re.sub(r"[^A-Za-z0-9-]", "", call or "") or "UNKNOWN"
-            if self._f is not None and (self._tg != tg or self._call != call):
+            call = re.sub(r"[^A-Za-z0-9-]", "", call or "") or UNKNOWN
+            if (self._f is not None and self._tg == tg and self._call == UNKNOWN
+                    and call != UNKNOWN):
+                # Audio kam vor talker_start: dieselbe Datei, nur der Name bekommt das Rufzeichen
+                self._rename(call)
+            elif self._f is not None and (self._tg != tg or self._call != call):
                 self._close_file()
             if self._full_tg == tg:
                 return
@@ -66,6 +70,10 @@ class SstvCapture:
                 self._close_file()
                 self._full_tg = tg
                 return
+            if (self._others_bytes + HEADER_BYTES + self._data + len(pcm)
+                    > self.max_bytes):
+                # Summe aller Dateien bleibt auch während eines langen Durchgangs <= max_bytes
+                self._rotate(reserve_file=False, extra=len(pcm))
             self._f.write(pcm)
             self._data += len(pcm)
             now = self._clock()
@@ -105,25 +113,33 @@ class SstvCapture:
             except Exception:
                 pass
 
-    def _others(self) -> List[Path]:
+    def _others(self) -> Dict[Path, os.stat_result]:
         cur = self._path
-        files = [p for p in self.dir.glob("*.wav") if p != cur]
-        files.sort(key=_age_key)
-        return files
+        out = {}
+        for p in self.dir.glob("*.wav"):
+            if p == cur:
+                continue
+            try:
+                out[p] = p.stat()
+            except FileNotFoundError:
+                pass
+        return out
 
-    def _rotate(self, reserve_file: bool) -> None:
-        files = self._others()
-        used = HEADER_BYTES + self._data if self._f is not None else 0
+    def _rotate(self, reserve_file: bool, extra: int = 0) -> None:
+        stats = self._others()
+        # älteste zuerst nach st_mtime (nicht nach der Zeit im Namen: Uhr des Pi ohne RTC vor NTP)
+        files: List[Path] = sorted(stats, key=lambda p: (stats[p].st_mtime, p.name))
+        used = (HEADER_BYTES + self._data if self._f is not None else 0) + extra
         keep_files = self.max_files - (1 if (self._f is not None or reserve_file) else 0)
-        sizes = {p: p.stat().st_size for p in files}
-        total = used + sum(sizes.values())
-        while files and (len(files) > keep_files or total > self.max_bytes):
+        others = sum(st.st_size for st in stats.values())
+        while files and (len(files) > keep_files or used + others > self.max_bytes):
             p = files.pop(0)
             try:
                 p.unlink()
             except FileNotFoundError:
                 pass
-            total -= sizes[p]
+            others -= stats[p].st_size
+        self._others_bytes = others
 
     def _open(self, tg: int, call: str) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -140,6 +156,24 @@ class SstvCapture:
         self._f.write(_header(0))
         self._f.flush()
         self._hdr_at = self._clock()
+
+    def _rename(self, call: str) -> None:
+        old = self._path
+        assert self._f is not None and old is not None and self._tg is not None
+        self._patch_header()
+        self._f.close()
+        self._f = None
+        stamp = "-".join(old.stem.split("_", 2)[2].split("-")[:2])  # ohne Zähler -n
+        base = "%d_%s_%s" % (self._tg, call, stamp)
+        path = self.dir / (base + ".wav")
+        n = 0
+        while path.exists():
+            n += 1
+            path = self.dir / ("%s-%d.wav" % (base, n))
+        os.replace(old, path)
+        self._f = open(path, "r+b")
+        self._f.seek(0, 2)
+        self._path, self._call = path, call
 
     def _patch_header(self) -> None:
         f = self._f

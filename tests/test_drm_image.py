@@ -156,6 +156,81 @@ def test_other_formats_and_errors():
     assert r == {"jpeg": [6, "jpeg"], "jpegfail": "err", "png": [12, "png"], "fail": "err", "empty": "err"}
 
 
+def _jpeg_sof(w: int, h: int, sof: int = 0xC0) -> bytes:
+    # SOI, APP0 (JFIF, 16 Byte), SOFn mit w×h, 3 Komponenten; danach EOI (kein Bild, nur der Kopf zählt)
+    app0 = bytes([0xFF, 0xE0, 0, 16]) + b"JFIF\0" + bytes(9)
+    sofn = bytes([0xFF, sof, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3]) + bytes(9)
+    return bytes([0xFF, 0xD8]) + app0 + sofn + bytes([0xFF, 0xD9])
+
+
+def _png(w: int, h: int) -> bytes:
+    import struct
+    return bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + struct.pack(">I", 13) + b"IHDR"         + struct.pack(">II", w, h) + bytes([8, 6, 0, 0, 0]) + bytes(4) + bytes([0xFF, 0xD9])
+
+
+def _patch_siz(cs: bytes, w: int, h: int, off: int = 0) -> bytes:
+    import struct
+    b = bytearray(cs)
+    assert b[off:off + 4] == bytes([0xFF, 0x4F, 0xFF, 0x51])
+    b[off + 8:off + 16] = struct.pack(">II", w, h)
+    return bytes(b)
+
+
+SIZE_JS = """
+const o = {}; let calls = 0;
+const dec = async (b, fmt) => { calls++; return { width: 2, height: 1, rgba: new Uint8ClampedArray(8) }; };
+for (const [k, s] of Object.entries(%s)) {
+  try { await IM.decodeImage(B(s), { decodeOther: dec }); o[k] = 'ok'; }
+  catch (e) { o[k] = e.tooBig ? ['big', e.width, e.height, e.message] : 'err ' + e.message; }
+}
+o.calls = calls;
+out(o);
+"""
+
+
+def test_size_limit_before_decode():
+    # Zu große Bilder werden am Kopf erkannt und gar nicht erst dekodiert (Final-Review M3)
+    j2k = J2K.read_bytes()
+    jp2 = JP2.read_bytes()
+    off = jp2.index(bytes([0xFF, 0x4F, 0xFF, 0x51]))
+    cases = {
+        "jpeg_big": _jpeg_sof(6000, 4000), "jpeg_prog_big": _jpeg_sof(3000, 100, 0xC2),
+        "jpeg_ok": _jpeg_sof(640, 496), "png_big": _png(2049, 10), "png_px": _png(2048, 2048),
+        "png_ok": _png(2000, 2000), "j2k_big": _patch_siz(j2k, 6000, 4000),
+        "jp2_big": jp2[:off] + _patch_siz(jp2[off:], 4000, 3000),
+    }
+    r = js(SIZE_JS % json.dumps({k: b64(v) for k, v in cases.items()}), timeout=180)
+    assert r["jpeg_big"] == ["big", 6000, 4000, "EasyPal-Bild zu groß (6000×4000)"]
+    assert r["jpeg_prog_big"][:3] == ["big", 3000, 100]
+    assert r["png_big"][:3] == ["big", 2049, 10]
+    assert r["png_px"][:3] == ["big", 2048, 2048]      # 4,2 MPixel > 4 MPixel
+    assert r["j2k_big"][:3] == ["big", 6000, 4000]
+    assert r["jp2_big"][:3] == ["big", 4000, 3000]
+    assert r["jpeg_ok"] == "ok" and r["png_ok"] == "ok"
+    assert r["calls"] == 2                             # nur die beiden zulässigen Bilder erreichen den Decoder
+
+
+def test_image_size_from_fixtures():
+    r = js("out([IM.imageSize(B('%s'), 'j2k'), IM.imageSize(IM.jp2Codestream(B('%s')), 'j2k'),"
+           " IM.imageSize(B('%s'), 'jpeg')]);"
+           % (b64(J2K.read_bytes()), b64(JP2.read_bytes()), b64(_jpeg_sof(320, 240))))
+    assert r == [{"width": 320, "height": 240}] * 3
+
+
+def test_openjpeg_reloaded_after_error():
+    # Ein kaputtes J2K darf das OpenJPEG-Modul nicht dauerhaft unbrauchbar lassen: das nächste Bild lädt es neu
+    r = js("const x = B('%s'); const bad = x.slice(); bad.fill(0xFF, 100, bad.length - 2);"
+           "const p1 = IM.loadOpenJpeg(); let err = '';"
+           "try { await IM.decodeImage(bad, {}); } catch (e) { err = e.message; }"
+           "const p2 = IM.loadOpenJpeg();"
+           "const a = await IM.decodeImage(x, {}); const exp = testImage(320, 240);"
+           "let d = 0; for (let i = 0; i < exp.length; i++) d += Math.abs(exp[i] - a.rgba[i]);"
+           "out({ err: err, fresh: p1 !== p2, w: a.width, d: d });" % b64(J2K.read_bytes()), timeout=180)
+    assert r["err"]
+    assert r["fresh"]
+    assert r["w"] == 320 and r["d"] == 0
+
+
 def test_vendor_license_and_source():
     lic = (VENDOR / "LICENSE").read_text(encoding="utf-8")
     assert "MIT" in lic and "BSD" in lic

@@ -362,3 +362,49 @@ out(res);
         assert set(r[k]["ms"]) == {420}
     assert r["off"] == [False]
     assert r["reactivated"] == [True]
+
+
+# --- Final-Review: Karte nach FAC-Lücke (M2), zu großes Bild (M3) ---
+
+def test_view_reopens_after_fac_gap():
+    """FAC-Lücke von 2–3,2 s: Der Worker meldet active false (Karte zu), sucht aber nicht neu. Kommen danach wieder FAC,
+    Segmente oder active an, öffnet die Karte ohne neues 'sync' wieder und sperrt das Senden wieder."""
+    r = run_view(r"""
+const res = {};
+for (const ev of ['segment', 'fac', 'active']) {
+  const { v, log } = fakeView();
+  v.onEvent({ type: 'sync', profile: PROF, snrDb: 20 });
+  v.onEvent({ type: 'active', on: true });
+  v.onEvent({ type: 'segment', tid: 1, name: 'A.jpg', got: 3, total: 20, rs: 2 });
+  v.onEvent({ type: 'active', on: false });              // Lücke: Karte zu
+  const closed = !v.busy;
+  if (ev === 'segment') v.onEvent({ type: 'segment', tid: 1, name: 'A.jpg', got: 4, total: 20, rs: 2 });
+  if (ev === 'fac') v.onEvent({ type: 'fac', profile: PROF, callsign: 'DL1ABC', snrDb: 18 });
+  if (ev === 'active') v.onEvent({ type: 'active', on: true });
+  res[ev] = { closed: closed, busy: v.busy, active: v.active, card: log.card, busyLog: log.busy };
+}
+out(res);
+""")
+    for ev in ("segment", "fac", "active"):
+        assert r[ev]["closed"], ev
+        assert r[ev]["busy"] and r[ev]["active"], ev
+        assert r[ev]["card"] == [True, False, True], ev
+        assert r[ev]["busyLog"] == [True, False, True], ev
+
+
+def test_view_too_big_status():
+    """decodeImage lehnt mit tooBig ab: Statuszeile „EasyPal-Bild zu groß (w×h)“, kein Bild, kein Galerie-Eintrag."""
+    r = run_view(r"""
+const { v, log } = fakeView();
+const deps = { status: (t) => log.status.push(t), showCard() {}, setInfo() {}, setProgress() {},
+  decodeImage: () => { const e = new Error('zu groß'); e.tooBig = true; e.width = 6000; e.height = 4000; return Promise.reject(e); },
+  draw: (rgba, w, h) => log.draw.push([w, h]), addToGallery: (e) => { log.gallery.push(1); return Promise.resolve(null); },
+  tg: () => 26599 };
+const w = FMNW_SSTV_DRM.createDrmView(deps);
+w.onEvent({ type: 'sync', profile: PROF, snrDb: 20 });
+await w.onEvent({ type: 'file', tid: 1, name: 'big.jpg', ext: 'jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff]), rs: 2, callsign: 'DL1ABC', profile: PROF });
+await tick();
+out(log);
+""")
+    assert r["status"][-1] == "EasyPal-Bild zu groß (6000×4000)"
+    assert r["draw"] == [] and r["gallery"] == []

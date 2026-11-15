@@ -5,7 +5,7 @@
  *
  * createDrmView(deps) -> {onEvent(ev), reset() -> seq, active, busy}
  *   deps: status(text), showCard(on), setInfo({profile, callsign, snrDb}), setProgress(got, total),
- *         decodeImage(bytes) -> Promise<{width, height, rgba}>, draw(rgba, w, h), addToGallery(entry) -> Promise,
+ *         decodeImage(bytes) -> Promise<{width, height, rgba}> (Ablehnung mit e.tooBig, e.width, e.height: „zu groß“), draw(rgba, w, h), addToGallery(entry) -> Promise,
  *         tg() -> number, busy(on) (optional: S.rxBusy, sperrt das Senden),
  *         hint(callsign) (optional: einmal je Signal beim ersten FAC, Hinweis in der Funk-Ansicht)
  *   onEvent nimmt die DrmRx-Ereignisse aus drm-rx-worker.js unverändert, dazu {type: 'active', on} und das Echo
@@ -20,7 +20,8 @@
  * createMuteGate({enabled(), active(), mute(on), delayMs(), setTimeout?, clearTimeout?}) -> {update()}
  *   „SSTV-Töne stumm“: stumm, solange enabled() und active() (analog ODER EasyPal). Laut erst delayMs() nach dem
  *   letzten aktiven Zustand (der Empfangspuffer spielt nach), und nur, wenn dann keine Quelle mehr aktiv ist.
- * Regeln: Die Karte öffnet bei 'sync' und schließt, wenn der Empfänger nicht mehr aktiv ist und keine Datei mehr
+ * Regeln: Die Karte öffnet bei 'sync' (und wieder bei 'fac', 'segment' oder 'active' an, wenn sie in einer Lücke
+ * schon zu war: drm-rx.js meldet .active nach 2 s ohne FAC als false, sucht aber erst nach 3,2 s neu) und schließt, wenn der Empfänger nicht mehr aktiv ist und keine Datei mehr
  * dekodiert wird. Nur ein vollständig dekodiertes Bild kommt in die Galerie, nie ein Teilbestand (Spec §6.4). */
 (function (root) {
   'use strict';
@@ -29,6 +30,7 @@
     const d = deps;
     let shown = false, active = false, decoding = 0, gen = 0, call = '', final = false, hinted = false;
     let seq = 0, waitSeq = 0;   // waitSeq > 0: Echo des reset mit dieser Nummer steht noch aus
+    let synced = false;         // 'sync' gesehen, noch kein 'lost'/reset: nur dann öffnet reopen() die Karte
 
     function setBusy(on) {
       if (shown === on) return;
@@ -48,6 +50,13 @@
       if (!final) status('Warte auf Bild …', false);
     }
 
+    // Empfang läuft weiter (FAC oder Segmente nach einer Lücke, in der 'active' kurz false war): Karte wieder öffnen
+    function reopen() {
+      if (!synced) return;
+      active = true;
+      if (!shown) setBusy(true);
+    }
+
     function who(ev) { return (ev && ev.callsign) || call || '?'; }
 
     function decode(ev) {
@@ -61,8 +70,10 @@
         status('Empfangen: EasyPal · ' + c, true);
         return d.addToGallery({ rgba: r.rgba, width: r.width, height: r.height, mode: 'easypal', call: c === '?' ? '' : c,
                                 ts: Date.now() / 1000, sent: false, partial: false, tg: d.tg() });
-      }, () => {
-        if (g === gen) status('EasyPal-Bild nicht lesbar (' + name + ')', true);
+      }, (e) => {
+        if (g !== gen) return;
+        if (e && e.tooBig) status('EasyPal-Bild zu groß (' + e.width + '×' + e.height + ')', true);
+        else status('EasyPal-Bild nicht lesbar (' + name + ')', true);
       }).catch(() => null).then((rec) => {
         if (g !== gen) return null;
         decoding--;
@@ -80,6 +91,7 @@
       if (waitSeq) return undefined;   // noch aus dem Zustand vor dem reset
       switch (ev.type) {
         case 'sync':
+          synced = true;
           active = true;
           final = false;
           call = '';             // neues Signal: Rufzeichen kommt mit dem FAC
@@ -90,6 +102,7 @@
           status('EasyPal · ' + (call || '?') + ' · Signal gefunden', false);
           break;
         case 'fac':
+          reopen();
           if (ev.callsign) call = String(ev.callsign);
           d.setInfo({ profile: ev.profile || null, callsign: call, snrDb: ev.snrDb });
           if (!hinted && shown) {
@@ -98,6 +111,7 @@
           }
           break;
         case 'segment':
+          reopen();
           d.setProgress(ev.got, ev.total);
           status('EasyPal · ' + (call || '?') + ' · Segmente ' + ev.got + '/' + (ev.total ? ev.total : '?'), false);
           break;
@@ -109,6 +123,7 @@
           maybeClose();
           break;
         case 'lost':
+          synced = false;
           active = false;
           status('EasyPal: Signal verloren, suche …', true);   // bleibt stehen, auch wenn die Karte schließt
           maybeClose();
@@ -118,8 +133,8 @@
           else if (ev.reason === 'duplicate') status('EasyPal · ' + (call || '?') + ' · Bild schon empfangen', false);
           break;
         case 'active':
-          active = !!ev.on;
-          if (!active) maybeClose();
+          if (ev.on) reopen();
+          else { active = false; maybeClose(); }
           break;
         default:
           break;
@@ -131,6 +146,7 @@
       gen++;
       decoding = 0;
       active = false;
+      synced = false;
       call = '';
       hinted = false;
       if (shown) { setBusy(false); status('Warte auf Bild …', false); }

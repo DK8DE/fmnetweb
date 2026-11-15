@@ -57,6 +57,54 @@
     return e < 0 ? b : b.subarray(0, e);
   }
 
+  // --- Bildgröße aus dem Kopf (vor dem Dekodieren) --------------------------------------------------------
+  // Ein großes Bild (z. B. 6000×4000 JPEG unter MAX_BODY 2 MB) bräuchte 96 MB RGBA plus Canvas und Galerie-PNG:
+  // Auf dem Handy beendet der Browser den Tab. Darüber wird gar nicht erst dekodiert.
+  const MAX_EDGE = 2048, MAX_PIXELS = 4000000;
+
+  function be16(b, p) { return (b[p] << 8) | b[p + 1]; }
+  function be32(b, p) { return ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0; }
+  function le16(b, p) { return b[p] | (b[p + 1] << 8); }
+  function le32s(b, p) { return b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24); }
+
+  // {width, height} oder null (Kopf nicht lesbar: dann entscheidet der Decoder)
+  function imageSize(b, fmt) {
+    if (fmt === 'jpeg') {
+      let p = 2;
+      while (p + 4 <= b.length) {
+        if (b[p] !== 0xFF) return null;
+        const m = b[p + 1];
+        if (m === 0xFF) { p++; continue; }                         // Füllbyte
+        if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
+        if (m === 0xD9 || m === 0xDA) return null;                 // EOI/SOS vor einem SOF
+        const len = be16(b, p + 2);
+        if ((m >= 0xC0 && m <= 0xCF) && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) {
+          if (p + 9 > b.length) return null;
+          return { width: be16(b, p + 7), height: be16(b, p + 5) };
+        }
+        if (len < 2) return null;
+        p += 2 + len;
+      }
+      return null;
+    }
+    if (fmt === 'j2k') {   // SIZ direkt nach SOC: Lsiz Rsiz Xsiz Ysiz XOsiz YOsiz
+      if (b.length < 24 || b[2] !== 0xFF || b[3] !== 0x51) return null;
+      return { width: be32(b, 8) - be32(b, 16), height: be32(b, 12) - be32(b, 20) };
+    }
+    if (fmt === 'png') return b.length >= 24 ? { width: be32(b, 16), height: be32(b, 20) } : null;
+    if (fmt === 'gif') return b.length >= 10 ? { width: le16(b, 6), height: le16(b, 8) } : null;
+    if (fmt === 'bmp') return b.length >= 26 ? { width: Math.abs(le32s(b, 18)), height: Math.abs(le32s(b, 22)) } : null;
+    return null;
+  }
+
+  function checkSize(w, h) {
+    if (w > MAX_EDGE || h > MAX_EDGE || w * h > MAX_PIXELS) {
+      const e = new Error('EasyPal-Bild zu groß (' + w + '×' + h + ')');
+      e.tooBig = true; e.width = w; e.height = h;
+      throw e;
+    }
+  }
+
   // --- OpenJPEG laden (einmal) ---------------------------------------------------------------------------
   let opjPromise = null;
   function noop() {}
@@ -69,11 +117,12 @@
     if (typeof process !== 'undefined' && process.versions && process.versions.node && typeof require === 'function') {
       p = Promise.resolve().then(function () {
         const path = require('path');
-        return require(path.join(__dirname, '..', 'vendor', 'openjpeg', 'openjpegwasm_decode.js'))(quiet);
+        return require(path.join(__dirname, '..', 'vendor', 'openjpeg', 'openjpegwasm_decode.js'))(Object.assign({}, quiet));   // frisches Modulobjekt je Instanz
       });
     } else {
       p = new Promise(function (resolve, reject) {
         const url = base + 'openjpegwasm_decode.js';
+        if (typeof root.OpenJPEGWASM === 'function') return ready();   // nach einem Fehler: frisches Modul, Skript ist schon da
         function ready() {
           if (typeof root.OpenJPEGWASM !== 'function') return reject(new Error('OpenJPEG-Decoder nicht geladen'));
           root.OpenJPEGWASM({ locateFile: function (f) { return base + f; }, print: noop, printErr: noop }).then(resolve, reject);
@@ -100,8 +149,9 @@
     if (e < 0) throw new Error('J2K: Bild abgeschnitten');
     const cs = bytes.subarray(0, e);
     const m = await loadOpenJpeg();
-    const dec = new m.J2KDecoder();
+    let dec = null;
     try {
+      dec = new m.J2KDecoder();
       dec.getEncodedBuffer(cs.length).set(cs);
       dec.decode();
       const fi = dec.getFrameInfo(), w = fi.width, h = fi.height, nc = fi.componentCount;
@@ -117,8 +167,12 @@
         else { rgba[o] = src[s]; rgba[o + 1] = src[s + 1]; rgba[o + 2] = src[s + 2]; rgba[o + 3] = nc === 4 ? src[s + 3] : 255; }
       }
       return { width: w, height: h, rgba: rgba };
+    } catch (err) {
+      // Nach einem Fehler (auch einem Emscripten-Abbruch) kann das Modul unbrauchbar sein: das nächste Bild lädt neu
+      if (opjPromise && (await opjPromise.catch(() => null)) === m) opjPromise = null;
+      throw err;
     } finally {
-      dec.delete();
+      try { if (dec) dec.delete(); } catch (e2) { /* Modul ohnehin verworfen */ }
     }
   }
 
@@ -142,8 +196,13 @@
     if (!fmt) throw new Error('Unbekanntes Bildformat');
     let data = bytes, r;
     if (fmt === 'jp2' || fmt === 'j2k') {
-      r = await decodeJ2k(fmt === 'jp2' ? jp2Codestream(bytes) : bytes);
+      const cs = fmt === 'jp2' ? jp2Codestream(bytes) : bytes;
+      const sz = imageSize(cs, 'j2k');
+      if (sz) checkSize(sz.width, sz.height);
+      r = await decodeJ2k(cs);
     } else {
+      const sz = imageSize(bytes, fmt);
+      if (sz) checkSize(sz.width, sz.height);
       if (fmt === 'jpeg') {
         data = stripJpegPadding(bytes);   // ohne EOI unverändert; ob das Bild lesbar ist, entscheidet der Browser
       }
@@ -152,10 +211,12 @@
       if (!r || !(r.width > 0 && r.height > 0) || !r.rgba || r.rgba.length < r.width * r.height * 4)
         throw new Error('Bild nicht dekodierbar');
     }
+    checkSize(r.width, r.height);   // falls der Kopf nicht lesbar war
     return { width: r.width, height: r.height, rgba: r.rgba, format: fmt, bytes: data };
   }
 
   const api = { sniff: sniff, jp2Codestream: jp2Codestream, stripJpegPadding: stripJpegPadding,
+    imageSize: imageSize, MAX_EDGE: MAX_EDGE, MAX_PIXELS: MAX_PIXELS,
     loadOpenJpeg: loadOpenJpeg, decodeJ2k: decodeJ2k, decodeImage: decodeImage };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMNW_DRM_IMG = api;

@@ -122,14 +122,16 @@ class Station:
                 pass
             except Exception:
                 log.exception("Station-Task mit Fehler beendet")
-        if self.txguard.owner is not None:
-            self.txguard.stop(self.txguard.owner, "Dienst beendet")
-        await self.aprs.stop()
-        await self.stations.stop()
-        await self.activity.stop()
-        await self.reflector.stop()
-        if self.capture is not None:
-            self.capture.close()
+        try:
+            if self.txguard.owner is not None:
+                self.txguard.stop(self.txguard.owner, "Dienst beendet")
+            await self.aprs.stop()
+            await self.stations.stop()
+            await self.activity.stop()
+            await self.reflector.stop()
+        finally:
+            if self.capture is not None:
+                self.capture.close()  # WAV-Kopf auch dann nachtragen, wenn ein stop() oben wirft
 
     async def _tick_loop(self) -> None:
         while True:
