@@ -149,15 +149,24 @@ def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
     st = {
         "state": state if state in UPDATE_STATES else "unknown",
         "msg": _clean_str(raw.get("msg"), 200),
-        "local": _clean_str(raw.get("local"), 32) or __version__,
+        "local": _clean_str(raw.get("local"), 32),
         "local_build": _clean_build(raw.get("local_build")),
         "remote": _clean_str(raw.get("remote"), 32),
         "remote_build": _clean_build(raw.get("remote_build")),
         "time": _clean_str(raw.get("time"), 40),
         "send_callsign": bool(send_callsign),
     }
-    if st["local_build"] is None:
-        st["local_build"] = _read_build(build_file)
+    # Maßgeblich ist, was läuft: Version des Programms und die BUILD-Datei. Weicht
+    # die Statusdatei davon ab, stammt sie von vor einer Installation (z. B. per
+    # lokalem Paket) – ihr Prüfergebnis gilt dann nicht mehr.
+    file_build = _read_build(build_file)
+    stale = bool(st["local"]) and st["local"] != __version__
+    if file_build is not None:
+        stale = stale or (st["local_build"] is not None and st["local_build"] != file_build)
+        st["local_build"] = file_build
+    st["local"] = __version__
+    if stale and st["state"] in ("current", "available", "updated"):
+        st["state"], st["msg"] = "unknown", ""
     # Noch nicht abgeholte (frische) Anforderung: so anzeigen, als liefe sie schon.
     if _pending(Path(data_dir) / UPDATE_REQ_INSTALL):
         st["state"], st["msg"] = "updating", "Installation angefordert"

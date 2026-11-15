@@ -270,6 +270,7 @@
         $('foot-ver').textContent = String(d.version);
         $('d-ver').textContent = 'v' + d.version;
         $('d-ver').title = 'FMNetWeb Version ' + d.version;
+        if (!$('head-ver').textContent) $('head-ver').textContent = 'v' + d.version;
       })
       .catch(() => {});
   }
@@ -281,6 +282,11 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const avail = !!(d && d.state === 'available');
+        if (d && d.local) {
+          const hv = 'v' + d.local + (d.local_build != null ? ' · Build ' + d.local_build : '');
+          $('head-ver').textContent = hv;
+          $('head-ver').title = 'FMNetWeb ' + hv.slice(1);
+        }
         const gear = $('gear');
         $('upd-dot').classList.toggle('hidden', !avail);
         gear.href = avail ? '/settings#update' : '/settings';

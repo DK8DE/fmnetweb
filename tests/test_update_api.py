@@ -92,7 +92,7 @@ async def _env(tmp_path, **over) -> UpdEnv:
     return e
 
 
-AVAILABLE = dict(state="available", msg="Update verfügbar", local="1.0.0",
+AVAILABLE = dict(state="available", msg="Update verfügbar", local=fmnetweb.__version__,
                  local_build=3, remote="1.0.1", remote_build=4,
                  time="2026-10-31T10:00:00+01:00")
 
@@ -132,6 +132,30 @@ async def test_update_get_reads_status_file(tmp_path):
         d = await (await e.client.get("/api/update", headers=e.auth)).json()
         for k, v in AVAILABLE.items():
             assert d[k] == v
+    finally:
+        await e.close()
+
+
+async def test_update_get_ignores_status_from_before_install(tmp_path):
+    # Statusdatei vom letzten Check vor einer Installation per lokalem Paket:
+    # nicht die alte Version melden, sondern die laufende und die BUILD-Datei.
+    e = await _env(tmp_path)
+    try:
+        e.build_file.write_text("27\n")
+        e.write_status(state="current", msg="Version 0.0.1 (Build 26) ist aktuell",
+                       local="0.0.1", local_build=26, remote="0.0.1", remote_build=26)
+        d = await (await e.client.get("/api/update", headers=e.auth)).json()
+        assert d["local"] == fmnetweb.__version__
+        assert d["local_build"] == 27
+        assert d["state"] == "unknown"
+        assert d["msg"] == ""
+        # gleiche Version, nur neuerer Build: ebenfalls veraltet
+        e.write_status(**dict(AVAILABLE, local_build=26, remote_build=27))
+        d = await (await e.client.get("/api/update", headers=e.auth)).json()
+        assert d["local_build"] == 27
+        assert d["state"] == "unknown"
+        r = await e.client.post("/api/update/install", headers=e.auth)
+        assert r.status == 409
     finally:
         await e.close()
 
