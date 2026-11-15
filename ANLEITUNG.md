@@ -224,7 +224,7 @@ Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft auf den beide
 
 **EasyPal (HamDRM)**
 
-EasyPal überträgt ein Bild nicht als Ton-Zeilen, sondern als Datei in einem digitalen Signal (HamDRM). FMNetWeb empfängt und sendet es auf den SSTV-TGs 26599 und 265990, genau wie die analogen Modi. Es arbeitet mit EasyPal, QSSTV und der FM-Funknetz-App zusammen.
+EasyPal überträgt ein Bild nicht als Ton-Zeilen, sondern als Datei in einem digitalen Signal (HamDRM). FMNetWeb empfängt und sendet es nur auf den SSTV-TGs 26599 und 265990, genau wie die analogen Modi; auf anderen TGs wird EasyPal weder gesendet noch empfangen. Es soll mit EasyPal, QSSTV und der FM-Funknetz-App zusammenarbeiten (Prüfung steht noch aus, siehe „Bekannte Grenzen“).
 
 - Empfang: läuft automatisch, du musst nichts einstellen. Erkennt FMNetWeb ein EasyPal-Signal, erscheint statt des analogen Bildes die Karte „EasyPal“. Sie zeigt das Rufzeichen, das Profil der Gegenstation (z. B. „B · 2,5 kHz · 16-QAM“), die Signalgüte in dB und den Fortschritt als „Segmente x/N“. Das fertige Bild landet in der Galerie. Bist du in der Funk-Ansicht auf einer SSTV-TG, wird das Bild ebenfalls empfangen und ein Hinweis „EasyPal-Bild von … kommt an“ erscheint; antippen öffnet die SSTV-Ansicht.
 - Späteinstieg: Schaltest du mitten in eine Sendung hinein, sammelt FMNetWeb die Segmente ab da. Hat die Gegenstation mit Fehlerschutz (RS1 bis RS4) gesendet, wird das Bild trotzdem vollständig, solange nicht zu viel fehlt (bei RS2 bis etwa ein Fünftel der Segmente). Ohne Fehlerschutz braucht es alle Segmente. Reicht es nicht, steht in der Statuszeile „EasyPal-Bild unvollständig (x/N Segmente)“; ein Teilbild wird nicht gezeigt und es gibt keinen Galerie-Eintrag. Ein Bild, das schon empfangen wurde, meldet die Statuszeile mit „Bild schon empfangen“.
@@ -236,7 +236,7 @@ EasyPal überträgt ein Bild nicht als Ton-Zeilen, sondern als Datei in einem di
   - Die Statuszeile zeigt Profil, Dauer und Dateigröße, z. B. „EasyPal · B · 16-QAM · RS2 · ~1:30 · 15,3 kB“. Passt das Bild nicht in die Zieldauer, steht dort der Grund, und „Senden“ bleibt gesperrt.
   - Nach „Senden“ kodiert FMNetWeb zuerst das Bild („Kodiere EasyPal …“), erst danach geht die Sendung los.
   - Die Wahl bleibt auf diesem Gerät gespeichert. Rufzeichen, Text und Kamera funktionieren wie bei den analogen Modi.
-  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen.
+  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen. Wird das Signal unterwegs über das Opus-Sprachprofil übertragen statt über das SSTV-Profil, kommt nur 4-QAM durch; 16- und 64-QAM brauchen den SSTV-Tonweg, den FMNetWeb selbst beim Senden benutzt.
 - „SSTV-Töne stumm“ gilt auch für EasyPal, solange ein EasyPal-Signal empfangen wird.
 
 **Bekannte Grenzen von EasyPal**

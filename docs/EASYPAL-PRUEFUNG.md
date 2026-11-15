@@ -6,8 +6,9 @@ dieselbe Auslegung haben, nicht dass es die richtige ist. Jede solche Stelle tr�
 `// INTEROP: <ID> – <was offen ist>` und hat unten einen Abschnitt `### <ID>`.
 `tests/test_drm_interop.py` achtet darauf, dass beides zusammenpasst.
 
-Gesendet wird dafür nichts im echten Netz. Die Punkte 1 bis 4 laufen nur über Dateien, Punkt 5 ausschließlich auf dem
-Test-Reflektor in einer Test-TG, gemeinsam mit DF6AX.
+Gesendet wird dafür nichts im echten Netz. Die Punkte 1 bis 4 kommen ohne eigenes Senden aus: Punkt 1 bis 3 laufen
+nur über Dateien, Punkt 4 braucht den laufenden Rohmitschnitt der Station (reiner Empfang). Punkt 5 läuft
+ausschließlich auf dem Test-Reflektor in einer Test-TG, gemeinsam mit DF6AX.
 
 ## Werkzeuge
 
@@ -78,6 +79,8 @@ Ablauf:
 2. `python tools/drm-wav.py decode easypal-E-22-rs2.wav --out empfang/`.
 3. Prüfen wie bei Punkt 1; zusätzlich Dateiname, Endung und Bildformat (JPEG, JP2 oder J2K, erste Bytes) notieren.
    Ab welchem Anteil fehlender Segmente das Bild kommt: Aufnahme ab verschiedenen Einstiegspunkten dekodieren.
+   Hybrid-Aufnahme: Erwartet ist auf stderr ein Ereignis `{"type": "ignored", "reason": "hybrid", "name": …}`,
+   keine Datei in `empfang/` und „0 Datei(en)“; in der Oberfläche stünde „EasyPal-Hybrid wird nicht unterstützt“.
 4. Umgekehrt eine von uns erzeugte WAV-Datei in EasyPal abspielen und prüfen, ob das Bild erscheint.
 
 Beweist: Wir verstehen EasyPal selbst, nicht nur QSSTV. EasyPal ist die Originalsoftware; wo QSSTV und EasyPal sich
@@ -93,7 +96,8 @@ Ablauf:
    EasyPal-Bilder auf TG 26599 oder 265990 senden.
 2. Die Dateien aus `/var/lib/fmnetweb/capture/` holen, z. B. `scp pi@station:/var/lib/fmnetweb/capture/*.wav .`
 3. `python tools/drm-wav.py decode 26599_DL1ABC_20261120-181500.wav --out empfang/`.
-4. Notieren: Profil aus dem FAC (Modus, Bandbreite, QAM, Schutz, Interleaver), RS-Stufe aus dem Dateinamen,
+4. Notieren: Profil aus dem FAC (Modus, Bandbreite, QAM, Schutz, Interleaver), RS-Stufe aus dem MOT-Dateinamen
+   (Endung `.rsN` im Feld `name` der Ereignisse `segment`/`file`, nicht der Name der WAV-Datei),
    Rufzeichen im FAC, Bildformat, Signalgüte, Dauer und Reihenfolge der Segmente, Pegel (RMS und Spitze der WAV).
 5. Danach `sstv_capture` wieder ausschalten.
 
