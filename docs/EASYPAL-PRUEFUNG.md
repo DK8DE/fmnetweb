@@ -1,24 +1,134 @@
 # EasyPal / HamDRM – Interop-Prüfliste
 
-Einige Stellen des Modems lassen sich nur gegen Fremdsoftware (QSSTV, EasyPal) oder
-echte Aufnahmen prüfen. Jede solche Stelle trägt im Code den Kommentar
-`// INTEROP: <ID> – <was offen ist>` und hat hier einen Abschnitt `### <ID>`.
+Einige Stellen des Modems lassen sich nur gegen Fremdsoftware (QSSTV, EasyPal, FM-Funknetz-App) oder echte
+Aufnahmen prüfen. Unser Sender und unser Empfänger verstehen sich gegenseitig; das beweist aber nur, dass beide
+dieselbe Auslegung haben, nicht dass es die richtige ist. Jede solche Stelle trägt im Code den Kommentar
+`// INTEROP: <ID> – <was offen ist>` und hat unten einen Abschnitt `### <ID>`.
 `tests/test_drm_interop.py` achtet darauf, dass beides zusammenpasst.
 
-Nichts davon wird im Netz gesendet. Geprüft wird per WAV-Datei (QSSTV „From file“) und mit
-Referenzaufnahmen.
+Gesendet wird dafür nichts im echten Netz. Die Punkte 1 bis 4 laufen nur über Dateien, Punkt 5 ausschließlich auf dem
+Test-Reflektor in einer Test-TG, gemeinsam mit DF6AX.
+
+## Werkzeuge
+
+- **`tools/drm-wav.py`** (Node.js nötig, liest und schreibt nur Dateien):
+  - Senden in eine Datei: `python tools/drm-wav.py encode bild.jpg unser.wav --mode B --bw 2.5 --qam 16 --prot high --il long --rs 2 --call DF6AX --rate 48000`
+    (`--rate 48000` für QSSTV, `--rate 16000` für den Netzpfad).
+  - Empfangen aus einer Datei: `python tools/drm-wav.py decode fremd.wav --out empfang/` (16 oder 48 kHz, mono oder
+    Stereo, linker Kanal). Die empfangenen Dateien landen in `empfang/`, die Ereignisse (Synchronisation, FAC mit
+    Profil und Rufzeichen, Segmente, CRC-Fehler, `file`) stehen auf stderr.
+- **QSSTV** im DRM-Modus: in den Einstellungen unter „Sound“ als Eingang „From file“ bzw. als Ausgang „To file“ wählen
+  (Input/Output → From/To file). QSSTV arbeitet mit 48 kHz.
+- **EasyPal** (Windows): Aufnahme über ein virtuelles Audiokabel oder die Soundkarte mit Audacity als WAV, 48 kHz mono.
+- **Rohmitschnitt der Station** (Task 18): In `/etc/fmnetweb/config.json` `"sstv_capture": true` setzen und den Dienst
+  neu starten (`sudo systemctl restart fmnetweb`); der Schalter wird nur beim Start gelesen. Jeder Durchgang auf
+  TG 26599 oder 265990 landet als `/var/lib/fmnetweb/capture/<TG>_<RUFZEICHEN>_<JJJJMMTT-HHMMSS>.wav` (16 kHz,
+  mono, 16 Bit). Höchstens 20 Dateien und 200 MB, die älteste wird zuerst gelöscht. Mitgeschnitten wird nur der
+  Empfang, eigene Sendungen nicht. Danach wieder auf `false` setzen.
 
 ## Prüfpunkte
 
-1. Pilot-Varianten (Phasensprung Modus E, Zeitreferenz Modus B, Randpilot Modus A)
-2. FAC-Belegung und Rufzeichen
-3. Reed-Solomon-Konvention (RS1–RS4)
-4. Karussell und Segmentreihenfolge
-5. Bildformate (JP2, J2K, JPEG)
+Die fünf Punkte entsprechen Spec §7 (`docs/superpowers/specs/2026-11-15-easypal-design.md`) und Ref. §6.3.
+Die Spalte „IDs“ verweist auf die Abschnitte unter „Code-Stellen“.
+
+### Prüfpunkt 1: QSSTV-WAV → unser Empfänger
+
+Ablauf:
+1. In QSSTV den Ausgang auf „To file“ stellen, ein Bild (JPEG und JP2) im DRM-Modus senden. Profile: alle sechs
+   Kombinationen aus Modus und Bandbreite (A, B, E × 2,2 und 2,5 kHz, soweit QSSTV sie anbietet) × 4/16/64-QAM,
+   jeweils ohne RS und mit RS2; dazu einmal ein Rufzeichen mit 9 Zeichen und eines mit 4 Zeichen.
+2. Jede Datei dekodieren: `python tools/drm-wav.py decode qsstv-B-16-rs2.wav --out empfang/`.
+3. Prüfen: Synchronisation, FAC-CRC in Ordnung, Profil und Rufzeichen wie in QSSTV eingestellt, Segmente ohne
+   CRC-Fehler, Datei bytegleich mit dem Original (`cmp`), Bild lesbar.
+4. Für den Späteinstieg die WAV-Datei in Audacity vorne um 25 % kürzen und erneut dekodieren (mit RS2 muss das Bild
+   vollständig kommen).
+
+Beweist: Unser Empfänger liest die physikalische Schicht, die Kanalcodierung, MOT und RS so, wie QSSTV sie sendet.
+Weil QSSTV-Sender und -Empfänger sich bei den Piloten unterscheiden, zeigt der Punkt auch, welche Pilotvariante der
+QSSTV-Sender wirklich benutzt (Ereignis `sync` meldet `eJump`, gegebenenfalls `timeRef`).
+
+IDs: PILOT-E-JUMP, PILOT-B-TIMEREF, PILOT-A-BOOST, CRC-BYTEORDER, CONV-ORDER, FAC-BITORDER, FAC-CALLPAD,
+MLC-MAPPING, RS-PARITY, RS-SIZE, MOT-HEADER, MOT-SEGMENT, MOT-CAROUSEL, MOT-PPI, MOT-RS63, MOT-HYBRID, IMG-JP2.
+
+### Prüfpunkt 2: unser WAV → QSSTV „From file“
+
+Ablauf:
+1. Für jedes Profil eine Datei erzeugen, z. B.
+   `python tools/drm-wav.py encode testbild.jpg unser-B-16-rs2.wav --mode B --qam 16 --rs 2 --call DF6AX --rate 48000`,
+   ebenso A/2,5/64-QAM mit kurzem letztem Segment (PPI-Fall), E/2,2/4-QAM sowie ohne RS und mit RS1, RS3, RS4.
+2. Für RS-SIZE JPEGs wählen, deren Größe mod k vor dem Auffüllen in {k−6 … k−1}, 0 und 1 liegt.
+3. In QSSTV den Eingang auf „From file“ stellen und die Datei abspielen.
+4. Prüfen: QSSTV synchronisiert, zeigt Rufzeichen und Profil, empfängt alle Segmente, das Bild erscheint und die
+   empfangene Datei hat die richtige Größe. Zwei aufeinanderfolgende Sendungen müssen beide als neues Bild erscheinen.
+5. Den A/B-Vergleich der Symbolformung machen: dieselbe Sendung einmal mit Voreinstellung und einmal mit
+   Rechteckübergängen abspielen. `tools/drm-wav.py` hat dafür keinen Schalter; die Variante ohne Formung entsteht im
+   Browser (Entwickleroption unter OFDM-SHAPING) und wird bei Punkt 5 auf der Empfangsstation per Rohmitschnitt aufgenommen.
+
+Beweist: Unsere Sendung ist für QSSTV lesbar, in jeder Schicht von den Trägern bis zum Dateinamen.
+
+IDs: CRC-BYTEORDER, CONV-ORDER, FAC-BITORDER, FAC-CALLPAD, MLC-MAPPING, OFDM-SIDEBAND, OFDM-SHAPING, RS-PARITY,
+RS-SIZE, MOT-TID, MOT-HEADER, MOT-SEGMENT, MOT-CAROUSEL, MOT-PPI, IMG-JPEG, PILOT-E-JUMP, PILOT-B-TIMEREF,
+PILOT-A-BOOST.
+
+### Prüfpunkt 3: EasyPal-Aufnahme → unser Empfänger
+
+Ablauf:
+1. In EasyPal ein Bild senden und als WAV aufnehmen, vor allem Modus E und 2,2 kHz, außerdem das
+   Standardprofil mit RS2. Wenn möglich auch eine Hybrid-Sendung aufnehmen (nur lokal).
+2. `python tools/drm-wav.py decode easypal-E-22-rs2.wav --out empfang/`.
+3. Prüfen wie bei Punkt 1; zusätzlich Dateiname, Endung und Bildformat (JPEG, JP2 oder J2K, erste Bytes) notieren.
+   Ab welchem Anteil fehlender Segmente das Bild kommt: Aufnahme ab verschiedenen Einstiegspunkten dekodieren.
+4. Umgekehrt eine von uns erzeugte WAV-Datei in EasyPal abspielen und prüfen, ob das Bild erscheint.
+
+Beweist: Wir verstehen EasyPal selbst, nicht nur QSSTV. EasyPal ist die Originalsoftware; wo QSSTV und EasyPal sich
+unterscheiden, gilt EasyPal.
+
+IDs: PILOT-E-JUMP, PILOT-B-TIMEREF, PILOT-A-BOOST, FAC-BITORDER, FAC-CALLPAD, MLC-MAPPING, RS-PARITY, RS-SIZE,
+MOT-HEADER, MOT-SEGMENT, MOT-CAROUSEL, MOT-RS63, MOT-HYBRID, IMG-JPEG, IMG-JP2.
+
+### Prüfpunkt 4: App-Mitschnitt aus dem Rohmitschnitt → unser Empfänger
+
+Ablauf:
+1. Auf der Station `sstv_capture` einschalten (siehe Werkzeuge) und warten, bis Stationen mit der FM-Funknetz-App
+   EasyPal-Bilder auf TG 26599 oder 265990 senden.
+2. Die Dateien aus `/var/lib/fmnetweb/capture/` holen, z. B. `scp pi@station:/var/lib/fmnetweb/capture/*.wav .`
+3. `python tools/drm-wav.py decode 26599_DL1ABC_20261120-181500.wav --out empfang/`.
+4. Notieren: Profil aus dem FAC (Modus, Bandbreite, QAM, Schutz, Interleaver), RS-Stufe aus dem Dateinamen,
+   Rufzeichen im FAC, Bildformat, Signalgüte, Dauer und Reihenfolge der Segmente, Pegel (RMS und Spitze der WAV).
+5. Danach `sstv_capture` wieder ausschalten.
+
+Beweist: Wir empfangen das, was im Netz tatsächlich ankommt, nach Opus und mit dem Profil der App. Das klärt die
+offenen Fragen 1, 2, 4, 7, 8, 9 und 10 der Referenz.
+
+IDs: FAC-BITORDER, FAC-CALLPAD, MOT-HEADER, MOT-CAROUSEL, MOT-RS63, IMG-JPEG, IMG-JP2, OFDM-LEVEL.
+
+### Prüfpunkt 5: Sendung auf dem Test-Reflektor → Test-Empfangsstation bzw. QSSTV/EasyPal
+
+Ablauf (nur gemeinsam mit DF6AX, nur auf dem Test-Reflektor in der Test-TG, nie im echten Netz):
+1. FMNetWeb mit dem Test-Reflektor verbinden, SSTV-Ansicht öffnen, Gruppe „Digital“ → „EasyPal“ wählen.
+2. Ein Bild mit der Voreinstellung (B · 2,5 kHz · 16-QAM · High · lang · RS2, 90 s) senden, danach mit
+   4-QAM (robust) und 180 s sowie mit 640×496.
+3. Auf der Test-Empfangsstation (zweites FMNetWeb) muss das Bild in der Galerie erscheinen. Gleichzeitig das
+   Audio der Empfangsstation in QSSTV oder EasyPal einspeisen (oder dort per Rohmitschnitt aufnehmen und mit
+   „From file“ abspielen) und prüfen, ob auch diese das Bild lesen.
+4. Pegel und Decodierquote je QAM-Stufe notieren; dasselbe mit einer App-Sendung in der Test-TG vergleichen.
+
+Beweist: Die ganze Kette über Opus und Netz funktioniert, mit unserem Pegel, und Fremdsoftware liest unser Bild auch
+nach dem Netzpfad.
+
+IDs: OFDM-LEVEL, OFDM-SIDEBAND, OFDM-SHAPING, MOT-TID, IMG-JPEG.
 
 ## Code-Stellen
 
+Jeder Abschnitt beginnt mit einer Kopfzeile: Datei und Funktion (Pfade relativ zu `fmnetweb/static/`), die Nummer der
+offenen Frage aus der Referenz (`docs/superpowers/specs/2026-11-15-easypal-referenz.md`, Abschnitt „Offene Fragen“;
+„–“ heißt, die Stelle hat dort keine eigene Nummer), die Variante, die wir senden, die Varianten, die unser Empfänger
+annimmt, und die Prüfpunkte, die sie klären. Die Überschrift selbst trägt nur die ID, weil
+`tests/test_drm_interop.py` sie mit den Code-Marken abgleicht.
+
 ### PILOT-E-JUMP
+
+**Stelle:** `drm/drm-tables.js`: `TX_VARIANT.eJump`; Empfang `drm/drm-acquire.js` (Feinzeit) · **Offene Frage:** 5 · **Wir senden:** Sprung 512 in ungeraden Symbolen (`eJump: true`, wie QSSTV-Sender) · **Wir akzeptieren:** beide Varianten (mit und ohne Sprung) · **Geklärt durch Prüfpunkt:** 1, 2, 3
 
 Frage: Haben in Modus E die Frequenzpiloten in ungeraden Symbolen einen Phasensprung von 512?
 Der QSSTV-Sender setzt ihn (`CellMappingTable.cpp`, Regel aus Mode D), der QSSTV-Empfänger
@@ -31,6 +141,8 @@ beide Varianten und meldet die passende als `eJump` (im Test bei allen 8 `RX_VAR
 
 ### PILOT-B-TIMEREF
 
+**Stelle:** `drm/drm-tables.js`: `TX_VARIANT.bTimeLast`; Empfang `drm/drm-acquire.js` (Rahmensynchronisation) · **Offene Frage:** 5 · **Wir senden:** 944 (wie QSSTV-Sender) · **Wir akzeptieren:** 944 und 950 · **Geklärt durch Prüfpunkt:** 1, 2, 3
+
 Frage: Ist die letzte Zeitreferenz in Modus B 944 (QSSTV-Sender, `TableCarMap.h`) oder 950
 (QSSTV-Empfänger, `drm.cpp:39`)?
 Prüfung: wie oben. Stelle: `TX_VARIANT.bTimeLast` in `drm/drm-tables.js`.
@@ -41,6 +153,8 @@ Aufnahmen also praktisch immer `null`. Entscheiden lässt sich die Frage nur mit
 und dem über viele Rahmen gemittelten Phasenvergleich dieser einen Zelle, nicht über die Akquisition.
 
 ### PILOT-A-BOOST
+
+**Stelle:** `drm/drm-tables.js`: `TX_VARIANT.aBoost`; Empfang `drm/drm-chanest.js`: `ChannelEstimator.aBoost` · **Offene Frage:** 5 · **Wir senden:** Träger 4 (wie QSSTV-Sender, wirkt nicht) · **Wir akzeptieren:** Träger 4 und 6 (Erkennung mit Hysterese) · **Geklärt durch Prüfpunkt:** 1, 2, 3
 
 Frage: Ist in Modus A, SO 0, der zweite Randpilot bei Träger 4 (QSSTV-Sender) oder 6
 (QSSTV-Empfänger)? Träger 4 ist kein Platz eines verstreuten Piloten, die Senderangabe wirkt
@@ -53,12 +167,16 @@ Kanalschätzung (`drm/drm-chanest.js`): erkennt die Amplitude an Träger 6 laufe
 
 ### CRC-BYTEORDER
 
+**Stelle:** `drm/drm-crc.js`: `crc16` · **Offene Frage:** – (Ref. §6.3, Punkt 1 und 2) · **Wir senden:** High-Byte zuerst · **Wir akzeptieren:** nur High-Byte zuerst · **Geklärt durch Prüfpunkt:** 1, 2
+
 Frage: In welcher Byte-Reihenfolge steht die CRC-16 hinter Paket und MOT-Datengruppe (High-Byte zuerst)?
 Die Prüfsumme selbst ist gegen den Standardwert geprüft (`"123456789"` ergibt 0xD64E), die Reihenfolge
 im Datenstrom nicht.
 Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt. Stelle: `crc16` in `drm/drm-crc.js`.
 
 ### CONV-ORDER
+
+**Stelle:** `drm/drm-conv.js`: `GEN`, `makePuncture` · **Offene Frage:** – (Ref. §6.3, Punkt 1 und 2) · **Wir senden:** Ausgänge B0..B3 je Schritt, Maskenbit j = B_j, Tail ab nCoded − nInfo·RY/RX − 12 · **Wir akzeptieren:** nur dieselbe Konvention · **Geklärt durch Prüfpunkt:** 1, 2
 
 Frage: Stimmen die Reihenfolge der vier Ausgänge je Schritt (B0..B3, Generatoren 133/171/145/133), die Lage
 der Punktierungsmaske (Bit j = B_j) und die Tail-Muster (ab idx = nCoded − nInfo·RY/RX − 12; beim FAC läuft
@@ -68,6 +186,8 @@ Prüfung: WAV-Datei von QSSTV und EasyPal empfangen und umgekehrt (FAC-CRC und M
 Stelle: `GEN` und `makePuncture` in `drm/drm-conv.js`.
 
 ### FAC-BITORDER
+
+**Stelle:** `drm/drm-fac.js`: `encodeFac`, `facToCells`, `decodeFac` · **Offene Frage:** 1 und 10 (Profil und Rufzeichen der App aus dem FAC) · **Wir senden:** Bitfolge nach Ref. §1.5, Zeichen 7 Bit MSB zuerst, Bit 2k → I · **Wir akzeptieren:** nur dieselbe Bitfolge (FAC-CRC muss stimmen) · **Geklärt durch Prüfpunkt:** 1, 2, 3, 4
 
 Frage: Stimmen die Bitfolge des FAC (Identity 11/01/10 für Rahmen 0/1/2, Spektrum, Interleaver-Bit, MSC-Modus
 über Bit 4 und Bit 9, Schutz, Daten, Packet-ID), die Zeichenbits (7 Bit je Zeichen, MSB zuerst), die CRC-8 über
@@ -79,6 +199,8 @@ müssen angezeigt werden). Stelle: `encodeFac`, `facToCells` und `decodeFac` in 
 
 ### FAC-CALLPAD
 
+**Stelle:** `drm/drm-fac.js`: `encodeFac`, `CallsignAssembler` · **Offene Frage:** 10 · **Wir senden:** Auffüllen mit NUL (0x00), höchstens 9 Zeichen · **Wir akzeptieren:** NUL und Leerzeichen werden entfernt · **Geklärt durch Prüfpunkt:** 1, 2, 3, 4
+
 Frage: Wie füllen QSSTV und EasyPal Rufzeichen auf, die kürzer als 9 Zeichen sind (NUL 0x00 wie bei uns, oder
 Leerzeichen), und wie behandeln sie Zeichen jenseits der 9? Wir senden NUL und entfernen beim Empfang alle
 NUL und Leerzeichen; längere Rufzeichen werden auf 9 Zeichen gekürzt.
@@ -86,6 +208,8 @@ Prüfung: wie oben, mit Rufzeichen unterschiedlicher Länge (z. B. `DF6AX`, `DL1
 `CallsignAssembler` in `drm/drm-fac.js`.
 
 ### MLC-MAPPING
+
+**Stelle:** `drm/drm-mlc.js`: `bytesToBits`, `mlcEncode` · **Offene Frage:** – (berührt 4: welche QAM-Stufe durchkommt) · **Wir senden:** Ebene 0 zuerst, Füllbits 0, Ebene 0 = höchstwertiges Indexbit, Bit 2i → I · **Wir akzeptieren:** nur dieselbe Zuordnung (MSC-CRC muss stimmen) · **Geklärt durch Prüfpunkt:** 1, 2, 3
 
 Frage: Stimmen die Multilevel-Codierung des MSC und das SM-Mapping mit QSSTV und EasyPal überein? Offen sind
 die Aufteilung des verwürfelten Bitstroms auf die Ebenen (Ebene 0 zuerst, je M_j Bit, nur Teil B), die Füllbits
@@ -99,6 +223,8 @@ muss stimmen). Stelle: `bytesToBits` und `mlcEncode` in `drm/drm-mlc.js`.
 
 ### OFDM-SIDEBAND
 
+**Stelle:** `drm/drm-ofdm-tx.js`: `OfdmTx#frame` · **Offene Frage:** – (Ref. §6.3, Punkt 2) · **Wir senden:** Träger k bei 350 Hz + k·Δf, oberes Seitenband, Phase 0 am Rahmenanfang · **Wir akzeptieren:** nur oberes Seitenband (gespiegeltes Signal synchronisiert nicht) · **Geklärt durch Prüfpunkt:** 2, 5
+
 Frage: Stimmen die Lage der Träger im Audioband (Träger k bei 350 Hz + k·Δf, ohne Spiegelung), die Phasenlage der
 Träger gegenüber dem Mischer (Bezug: Beginn des Nutzteils, Mischer stetig über Symbole und Rahmen, Phase 0 am
 Rahmenanfang) und die Normierung des Realteils mit QSSTV und EasyPal überein? Ein gespiegeltes Signal (unteres statt
@@ -109,12 +235,16 @@ Stelle: `OfdmTx#frame` in `drm/drm-ofdm-tx.js`.
 
 ### OFDM-LEVEL
 
+**Stelle:** `drm/drm-ofdm-tx.js`: `PcmOut` · **Offene Frage:** 9 · **Wir senden:** RMS −21 dBFS, Knie 0,25 FS, Spitze höchstens 0,3 FS · **Wir akzeptieren:** jeden Pegel im Aussteuerbereich · **Geklärt durch Prüfpunkt:** 4, 5
+
 Frage: Passen Pegel (RMS −21 dBFS, Knie 0,25 FS, Spitze höchstens 0,3 FS) und Crest-Faktor zu den Sendungen der App
 und zum Opus-Pfad des Netzes (offene Frage 9)? Zu laut übersteuert Opus, zu leise kostet Abstand zum Rauschen.
 Prüfung: Aufnahmen von App-Sendungen und eigene Sendungen im Dashboard vergleichen (Pegel, Decodierquote je QAM-Stufe).
 Stelle: `PcmOut` in `drm/drm-ofdm-tx.js`.
 
 ### OFDM-SHAPING
+
+**Stelle:** `drm/drm-ofdm-tx.js`: `OfdmTx#_shape` · **Offene Frage:** – (Ref. §6.3, Punkt 2) · **Wir senden:** Übergang mit Formung über Tg/4 (`shapeFrac` 0,25) · **Wir akzeptieren:** geformte und rechteckige Übergänge · **Geklärt durch Prüfpunkt:** 2, 5
 
 Frage: Dream und QSSTV senden mit Rechteckübergängen zwischen den OFDM-Symbolen. Unser Sender formt die ersten
 Tg/4 Samples jeder Schutzlücke (sin²-Anstieg, überlappt mit der cos²-abfallenden zyklischen Fortsetzung des
@@ -130,6 +260,8 @@ Der Wert wird bei jedem Senden gelesen (`sstv.js` → `sstv-tx-worker.js` → `e
 
 ### RS-PARITY
 
+**Stelle:** `drm/drm-rs.js`: `encodeRs`, `rsEncodeFile`, `transpose` · **Offene Frage:** 6 · **Wir senden:** Karn-Konvention (Parität hinter den Daten, B0 = 1, PRIM = 1, 0x11D), 7-Byte-Präfix, Transposition ENCODE · **Wir akzeptieren:** nur dieselbe Konvention · **Geklärt durch Prüfpunkt:** 1, 2, 3
+
 Frage: Stimmen die Konventionen der Reed-Solomon-Schicht mit QSSTV und EasyPal überein? Dazu gehören
 die Paritätsreihenfolge (Parität `bb[0..]` direkt hinter den Daten, Karns `encode_rs` mit `data[k-1]` zuerst
 geschoben), die erste Wurzel B0 = 1 mit PRIM = 1 über GF(2^8)/0x11D, die Lage des 7-Byte-Präfixes
@@ -144,6 +276,8 @@ in unserem Empfänger und ein von uns erzeugtes `.rsN` in QSSTV und EasyPal öff
 Stelle: `encodeRs`, `rsEncodeFile` und `transpose` in `drm/drm-rs.js`.
 
 ### RS-SIZE
+
+**Stelle:** `drm/drm-rs.js`: `rsSafeSize`, `rsDecodeFile` · **Offene Frage:** 6 · **Wir senden:** JPEG nach dem EOI aufgefüllt, sodass 7 ≤ k − (Größe mod k) ≤ 127 · **Wir akzeptieren:** jede Größe (exakte Rechnung, auch ohne Auffüllung) · **Geklärt durch Prüfpunkt:** 1, 2, 3
 
 Frage: Wie bestimmen QSSTV und EasyPal die Dateigröße beim Dekodieren? QSSTV rechnet `bep·k − Byte0`
 (`reedsolomoncoder.cpp:158`) und schneidet mit `left(coded_file_size)` (Z. 169). Das ist für `size mod k == 0` und
@@ -166,6 +300,8 @@ empfangene Dateigröße vergleichen. Stelle: `rsSafeSize` und `rsDecodeFile` in 
 
 ### MOT-TID
 
+**Stelle:** `drm/drm-mot-tx.js`: `transportId` · **Offene Frage:** – (berührt 7) · **Wir senden:** Hash aus dem Namen mit 8-Bit-Maske für `add` · **Wir akzeptieren:** jede TID (nur als Schlüssel benutzt) · **Geklärt durch Prüfpunkt:** 2, 5
+
 Frage: Berechnen QSSTV und EasyPal die Transport-ID genauso wie wir? Unser Hash: für jedes Zeichen `c` mit Index `k`
 gilt `xor ^= c; add = (add + c) & 0xFF; add ^= k`, `TID = 256·add + xor`, bei `TID ≤ 2` wird die Namenslänge addiert
 (Ref. §2.3, `DABMOT.cpp:113-123`). Offen ist der 8-Bit-Überlauf von `add` (QSSTV rechnet mit einem Byte-Typ, wir
@@ -176,6 +312,8 @@ Prüfung: Eine Sendung als WAV in QSSTV („From file“) und EasyPal laden; Bil
 aufeinanderfolgenden Dateien prüfen. Stelle: `transportId` in `drm/drm-mot-tx.js`.
 
 ### MOT-HEADER
+
+**Stelle:** `drm/drm-mot-tx.js`: `motHeader` · **Offene Frage:** 2 (Name und Endung im ContentName) · **Wir senden:** Kern 7 Byte, TriggerTime, VersionNumber, ContentName (höchstens 80 Zeichen) · **Wir akzeptieren:** Header nach Ref. §2.4 · **Geklärt durch Prüfpunkt:** 1, 2, 3, 4
 
 Frage: Stimmt die Bitbelegung des MOT-Headers mit QSSTV und EasyPal überein? Kern 7 Byte (BodySize 28 Bit, HeaderSize
 13 Bit, ContentType 6 Bit = 2, ContentSubType 9 Bit = 1), dann TriggerTime (PLI 2, ID 5, 4 Byte 0), VersionNumber (PLI 1,
@@ -188,6 +326,8 @@ Prüfung: WAV in QSSTV und EasyPal laden: Dateiname und Größe müssen erschein
 
 ### MOT-SEGMENT
 
+**Stelle:** `drm/drm-mot-tx.js`: `dataGroup`, `packet` · **Offene Frage:** – (Ref. §6.3, Punkt 1 und 2) · **Wir senden:** Flags 0/1/1/1, Continuity je Typ mod 16, CRC-16 High-Byte zuerst, kurze Inhalte mit PPI · **Wir akzeptieren:** nur dieselbe Feldfolge · **Geklärt durch Prüfpunkt:** 1, 2, 3
+
 Frage: Passen Aufbau der MSC-Datengruppe (Flags 0/1/1/1, Typ 3 Header oder 4 Body, Continuity je Typ mod 16,
 Repetition 0, Last-Flag und Segmentnummer, TransportID-Feld mit Längenindikator 2, Segmentkopf mit 13 Bit Größe, CRC-16
 High-Byte zuerst) und des Datenpakets (Header First=Last=1, ID 0, PPI, Continuity mod 8; kürzere Inhalte mit PPI = 1,
@@ -197,6 +337,8 @@ Prüfung: wie MOT-HEADER; zusätzlich ein Bild mit kurzem letztem Segment (PPI-P
 `drm/drm-mot-tx.js`.
 
 ### MOT-CAROUSEL
+
+**Stelle:** `drm/drm-mot-tx.js`: `carousel` · **Offene Frage:** 7 · **Wir senden:** Run-in 24, Header und letztes Segment vor jedem 50., Run-out 10, 5 Zusatzrahmen H/L · **Wir akzeptieren:** jede Reihenfolge (Segmente werden nach Nummer gesammelt) · **Geklärt durch Prüfpunkt:** 1, 2, 3, 4
 
 Frage: Stimmt die Sendereihenfolge mit QSSTV und EasyPal überein, und stört unsere Abweichung nicht? Wir senden den
 Run-in als „Header, letztes Segment, Segment 0, 1, …“ bis 24 Segmenteinträge (das letzte Segment zählt, der Header
@@ -211,6 +353,8 @@ Run-in einsteigt, muss das Bild mit RS2 vollständig lesen. Stelle: `carousel` i
 
 ### IMG-JPEG
 
+**Stelle:** `drm/drm-tx.js`: `fileName`; Empfang `drm/drm-image.js` · **Offene Frage:** 2 und 3 · **Wir senden:** Baseline-JPEG aus dem Browser, Name `<RUFZEICHEN>_<JJJJMMTT-HHMMSS>.jpg`, mit RS `.jpg.rsN` · **Wir akzeptieren:** JPEG mit und ohne Nullauffüllung · **Geklärt durch Prüfpunkt:** 2, 3, 4, 5
+
 Frage: Lesen EasyPal, QSSTV, die FM-Funknetz-App und das Dashboard unsere JPEG-Dateien (Name
 `<RUFZEICHEN>_<JJJJMMTT-HHMMSS>.jpg`, ContentSubType 1, Endung `.jpg`, mit RS `.jpg.rsN`, Auffüllung mit Nullen nach
 dem EOI-Marker), und gilt das auch für den vom Browser erzeugten JPEG-Strom (Baseline, YCbCr 4:2:0)? Offene Fragen 2
@@ -221,6 +365,8 @@ Prüfung: WAV mit `tools/drm-wav.py encode` erzeugen und in QSSTV („From file�
 nur lokal mit dem Fake-Reflektor das Dashboard prüfen. Stelle: `fileName` in `drm/drm-tx.js`.
 
 ### MOT-PPI
+
+**Stelle:** `drm/drm-mot-tx.js`: `packet`, `padTo` · **Offene Frage:** – (Ref. §6.3, Punkt 2) · **Wir senden:** PPI nur bis 255 Byte, darüber Nullauffüllung in der Datengruppe · **Wir akzeptieren:** PPI-Pakete und aufgefüllte Gruppen · **Geklärt durch Prüfpunkt:** 1, 2
 
 Frage: Wie füllt ein Sender ein Datenpaket, dessen Datengruppe kürzer ist als die Paketnutzlast (letztes Segment, Header),
 wenn das Paket länger als 258 Byte ist? QSSTV (`DataDecoder.cpp:98-111`) setzt PPI = 1 und schreibt die Zahl der Nutzbytes
@@ -236,6 +382,8 @@ letzte Segment muss ankommen. Stelle: `packet` und `padTo` in `drm/drm-mot-tx.js
 
 ### MOT-RS63
 
+**Stelle:** `drm/drm-mot-rx.js`: `MotAssembler#_complete` · **Offene Frage:** 6 (Dekodieren eines EasyPal-`.rs2`) · **Wir senden:** – (nur Empfang) · **Wir akzeptieren:** RS-Versuch ab Header, letztem Segment und ≥ 63 % der Segmente · **Geklärt durch Prüfpunkt:** 1, 3, 4
+
 Frage: Dekodieren QSSTV und EasyPal eine `.rsN`-Datei zum selben Zeitpunkt und mit denselben Erasures wie wir? Unser
 Empfänger folgt `sourcedecoder.cpp:459-503`: Er versucht `rsDecodeFile` erst, wenn der Header (Dateiname mit `.rsN`), das
 letzte Segment (Gesamtzahl) und mindestens 63 % der Segmente (ganzzahlig, `got·100 ≥ 63·total`) da sind, danach bei jedem
@@ -250,6 +398,8 @@ vergleichen, ab welchem Anteil das Bild erscheint. Stelle: `_complete` in `drm/d
 
 ### MOT-HYBRID
 
+**Stelle:** `drm/drm-mot-rx.js`: `isHybrid` · **Offene Frage:** – (Ref. §2.9) · **Wir senden:** – (wir senden kein Hybrid) · **Wir akzeptieren:** Namen mit `de_` oder `.de` gelten als Hybrid und werden verworfen · **Geklärt durch Prüfpunkt:** 1, 3
+
 Frage: Woran erkennen QSSTV und EasyPal eine Hybrid-Übertragung, und erkennen wir sie genauso? Bei Hybrid sendet die
 Station per DRM nur eine verschlüsselte FTP-Zugangsinfo, das Bild liegt auf einem Server (Ref. §2.9). QSSTV erkennt das
 nur am Dateinamen: `fileName.left(3) == ".de"` oder `"de_"` (`sourcedecoder.cpp`, `saveImage`). Wir übernehmen dieses
@@ -263,6 +413,8 @@ sie ebenfalls als Hybrid behandelt. Stelle: `isHybrid` in `drm/drm-mot-rx.js`.
 
 ### IMG-JP2
 
+**Stelle:** `drm/drm-image.js`: `jp2Codestream` · **Offene Frage:** 2 · **Wir senden:** – (wir senden JPEG) · **Wir akzeptieren:** JP2 mit Boxen und nackter J2K-Codestream, 8 Bit, 1/3/4 Komponenten · **Geklärt durch Prüfpunkt:** 1, 3, 4
+
 Frage: Welchen Container verwenden EasyPal, QSSTV und die FM-Funknetz-App für JPEG 2000: JP2 mit Boxen (Signatur, `ftyp`,
 `jp2h`, `jp2c`) oder einen nackten J2K-Codestream (`FF 4F FF 51`), und mit welcher Endung? Offene Frage 2 der Referenz.
 Unser Empfang nimmt beides an: Der Typ wird an den ersten Bytes erkannt (nicht an der Endung), bei JP2 wird die Nutzlast der
@@ -273,3 +425,39 @@ Nullauffüllung, die vor dem Decoder abgeschnitten wird.
 Prüfung: `.jp2`- und `.jpg`-Aufnahmen von EasyPal und QSSTV als WAV durch den Empfang schicken (`tools/drm-wav.py`) und das
 Bild mit dem Original vergleichen; auffällig sind Bilder mit anderer Bittiefe oder Farbraum (YCC, Palette).
 Stelle: `jp2Codestream` in `drm/drm-image.js`.
+
+## Ergebnistabelle zum Ankreuzen
+
+Je Feld eintragen: ✓ (Bild bytegleich bzw. lesbar), ~ (Bild mit RS, aber Segmentfehler), ✗ (kein Bild), – (nicht geprüft).
+„QSSTV → wir“ ist Prüfpunkt 1, „wir → QSSTV“ Prüfpunkt 2, „EasyPal → wir“ und „wir → EasyPal“ Prüfpunkt 3,
+„App → wir“ Prüfpunkt 4 (nur Profile, die die App sendet), „Test-Reflektor“ Prüfpunkt 5.
+
+| Profil | QSSTV → wir | wir → QSSTV | EasyPal → wir | wir → EasyPal | App → wir | Test-Reflektor |
+|---|---|---|---|---|---|---|
+| B · 2,5 · 16-QAM · High · lang · RS2 (Voreinstellung) | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| B · 2,5 · 16-QAM · High · lang · ohne RS | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| B · 2,5 · 4-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| B · 2,5 · 64-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| A · 2,5 · 64-QAM · High · lang · RS2 (PPI-Fall) | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| A · 2,5 · 16-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| A · 2,2 · 16-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | – |
+| B · 2,2 · 16-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | – |
+| E · 2,5 · 4-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| E · 2,2 · 4-QAM · High · lang · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | – |
+| B · 2,5 · 16-QAM · High · lang · RS1 / RS3 / RS4 | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| B · 2,5 · 16-QAM · Low · kurz · RS2 | ☐ | ☐ | ☐ | ☐ | ☐ | – |
+| Bild 640×496 (B · 2,5 · 16-QAM · RS2) | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+| JP2-Bild (nur Empfang) | ☐ | – | ☐ | – | ☐ | – |
+
+FMNetWeb sendet aus der Oberfläche immer 2,5 kHz, Schutz High und langen Interleaver; die Zeilen mit 2,2 kHz,
+Low oder kurzem Interleaver lassen sich nur mit `tools/drm-wav.py` erzeugen und sind deshalb beim Test-Reflektor
+mit – markiert.
+
+Weitere Ergebnisse (frei eintragen):
+
+- Pilotvariante des QSSTV-Senders (Modus E, Sprung ja/nein): ……
+- Pilotvariante von EasyPal (Modus E): ……
+- Rufzeichen-Auffüllung von QSSTV / EasyPal / App (NUL oder Leerzeichen): ……
+- Profil und Bildformat der App: ……
+- Pegel der App-Sendungen (RMS, Spitze): ……
+- Ab wie viel Prozent Segmente dekodiert EasyPal mit RS2: ……

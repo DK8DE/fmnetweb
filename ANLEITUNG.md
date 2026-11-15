@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 1.9.0 · Frank, DF6AX · Lamspringe  
+Version 1.10.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -188,9 +188,9 @@ Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft auf den beide
 - Lass den Bildschirm während des Sendens an und die Seite geöffnet.
 - Galerie: die letzten 20 Bilder, empfangene und eigene ("gesendet"). Jedes Bild trägt die TG, auf der es kam, auch im Dateinamen. Antippen zeigt das Bild groß, "Speichern" lädt es als PNG herunter. Die Galerie gibt es nur in diesem Browser auf diesem Gerät.
 - Ist die maximale Sendezeit in den Einstellungen kürzer als ein Bild, ist dieser Modus gesperrt. Die Dauern in der Tabelle gelten mit VIS-Vorspann.
-- EasyPal (digitale Dateiübertragung) folgt später als eigener Teil.
+- EasyPal (digitale Bildübertragung): siehe „EasyPal (HamDRM)“ weiter unten.
 
-**Unterstützte Modi** (Empfang und Senden):
+**Unterstützte Modi** (Empfang und Senden, analog; EasyPal siehe unten):
 
 | Familie | Modus | Auflösung | Dauer |
 |---|---|---|---|
@@ -221,6 +221,35 @@ Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft auf den beide
 
 ![SSTV-Ansicht am PC: links Empfang mit TG-Umschalter, rechts Senden mit Vorschau, Kamera und Modusliste](docs/img/fmnetweb-pc-sstv.png)  
 *SSTV-Ansicht: links der Empfang mit TG-Umschalter, ein Bild baut sich gerade auf; rechts das Senden mit Vorschau, "Bild wählen", "Kamera" und Modusliste.*
+
+**EasyPal (HamDRM)**
+
+EasyPal überträgt ein Bild nicht als Ton-Zeilen, sondern als Datei in einem digitalen Signal (HamDRM). FMNetWeb empfängt und sendet es auf den SSTV-TGs 26599 und 265990, genau wie die analogen Modi. Es arbeitet mit EasyPal, QSSTV und der FM-Funknetz-App zusammen.
+
+- Empfang: läuft automatisch, du musst nichts einstellen. Erkennt FMNetWeb ein EasyPal-Signal, erscheint statt des analogen Bildes die Karte „EasyPal“. Sie zeigt das Rufzeichen, das Profil der Gegenstation (z. B. „B · 2,5 kHz · 16-QAM“), die Signalgüte in dB und den Fortschritt als „Segmente x/N“. Das fertige Bild landet in der Galerie. Bist du in der Funk-Ansicht auf einer SSTV-TG, wird das Bild ebenfalls empfangen und ein Hinweis „EasyPal-Bild von … kommt an“ erscheint; antippen öffnet die SSTV-Ansicht.
+- Späteinstieg: Schaltest du mitten in eine Sendung hinein, sammelt FMNetWeb die Segmente ab da. Hat die Gegenstation mit Fehlerschutz (RS1 bis RS4) gesendet, wird das Bild trotzdem vollständig, solange nicht zu viel fehlt (bei RS2 bis etwa ein Fünftel der Segmente). Ohne Fehlerschutz braucht es alle Segmente. Reicht es nicht, steht in der Statuszeile „EasyPal-Bild unvollständig (x/N Segmente)“; ein Teilbild wird nicht gezeigt und es gibt keinen Galerie-Eintrag. Ein Bild, das schon empfangen wurde, meldet die Statuszeile mit „Bild schon empfangen“.
+- Bildformate beim Empfang: JPEG und JPEG 2000 (JP2 und J2K).
+- Senden: In der Modusliste steht unter der Gruppe „Digital“ der Eintrag „EasyPal“. Darunter erscheint ein kleines Profilfeld:
+  - Modus (A, B, E), QAM („4-QAM (robust)“, 16-QAM, 64-QAM) und Fehlerschutz (keine, RS1 bis RS4). Voreinstellung: B · 2,5 kHz · 16-QAM · High · lang · RS2. Bandbreite 2,5 kHz, Schutz High und langer Interleaver sind fest.
+  - Bild: 320×240 (Voreinstellung) oder 640×496.
+  - Zieldauer: 60, 90, 120 oder 180 s, voreingestellt 90 s. FMNetWeb wählt die JPEG-Qualität so, dass die Sendung nicht länger dauert. Die Zieldauer wirkt höchstens bis zur maximalen Sendezeit der Station minus 5 Sekunden.
+  - Die Statuszeile zeigt Profil, Dauer und Dateigröße, z. B. „EasyPal · B · 16-QAM · RS2 · ~1:30 · 15,3 kB“. Passt das Bild nicht in die Zieldauer, steht dort der Grund, und „Senden“ bleibt gesperrt.
+  - Nach „Senden“ kodiert FMNetWeb zuerst das Bild („Kodiere EasyPal …“), erst danach geht die Sendung los.
+  - Die Wahl bleibt auf diesem Gerät gespeichert. Rufzeichen, Text und Kamera funktionieren wie bei den analogen Modi.
+  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen.
+- „SSTV-Töne stumm“ gilt auch für EasyPal, solange ein EasyPal-Signal empfangen wird.
+
+**Bekannte Grenzen von EasyPal**
+
+- Kein BSR (Nachfrage nach fehlenden Segmenten) und kein „FIX“-Nachsenden.
+- Kein Hybrid-Modus (Bild über einen Internet-Server). Solche Sendungen meldet die Statuszeile mit „EasyPal-Hybrid wird nicht unterstützt“.
+- Kein Teilbild, wenn zu wenige Segmente angekommen sind.
+- Ob echtes EasyPal und QSSTV unsere Sendungen lesen und umgekehrt, ist noch nicht bestätigt. Die gemeinsame Prüfung steht noch aus (Prüfliste `docs/EASYPAL-PRUEFUNG.md` im Quelltext des Projekts).
+- Auf langsamen Handys kann das Kodieren vor dem Senden einige Sekunden dauern.
+
+**Für Experten: Rohmitschnitt (`sstv_capture`)**
+
+Für die Fehlersuche kann die Station alles, was sie auf den SSTV-TGs empfängt, als WAV-Datei mitschneiden (16 kHz, mono). Einen Schalter in der Oberfläche gibt es dafür nicht. In `/etc/fmnetweb/config.json` `"sstv_capture": true` eintragen und den Dienst neu starten (`sudo systemctl restart fmnetweb`); der Wert wird nur beim Start gelesen. Die Dateien liegen in `/var/lib/fmnetweb/capture/`, eine je Durchgang, höchstens 20 Dateien und 200 MB; die älteste wird zuerst gelöscht. Mitgeschnitten wird nur der Empfang, nichts wird gesendet. Zum Abschalten wieder `false` eintragen und neu starten.
 
 **Echotest:** Teste immer auf TG 9990 (Echotest) oder TG 20 (Test Area), niemals auf TG 262. Auf TG 9990 sprichst du kurz und bekommst deine Sendung zurückgespielt. In den Einstellungen gibt es dafür auch den Knopf "Echotest (TG 9990)".
 
