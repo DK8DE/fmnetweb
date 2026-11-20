@@ -12,9 +12,9 @@ from fmnetweb.config import (
 
 def test_defaults_when_missing(tmp_path):
     cfg = load(tmp_path / "x.json")
-    assert cfg.default_tg == 31061
-    assert cfg.monitor_tgs == [262, 31061]
-    assert cfg.favorite_tgs == [31061, 262, 20, 9990]
+    assert cfg.default_tg == 262
+    assert cfg.monitor_tgs == [262]
+    assert cfg.favorite_tgs == [262, 20]
 
 
 def test_unknown_keys_ignored(tmp_path):

@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 PBKDF2_ITERATIONS = 200_000
 # Reflektor-Rufzeichen: Schreibweise bleibt exakt erhalten (Auth-Key gehört zum
-# genauen Rufzeichen, z. B. "DF6AX-iOS").
+# genauen Rufzeichen, z. B. "DL1ABC-iOS").
 _CALLSIGN_RE = re.compile(r"^[A-Za-z0-9]{3,8}(-[A-Za-z0-9]{1,5})?$")
 _TG_MAX = 99_999_999
 _LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.IGNORECASE)
@@ -45,9 +45,10 @@ class Config:
     port: int = 5308
     callsign: str = ""
     auth_key: str = ""
-    default_tg: int = 31061
-    monitor_tgs: List[int] = field(default_factory=lambda: [262, 31061])
-    favorite_tgs: List[int] = field(default_factory=lambda: [31061, 262, 20, 9990])
+    # Neutrale Vorgaben: TG 262 (Deutschland), TG 20 (Test-TG des FM-Funknetzes)
+    default_tg: int = 262
+    monitor_tgs: List[int] = field(default_factory=lambda: [262])
+    favorite_tgs: List[int] = field(default_factory=lambda: [262, 20])
     buddies: List[str] = field(default_factory=list)  # Rufzeichen; Hinweis, wenn sie sprechen
     scan_hold_s: int = 20
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs

@@ -571,7 +571,7 @@ write_config() {
             while true; do
                 # ask() hängt ": " an
                 ask call "Rufzeichen mit Zusatz, genau wie beim FM-Funknetz registriert – Groß-/Kleinschreibung beachten (z. B. DL1ABC-App)" "$call"
-                # Schreibweise exakt übernehmen (z. B. DF6AX-iOS), nur Leerraum entfernen
+                # Schreibweise exakt übernehmen (z. B. DL1ABC-iOS), nur Leerraum entfernen
                 call="$(printf '%s' "$call" | tr -d '[:space:]')"
                 if [[ $call =~ ^[A-Za-z0-9]{3,8}(-[A-Za-z0-9]{1,5})?$ ]]; then break; fi
                 echo "Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-App)."
