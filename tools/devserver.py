@@ -461,11 +461,12 @@ async def serve(host: str, port: int, dev_dir: Path = DEV_DIR,
                       activity_factory=activity_factory, tgnames_factory=DevTgNames,
                       aprs_factory=DevAprs, stations_factory=DevStations)
     now = time.time()
-    holder["a"].handle_lastheard_json([
-        {"tg": 262, "call": "DL1ABC", "ts": now - 120, "duration": 42},
-        {"tg": 2622, "call": "DO7XY", "ts": now - 300, "duration": 8},
-        {"tg": 9, "call": "DB0ZZ", "ts": now - 900, "duration": 75},
-    ])
+    # Beispiel-Einträge für „Zuletzt gehört“ (direkt, ohne Netz)
+    holder["a"]._lastheard = [
+        {"tg": 262, "call": "DL1ABC", "ts": now - 120, "duration": 42.0},
+        {"tg": 2622, "call": "DO7XY", "ts": now - 300, "duration": 8.0},
+        {"tg": 9, "call": "DB0ZZ", "ts": now - 900, "duration": 75.0},
+    ]
 
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ctx.load_cert_chain(str(dev_dir / "server.crt"), str(dev_dir / "server.key"))

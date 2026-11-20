@@ -1576,3 +1576,14 @@ def test_sstv_js_helpers_only_used_in_their_block():
                 continue
             bare = re.findall(r"(?<![\w.])" + h + r"\(", b)
             assert not bare, "Block %d ruft %s() ohne S. auf" % (i, h)
+
+
+def test_all_pages_load_i18n_and_flags():
+    """Zweisprachige Oberfläche: jede Seite lädt i18n.js und hat einen Flaggen-Umschalter."""
+    static = Path(__file__).resolve().parent.parent / "fmnetweb" / "static"
+    for name in ("index.html", "settings.html", "login.html"):
+        html = (static / name).read_text(encoding="utf-8")
+        assert '<script src="/static/i18n.js"></script>' in html, name
+        assert 'class="lang-switch"' in html, name
+    js = (static / "i18n.js").read_text(encoding="utf-8")
+    assert "'Verbunden mit %s': 'Connected to %s'" in js

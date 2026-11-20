@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
+//
+// Zweisprachige Oberfläche (Deutsch/Englisch).
+//
+// Die Oberfläche ist auf Deutsch geschrieben. Ist Englisch gewählt, übersetzt
+// diese Datei alle sichtbaren Texte der Seite – auch solche, die später per
+// JavaScript oder als Meldung vom Dienst erscheinen – über ein Wörterbuch:
+//  1. ganzer Text bekannt → Übersetzung,
+//  2. Muster mit Platzhaltern (%s, %d, {}) → Übersetzung mit eingesetzten Werten,
+//  3. sonst werden bekannte Teilstücke ersetzt (zusammengesetzte Texte).
+// Rufzeichen, TG-Nummern und Namen aus dem Netz bleiben unverändert.
+// Die Wahl steht im Browser (localStorage "fmnw-lang"); ohne Wahl gilt die
+// Browsersprache (de* → Deutsch, sonst Englisch).
+(function () {
+  'use strict';
+  const LS = 'fmnw-lang';
+
+  function pick() {
+    try {
+      const v = localStorage.getItem(LS);
+      if (v === 'de' || v === 'en') return v;
+    } catch (e) { /* ohne Speicher */ }
+    const nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'de';
+    return /^de\b/i.test(nav) ? 'de' : 'en';
+  }
+
+  const LANG = pick();
+  document.documentElement.lang = LANG;
+  window.FMNW_LANG = LANG;
+
+  // --- Wörterbuch Deutsch → Englisch -------------------------------------
+  const D = {
+    // Kopfzeile, Reiter, allgemein
+    'Verbinde …': 'Connecting …',
+    'Ton startet beim ersten Klick': 'Audio starts on first click',
+    'FMNetWeb-Version': 'FMNetWeb version',
+    'FMNetWeb Version': 'FMNetWeb version',
+    'Verbindung zum Funknetz ausschalten': 'Disconnect from the network',
+    'Verbindung zum Funknetz einschalten': 'Connect to the network',
+    'Einstellungen': 'Settings',
+    'Einstellungen – Update verfügbar': 'Settings – update available',
+    'Ansicht': 'View',
+    '📻 Funk': '📻 Radio',
+    '📷 SSTV': '📷 SSTV',
+    'Deutsch': 'Deutsch',
+    'Sprache': 'Language',
+    'Schließen': 'Close',
+    'Abbrechen': 'Cancel',
+    'Speichern': 'Save',
+    'Wechseln': 'Switch',
+    'wechseln ›': 'switch ›',
+    'Umschalten': 'Switch',
+    'keine': 'none',
+    'Standard': 'Default',
+    'Test': 'Test',
+    'ok': 'ok',
+
+    // Display und Funkbetrieb
+    'SPRECHGRUPPE': 'TALKGROUP',
+    'Stationen auf dieser TG anzeigen': 'Show stations on this TG',
+    'Stationen auf der TG': 'Stations on the TG',
+    'Stationen auf TG': 'Stations on TG',
+    'Gerade keine Station auf dieser TG.': 'No station on this TG right now.',
+    'Station': 'Station',
+    'Gegenstation sendet mit': 'Other station transmits with',
+    'Zuletzt auf dieser TG gehört': 'Last heard on this TG',
+    'ZULETZT AUF DIESER TG': 'LAST ON THIS TG',
+    'ZULETZT AUF TG': 'LAST ON TG',
+    'ZULETZT GEHÖRT': 'LAST HEARD',
+    'Zuletzt gehört': 'Last heard',
+    'Noch nichts gehört.': 'Nothing heard yet.',
+    'Noch keine Einträge.': 'No entries yet.',
+    'in die Buddy-Liste übernehmen': 'add to buddy list',
+    'aus der Buddy-Liste entfernen': 'remove from buddy list',
+    'Hinweis ausblenden': 'Hide notice',
+    'Vorherige Favoriten-TG': 'Previous favourite TG',
+    'Nächste Favoriten-TG': 'Next favourite TG',
+    '★ Favoriten': '★ Favourites',
+    'Favoriten-TG direkt wählen': 'Choose favourite TG directly',
+    'Favoriten (◀ TG ▶):': 'Favourites (◀ TG ▶):',
+    'Keine Favoriten eingestellt.': 'No favourites set.',
+    'Keine Favoriten eingestellt – unter ⚙ Einstellungen festlegen.': 'No favourites set – choose them under ⚙ Settings.',
+    'Keine Favoriten-TGs eingestellt (Einstellungen).': 'No favourite TGs set (settings).',
+    'Keine Favoriten-TGs eingestellt': 'No favourite TGs set',
+    'TG eingeben': 'Enter TG',
+    'Talkgroup-Nummer': 'Talkgroup number',
+    'Bitte eine Zahl mit höchstens 8 Ziffern eingeben.': 'Please enter a number with at most 8 digits.',
+    'Suchlauf': 'Scan',
+    'Suchlauf an': 'Scan on',
+    'Suchlauf starten': 'Start scan',
+    'Suchlauf stoppen': 'Stop scan',
+    'Suchlauf über': 'Scan over',
+    'SUCHLAUF AN · hält TG': 'SCAN ON · holding TG',
+    'SUCHLAUF AN · Haltezeit': 'SCAN ON · hold time',
+    'SUCHLAUF AN · TG': 'SCAN ON · TG',
+    'SUCHLAUF AUS': 'SCAN OFF',
+    'Ganzes Netz': 'Whole network',
+    'SENDEN': 'TRANSMIT',
+    'SENDET': 'TRANSMITTING',
+    '▶ SENDE ·': '▶ TRANSMITTING ·',
+    '▶ SENDET · anderes Gerät': '▶ TRANSMITTING · other device',
+    '… warte auf Sendefreigabe': '… waiting for transmit clearance',
+    'gedrückt halten · am PC: Leertaste': 'hold down · on a PC: space bar',
+    'Mikrofonpegel ·': 'Microphone level ·',
+    'Fremdsendung ·': 'Other transmission ·',
+    '· noch': '· remaining',
+    'noch': 'remaining',
+    '· weiter in': '· next in',
+    '· verbunden': '· connected',
+    '· Build': '· build',
+    'Auf TG': 'On TG',
+    'auf TG': 'on TG',
+    'Echotest: TG': 'Echo test: TG',
+    '– kurz sprechen, danach hörst du dich selbst.': '– speak briefly, then you will hear yourself.',
+    '📡 Jetzt aktiv': '📡 Active now',
+    'Gerade kein Betrieb': 'No activity right now',
+    'Gerade kein Betrieb ·': 'No activity right now ·',
+    '(antippen = wechseln)': '(tap = switch)',
+    'Monitor': 'Monitor',
+    'Monitor:': 'Monitor:',
+    'Monitor: –': 'Monitor: –',
+    'Monitor-TGs': 'Monitor TGs',
+    'nicht verbunden': 'not connected',
+    'Nicht verbunden': 'Not connected',
+    'Verbindung ausgeschaltet': 'Connection switched off',
+    'Keine Verbindung zum Dienst – neuer Versuch …': 'No connection to the service – retrying …',
+    'Bitte einmal in die Seite klicken – erst dann sind Ton und Mikrofon frei.': 'Please click once into the page – only then are audio and microphone enabled.',
+    'AudioWorklet fehlt – Seite über https:// öffnen': 'AudioWorklet missing – open the page via https://',
+    'Ton konnte nicht gestartet werden:': 'Audio could not be started:',
+
+    // Scanner / Band
+    '📶 Scanner': '📶 Scanner',
+    'Scanner': 'Scanner',
+    'Band wird geladen …': 'Loading band …',
+    'Band vergrößern': 'Zoom in',
+    'Band verkleinern': 'Zoom out',
+    'Alles': 'All',
+    '(Linie antippen = dort hören)': '(tap a line = listen there)',
+    'TG aktiv': 'TG active',
+    'TGs aktiv': 'TGs active',
+    'TGs im Band': 'TGs in the band',
+    'im Band': 'in the band',
+    '· eben noch aktiv': '· active a moment ago',
+
+    // Ton
+    '🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)': '🔊 Audio (volume, microphone, speaker)',
+    'Lautstärke in Prozent': 'Volume in percent',
+    'Mikrofon': 'Microphone',
+    'Lautsprecher': 'Speaker',
+    'Geräte anzeigen (Mikrofon erlauben)': 'Show devices (allow microphone)',
+    'Mikrofon-Test: Pegel ohne Senden': 'Microphone test: level without transmitting',
+    'Mikrofon nicht freigegeben – Seite über https:// öffnen und Mikrofon erlauben (siehe Anleitung).': 'Microphone not allowed – open the page via https:// and allow the microphone (see manual).',
+    'Gespeichertes Mikrofon nicht gefunden – Standard wird verwendet.': 'Saved microphone not found – using the default.',
+    'Gespeicherter Lautsprecher nicht gefunden – Standard wird verwendet.': 'Saved speaker not found – using the default.',
+    'Lautsprecher nicht verfügbar – Standard wird verwendet.': 'Speaker not available – using the default.',
+    'Lautsprecher-Auswahl wird von diesem Browser nicht unterstützt – Ausgabe über das Systemgerät.': 'This browser does not support choosing the speaker – using the system device.',
+
+    // RC-28
+    '🎛 RC-28 Drehgeber': '🎛 RC-28 rotary encoder',
+    'RC-28 verbinden': 'Connect RC-28',
+    'Drehknopf': 'Rotary knob',
+    'fein (15 Schritte je TG)': 'fine (15 steps per TG)',
+    'mittel (30 Schritte je TG)': 'medium (30 steps per TG)',
+    'grob (60 Schritte je TG)': 'coarse (60 steps per TG)',
+    'TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf': 'TRANSMIT = transmit · knob = choose favourite TG · F-1 = switch · F-2 = scan',
+    'F-1 = wechseln': 'F-1 = switch',
+    'nicht verbunden – Knopf drücken und „Icom RC-28“ auswählen': 'not connected – press the button and choose “Icom RC-28”',
+    'RC-28 nicht verbunden – ist er eingesteckt und von keinem anderen Programm belegt?': 'RC-28 not connected – is it plugged in and not in use by another program?',
+
+    // Chat
+    'Im Chat mit deinem Rufzeichen anmelden': 'Log in to the chat with your callsign',
+    'Chat des FM-Funknetzes': 'FM-Funknetz chat',
+
+    // SSTV
+    'Empfang': 'Receive',
+    'Senden': 'Transmit',
+    'Galerie': 'Gallery',
+    'Noch keine Bilder.': 'No pictures yet.',
+    'Warte auf Bild …': 'Waiting for picture …',
+    'SSTV-TG': 'SSTV TG',
+    'SSTV-Töne stumm': 'Mute SSTV tones',
+    'Nur die SSTV-Töne, Sprache auf der SSTV-TG bleibt hörbar. Der Empfang läuft weiter.': 'Only the SSTV tones; speech on the SSTV TG stays audible. Reception continues.',
+    'Bild': 'Picture',
+    'Bild wählen': 'Choose picture',
+    'Kamera': 'Camera',
+    'Auslösen': 'Capture',
+    'Modus': 'Mode',
+    'SSTV-Modus': 'SSTV mode',
+    'Rufzeichen ins Bild': 'Callsign in picture',
+    'Text unten im Bild': 'Text at the bottom of the picture',
+    'Text unten im Bild (optional)': 'Text at the bottom of the picture (optional)',
+    'EasyPal-Empfang': 'EasyPal reception',
+    'EasyPal-Profil': 'EasyPal profile',
+    'Fehlerschutz': 'Error protection',
+    'Zieldauer': 'Target duration',
+    'fest: 2,5 kHz · Schutz High · langer Interleaver': 'fixed: 2.5 kHz · protection High · long interleaver',
+    'ohne RS': 'no RS',
+    'Segmente 0/?': 'Segments 0/?',
+    'Segmente': 'Segments',
+    '· Segmente': '· segments',
+    'Segmente)': 'segments)',
+    'Signalgüte': 'Signal quality',
+    'Schwarzweiß': 'Black & white',
+    'Empfang läuft': 'Receiving',
+    'Empfangen: EasyPal ·': 'Received: EasyPal ·',
+    'EasyPal: Signal verloren, suche …': 'EasyPal: signal lost, searching …',
+    '· Signal gefunden': '· signal found',
+    'EasyPal-Bild': 'EasyPal picture',
+    'SSTV-Bild': 'SSTV picture',
+    'EasyPal-Bild nicht lesbar (': 'EasyPal picture not readable (',
+    'EasyPal-Bild unvollständig (': 'EasyPal picture incomplete (',
+    'EasyPal-Bild zu groß (': 'EasyPal picture too large (',
+    'EasyPal-Hybrid wird nicht unterstützt': 'EasyPal hybrid is not supported',
+    '· Bild schon empfangen': '· picture already received',
+    'EasyPal-Empfang ausgefallen': 'EasyPal reception failed',
+    'EasyPal-Empfang neu gestartet': 'EasyPal reception restarted',
+    'EasyPal-Kodierung hängt – abgebrochen': 'EasyPal encoding stuck – aborted',
+    'EasyPal: Bildgröße wird berechnet …': 'EasyPal: calculating picture size …',
+    'Kodiere EasyPal (': 'Encoding EasyPal (',
+    'Max. Sendezeit zu kurz für EasyPal': 'Max. transmit time too short for EasyPal',
+    'Max. Sendezeit zu kurz für EasyPal (~': 'Max. transmit time too short for EasyPal (~',
+    'Max. Sendezeit zu kurz für': 'Max. transmit time too short for',
+    '(max. Sendezeit zu kurz)': '(max. transmit time too short)',
+    'Zieldauer zu kurz für EasyPal – längere Zieldauer, kleineres Bild oder anderes Profil wählen': 'Target duration too short for EasyPal – choose a longer duration, a smaller picture or another profile',
+    'Bildgröße passt nicht zum Modus': 'Picture size does not match the mode',
+    'Unbekannter SSTV-Modus:': 'Unknown SSTV mode:',
+    'Modus nicht unterstützt:': 'Mode not supported:',
+    'Bild konnte nicht gelesen werden': 'Picture could not be read',
+    'Bild konnte nicht kodiert werden': 'Picture could not be encoded',
+    'Bildformate nicht geladen': 'Picture formats not loaded',
+    'Erst die Sprechtaste loslassen': 'Release the transmit button first',
+    'Erst ein Bild wählen': 'Choose a picture first',
+    'Es sendet bereits ein anderes Gerät': 'Another device is already transmitting',
+    'Kamera nicht freigegeben': 'Camera not allowed',
+    'Kamera nicht verfügbar': 'Camera not available',
+    'Keine Kamera gefunden': 'No camera found',
+    'Kein Bild': 'No picture',
+    'SSTV nur auf TG': 'SSTV only on TG',
+    'SSTV – Betrieb auf': 'SSTV – activity on',
+    'Betrieb auf': 'Activity on',
+    '📷 Auf TG': '📷 On TG',
+    'Gerade spricht': 'Talking now',
+    'kommt an – antippen zum Ansehen': 'arriving – tap to view',
+    'Sende': 'Transmitting',
+    'Senden nicht bestätigt': 'Transmission not confirmed',
+    'Sendung abgebrochen (Fehler)': 'Transmission aborted (error)',
+    'Sendung vom Dienst beendet': 'Transmission ended by the service',
+    'TG gewechselt – SSTV nur auf TG': 'TG changed – SSTV only on TG',
+    'TG gewechselt – Sendung abgebrochen': 'TG changed – transmission aborted',
+    'Unvollständig:': 'Incomplete:',
+    'unvollständig': 'incomplete',
+    '· unvollständig': '· incomplete',
+    'Verbindung zu langsam – Sendung abgebrochen': 'Connection too slow – transmission aborted',
+    'Warte auf Freigabe …': 'Waiting for clearance …',
+    'gesendet': 'sent',
+    '· gesendet': '· sent',
+    'kein Worker': 'no worker',
+    'von': 'from',
+    '· Einstieg mitten im Bild': '· joined mid-picture',
+    '· ab Zeile': '· from line',
+
+    // Einstellungen – Seite
+    'FMNetWeb – Einstellungen': 'FMNetWeb – Settings',
+    '◀ Zurück zum Funkgerät': '◀ Back to the radio',
+    'Reflektor': 'Reflector',
+    'Server 1': 'Server 1',
+    'Server 2': 'Server 2',
+    'Port': 'Port',
+    'Rufzeichen (inkl. Zusatz)': 'Callsign (incl. suffix)',
+    'Genau so schreiben, wie es im FM-Funknetz registriert ist (Groß-/Kleinschreibung zählt, z. B. DL1ABC-iOS).': 'Write it exactly as registered with the FM-Funknetz (case matters, e.g. DL1ABC-iOS).',
+    'Reflektor-Passwort (AUTH_KEY)': 'Reflector password (AUTH_KEY)',
+    'Wird nie angezeigt. Leer lassen, um es nicht zu ändern.': 'Never shown. Leave empty to keep it unchanged.',
+    'unverändert': 'unchanged',
+    'Pflichtfeld: das Passwort für den Reflektor eintragen.': 'Required: enter the reflector password.',
+    'Sprechgruppen': 'Talkgroups',
+    'Standard-TG': 'Default TG',
+    'Mit Komma trennen. Diese TGs erscheinen im Suchlauf. Höchstens 28 – das FM-Funknetz erlaubt 30 Monitor-TGs, zwei davon belegen die SSTV-TGs.': 'Separate with commas. These TGs are included in the scan. At most 28 – the FM-Funknetz allows 30 monitor TGs, two of them are used for the SSTV TGs.',
+    'Favoriten-TGs (Blättern)': 'Favourite TGs (stepping)',
+    'Reihenfolge für die Tasten ◀ TG und TG ▶.': 'Order for the ◀ TG and TG ▶ buttons.',
+    'Buddys (Rufzeichen)': 'Buddies (callsigns)',
+    'Mit Komma trennen. Spricht ein Buddy auf einer anderen TG, erscheint über „Zuletzt gehört“ ein Hinweis zum Wechseln. Ohne Zusatz (DL1ABC) gilt jede Station dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L. Auf der Hauptseite lassen sich Stationen mit ☆ in der Liste unter dem Display übernehmen.': 'Separate with commas. If a buddy talks on another TG, a notice to switch appears above “Last heard”. Without a suffix (DL1ABC) every station of this callsign counts, i.e. DL1ABC-APP or DL1ABC-L too. On the main page you can add stations with ☆ in the list below the display.',
+    'Betrieb': 'Operation',
+    'Suchlauf-Haltezeit (s)': 'Scan hold time (s)',
+    'Max. Sendezeit (s)': 'Max. transmit time (s)',
+    'Empfangspuffer (ms)': 'Receive buffer (ms)',
+    'Mehr Puffer = weniger Aussetzer, aber mehr Verzögerung.': 'More buffer = fewer dropouts, but more delay.',
+    'Station (Anzeige im Dashboard)': 'Station (shown on the dashboard)',
+    'Breitengrad': 'Latitude',
+    'Längengrad': 'Longitude',
+    'Locator': 'Locator',
+    'Wird aus den Koordinaten berechnet, wenn leer. Ohne Koordinaten gilt die Mitte des Locator-Feldes.': 'Calculated from the coordinates if empty. Without coordinates the centre of the locator square is used.',
+    'Position vom Gerät übernehmen': 'Use this device’s position',
+    'Ort': 'Location',
+    'Sysop': 'Sysop',
+    'Vorname': 'First name',
+    'Webseite': 'Website',
+    'z. B. Erndtebrück': 'e.g. Springfield',
+    'APRS': 'APRS',
+    'APRS-Positionsmeldung aktivieren': 'Enable APRS position reports',
+    'Meldet die Station regelmäßig an APRS-IS (z. B. sichtbar auf aprs.fi).': 'Reports the station regularly to APRS-IS (visible e.g. on aprs.fi).',
+    'APRS-Rufzeichen': 'APRS callsign',
+    'Leer lassen = Grundrufzeichen mit SSID -10.': 'Leave empty = base callsign with SSID -10.',
+    'Intervall (Minuten)': 'Interval (minutes)',
+    'Kommentar': 'Comment',
+    'Höchstens 43 Zeichen; die aktuelle TG wird angehängt, soweit Platz ist.': 'At most 43 characters; the current TG is appended if there is room.',
+    'Symbol': 'Symbol',
+    'APRS-Positionsmeldung ist aus.': 'APRS position reports are off.',
+    'Weboberfläche': 'Web interface',
+    'Web-Port (HTTPS)': 'Web port (HTTPS)',
+    'Nach einer Änderung startet der Dienst neu und die Seite lädt unter dem neuen Port.': 'After a change the service restarts and the page reloads on the new port.',
+    'Web-Passwort (optional)': 'Web password (optional)',
+    'Leer lassen = unverändert. Ohne Passwort ist die Seite im Netz für alle offen.': 'Leave empty = unchanged. Without a password the page is open to everyone on the network.',
+    'Passwort-Schutz entfernen': 'Remove password protection',
+    'Kein Passwort gesetzt: Jeder im Netz kann die Seite öffnen. Mindestens 4 Zeichen.': 'No password set: anyone on the network can open the page. At least 4 characters.',
+    'Passwort-Schutz ist aktiv. Leer lassen = unverändert.': 'Password protection is active. Leave empty = unchanged.',
+    'kein Passwort – Seite offen': 'no password – page open',
+    'Experten': 'Experts',
+    'Zertifikats-Port (HTTP)': 'Certificate port (HTTP)',
+    'APRS-Server (host:port)': 'APRS server (host:port)',
+    'MQTT-Server (host:port)': 'MQTT server (host:port)',
+    'Offizielles MQTT des FM-Funknetzes für „Jetzt aktiv“, „Zuletzt gehört“ und das Auge. Vorgabe: mqtt.fm-funknetz.de:1883': 'Official MQTT of the FM-Funknetz for “Active now”, “Last heard” and the eye. Default: mqtt.fm-funknetz.de:1883',
+    'Dashboard': 'Dashboard',
+    'Liefert nur die TG-Namen (einmal täglich). Vorgabe: https://dashboard.fm-funknetz.de': 'Provides only the TG names (once a day). Default: https://dashboard.fm-funknetz.de',
+    'Verbindung testen': 'Test connection',
+    'Echotest (TG 9990)': 'Echo test (TG 9990)',
+    'Über FMNetWeb': 'About FMNetWeb',
+    'Version': 'Version',
+    'Autor': 'Author',
+    'Lizenz': 'Licence',
+    'Lizenztext': 'Licence text',
+    'Download': 'Download',
+    'Installieren': 'Install',
+    'Update installieren': 'Install update',
+    'Nach Update suchen': 'Check for update',
+    'Update: Status wird abgefragt …': 'Update: querying status …',
+    'Geprüft wird beim Start und täglich; installiert wird nur auf Knopfdruck.': 'Checked at start-up and daily; installed only when you press the button.',
+    'Rufzeichen bei der Update-Prüfung mitsenden': 'Send callsign with the update check',
+    'Bei der Update-Prüfung übermittelt FMNetWeb an df6ax.de die Softwareversion, eine anonyme Geräte-ID und – sofern nicht abgeschaltet – das Rufzeichen. Das dient nur der Übersicht, wie viele Installationen welche Version nutzen.': 'During the update check FMNetWeb sends the software version, an anonymous device ID and – unless switched off – the callsign to df6ax.de. This is only used to see how many installations use which version.',
+    'Amateurfunk-Hinweis:': 'Amateur radio note:',
+    'Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.': 'Transmitting via the FM-Funknetz is only permitted with a valid amateur radio licence and your own access.',
+    'FMNetWeb ist freie Software. Sie darf frei kopiert, weitergegeben und verändert werden – nach den Bedingungen der GNU General Public License Version 2 oder (nach Wahl) einer späteren Version. Wer eine veränderte Fassung weitergibt, muss sie ebenfalls unter dieser Lizenz und mit Quelltext weitergeben. Die Software wird ohne jede Gewährleistung bereitgestellt.': 'FMNetWeb is free software. It may be freely copied, distributed and modified under the terms of the GNU General Public License version 2 or (at your option) any later version. Anyone distributing a modified version must also do so under this licence and with source code. The software is provided without any warranty.',
+    'Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink (GPL).': 'Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). The connection to the FM-Funknetz is maintained by the unmodified SvxLink (GPL).',
+    'z. B. DL1ABC-W': 'e.g. DL1ABC-W',
+    'z. B. DL1ABC-10': 'e.g. DL1ABC-10',
+    'z. B. JO41ca': 'e.g. JO41ca',
+    'z. B. dl1abc.de': 'e.g. dl1abc.de',
+
+    // Einstellungen – Meldungen (settings.js)
+    'Bitte die markierten Felder prüfen.': 'Please check the highlighted fields.',
+    'Einstellungen konnten nicht geladen werden:': 'Settings could not be loaded:',
+    'Gespeichert.': 'Saved.',
+    'Gespeichert – Stationsinfos übertragen': 'Saved – station info sent',
+    'Gespeichert. Die Verbindung wird mit den neuen Werten aufgebaut.': 'Saved. The connection is being set up with the new values.',
+    'Gespeichert. Der Dienst startet neu – weiter in 3 s …': 'Saved. The service is restarting – continuing in 3 s …',
+    'Gespeichert: Das Rufzeichen wird bei der Update-Prüfung mitgesendet.': 'Saved: the callsign is sent with the update check.',
+    'Gespeichert: Das Rufzeichen wird nicht mehr mitgesendet.': 'Saved: the callsign is no longer sent.',
+    'Speichern fehlgeschlagen': 'Saving failed',
+    'Speichern fehlgeschlagen:': 'Saving failed:',
+    'Speichern fehlgeschlagen (HTTP': 'Saving failed (HTTP',
+    'Keine Verbindung:': 'No connection:',
+    'Teste Verbindung …': 'Testing connection …',
+    'Verbindung erfolgreich:': 'Connection successful:',
+    'Test fehlgeschlagen:': 'Test failed:',
+    'Keine Daten': 'No data',
+    'keine Antwort': 'no answer',
+    'Nicht angemeldet': 'Not logged in',
+    'Letzte Meldung:': 'Last message:',
+    'Standort wird ermittelt …': 'Determining location …',
+    'Standort konnte nicht ermittelt werden': 'Location could not be determined',
+    'Standort nur über eine sichere Verbindung (HTTPS) verfügbar.': 'Location is only available over a secure connection (HTTPS).',
+    'Der Standort ist nicht verfügbar.': 'The location is not available.',
+    'Zeitüberschreitung bei der Standortbestimmung.': 'Timeout while determining the location.',
+    'Zugriff auf den Standort wurde verweigert. Bitte in den Browser-Einstellungen erlauben.': 'Access to the location was denied. Please allow it in the browser settings.',
+    'Update: aktuell': 'Update: up to date',
+    'Update: noch nicht geprüft': 'Update: not checked yet',
+    'Update: wird geprüft …': 'Update: checking …',
+    'Update: wird installiert …': 'Update: installing …',
+    'Update: installiert – Seite lädt neu': 'Update: installed – page reloads',
+    'Update: Status nicht abrufbar': 'Update: status unavailable',
+    'Update: Keine Rückmeldung vom Update-Dienst – bitte später erneut „Nach Update suchen“': 'Update: no response from the update service – please “Check for update” again later',
+    'Update verfügbar:': 'Update available:',
+    'Update – Fehler:': 'Update – error:',
+    '/ Fehler:': '/ error:',
+    'Update auf': 'Update to',
+    'die neue Version': 'the new version',
+    'installieren? Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt.': 'install? The service restarts, connections are briefly interrupted.',
+    '(Details: /var/log/fmnetweb-update.log).': '(details: /var/log/fmnetweb-update.log).',
+    'noch keine': 'none yet',
+    'noch nicht gesetzt': 'not set yet',
+    'wird geprüft/installiert': 'checking/installing',
+
+    // Anmeldung
+    'FMNetWeb – Anmeldung': 'FMNetWeb – Login',
+    'FM-Funknetz im Browser. Bitte mit dem Passwort der Weboberfläche anmelden.': 'FM-Funknetz in the browser. Please log in with the web interface password.',
+    'Passwort': 'Password',
+    'Anmelden': 'Log in',
+    'Falsches Passwort': 'Wrong password',
+
+    // Meldungen vom Dienst (Python, mit Platzhaltern)
+    'Getrennt': 'Disconnected',
+    'Starte SvxLink …': 'Starting SvxLink …',
+    'Anmeldung bei %s …': 'Logging in to %s …',
+    'Verbunden mit %s': 'Connected to %s',
+    'Verbindung zu %s getrennt (%s)': 'Connection to %s lost (%s)',
+    'Verbindung zu %s getrennt': 'Connection to %s lost',
+    'Anmeldung abgelehnt: %s': 'Login rejected: %s',
+    'Rufzeichen ist bereits angemeldet – eigenes Rufzeichen mit Zusatz (z. B. -App) verwenden.': 'Callsign is already logged in – use your own callsign with a suffix (e.g. -App).',
+    'Rufzeichen, Auth-Key und Server in den Einstellungen eintragen': 'Enter callsign, auth key and server in the settings',
+    'Server bietet kein Opus an': 'Server does not offer Opus',
+    'SvxLink ist nicht installiert – bitte install.sh erneut ausführen': 'SvxLink is not installed – please run install.sh again',
+    'SvxLink startet nicht: %s': 'SvxLink does not start: %s',
+    'SvxLink beendet (Code %s) – starte neu': 'SvxLink exited (code %s) – restarting',
+    'SvxLink-Konfiguration nicht schreibbar: %s': 'SvxLink configuration not writable: %s',
+    'Tonverbindung zu SvxLink nicht möglich (UDP %d): %s': 'Audio connection to SvxLink not possible (UDP %d): %s',
+    'Verbindung ist ausgeschaltet': 'Connection is switched off',
+    'Achtung: Auf TG %s spricht gerade %s': 'Attention: %s is talking on TG %s',
+    'Sendung beendet: %s': 'Transmission ended: %s',
+    'max. Sendezeit erreicht': 'max. transmit time reached',
+    'kein Ton (1 s)': 'no audio (1 s)',
+    'Verbindung getrennt': 'connection lost',
+    'TG gewechselt': 'TG changed',
+    'Dienst beendet': 'service stopped',
+    'Senden nicht möglich: nicht verbunden': 'Cannot transmit: not connected',
+    'Senden nicht möglich: libopus fehlt': 'Cannot transmit: libopus missing',
+    'Senden nicht möglich: keine Talkgroup gewählt': 'Cannot transmit: no talkgroup selected',
+    'Senden nicht möglich: Sprechtaste noch gedrückt': 'Cannot transmit: transmit button still pressed',
+    'Senden nicht möglich: auf TG %d spricht gerade %s': 'Cannot transmit: %s is talking on TG %d',
+    'SSTV nur auf TG 26599 oder 265990': 'SSTV only on TG 26599 or 265990',
+    'Ungültige Talkgroup': 'Invalid talkgroup',
+    'Ungültige Richtung': 'Invalid direction',
+    'Ungültige Nachricht': 'Invalid message',
+    'Ungültige Anfrage': 'Invalid request',
+    'Unbekannter Befehl': 'Unknown command',
+    'Höchstens %d Buddys.': 'At most %d buddies.',
+    'Prüfung angefordert': 'Check requested',
+    'Kein Update verfügbar – bitte zuerst nach einem Update suchen.': 'No update available – please check for an update first.',
+    'Lizenztext nicht gefunden (LICENSE fehlt).': 'Licence text not found (LICENSE missing).',
+    'Speichern fehlgeschlagen: %s': 'Saving failed: %s',
+    'APRS-Server hat die Verbindung getrennt': 'APRS server closed the connection',
+    'Anmeldung nicht bestätigt (Passcode?)': 'Login not confirmed (passcode?)',
+    'Keine Position eingestellt – keine Meldung.': 'No position set – no report.',
+    'Ungültiges APRS-Rufzeichen in der Konfiguration – keine Meldung.': 'Invalid APRS callsign in the configuration – no report.',
+    'Ungültiges APRS-Symbol in der Konfiguration – keine Meldung.': 'Invalid APRS symbol in the configuration – no report.',
+    'Zeitüberschreitung bei %s': 'Timeout at %s',
+
+    // Prüfung der Einstellungen (config.py)
+    '%s muss eine Zahl sein.': '%s must be a number.',
+    '%s muss eine ganze Zahl sein.': '%s must be a whole number.',
+    '%s muss zwischen %d und %d liegen.': '%s must be between %d and %d.',
+    '%s muss eine Liste von Talkgroups sein.': '%s must be a list of talkgroups.',
+    '%s darf nicht leer sein.': '%s must not be empty.',
+    '%s darf höchstens %d Zeichen lang sein.': '%s may be at most %d characters long.',
+    '%s muss eine Zahl zwischen %d und %d sein (z. B. %s).': '%s must be a number between %d and %d (e.g. %s).',
+    '%s im Format host:port angeben, z. B. %s.': 'Enter %s as host:port, e.g. %s.',
+    '%s: Adresse mit http:// oder https:// angeben.': '%s: enter an address starting with http:// or https://.',
+    'Höchstens %d überwachte Talkgroups (Vorgabe des FM-Funknetzes: %d, davon %d für SSTV).': 'At most %d monitored talkgroups (FM-Funknetz rule: %d, %d of them for SSTV).',
+    'Server muss eine Liste sein.': 'Server must be a list.',
+    'Mindestens ein Server ist erforderlich.': 'At least one server is required.',
+    'Ungültiger Locator': 'Invalid locator',
+    'Ungültiger Locator (4 oder 6 Stellen, z. B. JO62 oder JO62qm).': 'Invalid locator (4 or 6 characters, e.g. JO62 or JO62qm).',
+    'Ungültiges APRS-Rufzeichen (z. B. DL1ABC-10, SSID 0–15).': 'Invalid APRS callsign (e.g. DL1ABC-10, SSID 0–15).',
+    'Ungültiges Rufzeichen (z. B. DL1ABC oder DL1ABC-R).': 'Invalid callsign (e.g. DL1ABC or DL1ABC-R).',
+    'Ungültiges Rufzeichen in Buddys: %s': 'Invalid callsign in buddies: %s',
+    'Buddys müssen eine Liste von Rufzeichen sein.': 'Buddies must be a list of callsigns.',
+    'Breitengrad fehlt (Breiten- und Längengrad gehören zusammen).': 'Latitude missing (latitude and longitude belong together).',
+    'Längengrad fehlt (Breiten- und Längengrad gehören zusammen).': 'Longitude missing (latitude and longitude belong together).',
+    'Für APRS wird eine Position benötigt': 'APRS needs a position',
+    'APRS-Rufzeichen – bitte angeben (z. B. DL1ABC-10).': 'APRS callsign – please enter one (e.g. DL1ABC-10).',
+    'Das Web-Passwort muss mindestens %d Zeichen lang sein.': 'The web password must be at least %d characters long.',
+    'Das Web-Passwort darf höchstens %d Zeichen lang sein.': 'The web password may be at most %d characters long.',
+    'Web-Port und Zertifikats-Port müssen verschieden sein.': 'Web port and certificate port must be different.',
+    'Überwachte Talkgroups': 'Monitored talkgroups',
+    'Standard-Talkgroup': 'Default talkgroup',
+    'Talkgroup in': 'Talkgroup in',
+    'Favoriten': 'Favourites',
+    'Scan-Haltezeit': 'Scan hold time',
+    'Maximale Sendedauer': 'Maximum transmit time',
+    'Empfangspuffer': 'Receive buffer',
+    'Web-Port': 'Web port',
+    'Zertifikats-Port': 'Certificate port',
+    'Auth-Key': 'Auth key',
+    'APRS-Intervall (Minuten)': 'APRS interval (minutes)',
+    'APRS-Kommentar': 'APRS comment',
+    'Rufzeichen': 'Callsign',
+    'Chat': 'Chat',
+  };
+
+  // --- Übersetzer ------------------------------------------------------
+  const EXACT = new Map();
+  const PATTERNS = [];
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  Object.keys(D).forEach((de) => {
+    if (/%[sdr]|\{\}/.test(de)) {
+      // Platzhalter → Gruppen; die englische Fassung bekommt sie in derselben Reihenfolge
+      const parts = de.split(/(%[sdr]|\{\})/);
+      let rx = '^';
+      parts.forEach((p) => { rx += /^(%[sdr]|\{\})$/.test(p) ? (p === '%d' ? '(\\d+)' : '(.+?)') : esc(p); });
+      PATTERNS.push([new RegExp(rx + '$'), D[de], de]);
+    } else {
+      EXACT.set(de, D[de]);
+    }
+  });
+  // Muster mit vertauschter Reihenfolge der Werte
+  const SWAP = {
+    'Achtung: Auf TG %s spricht gerade %s': [2, 1],
+    'Senden nicht möglich: auf TG %d spricht gerade %s': [2, 1],
+  };
+  // Teilstücke für zusammengesetzte Texte: nur längere, eindeutige Stücke
+  const frags = [...EXACT.keys()].filter((k) => k.length >= 5 && /[A-Za-zÄÖÜäöüß]/.test(k))
+    .sort((a, b) => b.length - a.length);
+  const FRAG_RE = frags.length
+    ? new RegExp('(^|[^\\p{L}\\p{N}])(' + frags.map(esc).join('|') + ')(?=[^\\p{L}\\p{N}]|$)', 'gu') : null;
+
+  function fill(en, groups, order) {
+    let i = 0;
+    return en.replace(/%[sdr]|\{\}/g, () => {
+      const idx = order ? order[i] - 1 : i;
+      i += 1;
+      return translateCore(groups[idx] === undefined ? '' : groups[idx]);
+    });
+  }
+
+  function translateCore(t) {
+    if (!t) return t;
+    const ex = EXACT.get(t);
+    if (ex !== undefined) return ex;
+    for (const [rx, en, de] of PATTERNS) {
+      const m = t.match(rx);
+      if (m) return fill(en, m.slice(1), SWAP[de]);
+    }
+    // Zusammengesetzt: „Teil. Teil.“ oder bekannte Stücke ersetzen
+    if (FRAG_RE) {
+      FRAG_RE.lastIndex = 0;
+      return t.replace(FRAG_RE, (all, pre, frag) => pre + EXACT.get(frag));
+    }
+    return t;
+  }
+
+  function tr(s) {
+    if (LANG === 'de' || typeof s !== 'string') return s;
+    const t = s.trim();
+    if (!t || !/[A-Za-zÄÖÜäöüß]/.test(t)) return s;
+    const out = translateCore(t);
+    return out === t ? s : s.replace(t, out);
+  }
+  window.FMNW_T = tr;
+  if (LANG !== 'de') {
+    // Browser-Dialoge (prompt/confirm/alert) laufen nicht über die Seite
+    ['alert', 'confirm', 'prompt'].forEach((fn) => {
+      const orig = window[fn];
+      if (typeof orig === 'function') {
+        window[fn] = function (msg) {
+          const args = Array.prototype.slice.call(arguments);
+          if (typeof msg === 'string') args[0] = tr(msg);
+          return orig.apply(window, args);
+        };
+      }
+    });
+  }
+
+  // --- Seite übersetzen (auch spätere Änderungen) ------------------------
+  const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label'];
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE']);
+  const done = new WeakMap();   // Textknoten → zuletzt gesetzter Text
+
+  function skipNode(el) {
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      if (SKIP.has(e.tagName) || e.getAttribute('translate') === 'no') return true;
+    }
+    return false;
+  }
+
+  function doText(n) {
+    const v = n.nodeValue;
+    if (!v || done.get(n) === v || skipNode(n.parentElement)) return;
+    const t = tr(v);
+    done.set(n, t);
+    if (t !== v) n.nodeValue = t;
+  }
+
+  function doEl(el) {
+    if (skipNode(el)) return;
+    ATTRS.forEach((a) => {
+      const v = el.getAttribute(a);
+      if (v) {
+        const t = tr(v);
+        if (t !== v) el.setAttribute(a, t);
+      }
+    });
+    if (el.tagName === 'INPUT' && /^(button|submit|reset)$/i.test(el.type) && el.value) {
+      const t = tr(el.value);
+      if (t !== el.value) el.value = t;
+    }
+  }
+
+  function walk(root) {
+    if (root.nodeType === 3) { doText(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9) return;
+    if (root.nodeType === 1) doEl(root);
+    const it = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let n = it.nextNode();
+    while (n) {
+      if (n.nodeType === 3) doText(n); else doEl(n);
+      n = it.nextNode();
+    }
+  }
+
+  // --- Flaggen -------------------------------------------------------------
+  const FLAG_DE = '<svg viewBox="0 0 5 3" aria-hidden="true"><path fill="#000" d="M0 0h5v1H0z"/><path fill="#d00" d="M0 1h5v1H0z"/><path fill="#ffce00" d="M0 2h5v1H0z"/></svg>';
+  const FLAG_EN = '<svg viewBox="0 0 60 30" aria-hidden="true"><clipPath id="fmnw-gb"><path d="M0 0v30h60V0z"/></clipPath><g clip-path="url(#fmnw-gb)"><path d="M0 0v30h60V0z" fill="#012169"/><path d="M0 0l60 30m0-30L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30m0-30L0 30" stroke="#C8102E" stroke-width="4"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></g></svg>';
+
+  function setLang(l) {
+    try { localStorage.setItem(LS, l); } catch (e) { /* egal */ }
+    location.reload();
+  }
+
+  function flags() {
+    document.querySelectorAll('.lang-switch').forEach((box) => {
+      box.setAttribute('translate', 'no');
+      box.innerHTML = '';
+      [['de', 'Deutsch', FLAG_DE], ['en', 'English', FLAG_EN]].forEach(([l, name, svg]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'lang-flag' + (l === LANG ? ' active' : '');
+        b.title = name;
+        b.setAttribute('aria-label', name);
+        b.setAttribute('aria-pressed', l === LANG ? 'true' : 'false');
+        b.lang = l;
+        b.innerHTML = svg;
+        b.addEventListener('click', () => { if (l !== LANG) setLang(l); });
+        box.appendChild(b);
+      });
+    });
+  }
+
+  function start() {
+    flags();
+    if (LANG === 'de') return;
+    document.title = tr(document.title);
+    walk(document.body);
+    new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === 'characterData') doText(m.target);
+        else if (m.type === 'attributes') doEl(m.target);
+        else m.addedNodes.forEach(walk);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ATTRS });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

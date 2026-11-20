@@ -872,3 +872,12 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 /* Kamera als SSTV-Bildquelle: Livebild an der Stelle der Vorschau */
 #sstv-cam-video { aspect-ratio: 4 / 3; object-fit: cover; }
 #sstv-cam-bar .btn { flex: 0 0 auto; }
+
+/* Sprachumschalter (Flaggen) */
+.lang-switch { display: inline-flex; gap: 4px; flex: none; align-items: center; }
+.lang-flag { padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 3px; background: none; cursor: pointer;
+  width: 24px; height: 16px; line-height: 0; overflow: hidden; opacity: .45; }
+.lang-flag svg { width: 100%; height: 100%; display: block; }
+.lang-flag.active { opacity: 1; box-shadow: 0 0 0 2px rgba(59,130,246,.55); }
+.lang-flag:hover { opacity: 1; }
+.topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
