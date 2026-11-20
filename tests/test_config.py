@@ -420,30 +420,33 @@ def test_load_does_not_derive_and_keeps_aprs_with_locator_only(tmp_path):
 
 def test_server_addresses_defaults():
     cfg = Config()
-    assert cfg.live_server == "status.thueringen.link:443"
+    assert cfg.live_server == "mqtt.fm-funknetz.de:1883"   # offizielles MQTT
     assert cfg.dashboard_url == "https://dashboard.fm-funknetz.de"
-    assert cfg.status_urls == ["http://1.reflector-network.eu:58091/status",
-                               "http://2.reflector-network.eu:58091/status"]
+    assert not hasattr(cfg, "status_urls")
     assert cfg.chat_url == "https://chat.fm-funknetz.de/"
 
 
+def test_old_live_server_migrated_on_load(tmp_path):
+    p = _write(tmp_path, '{"callsign": "DL1ABC", "live_server": "status.thueringen.link:443", '
+                         '"status_urls": ["http://1.reflector-network.eu:58091/status"]}')
+    cfg = load(p)
+    assert cfg.live_server == "mqtt.fm-funknetz.de:1883"
+
+
 def test_server_addresses_validation_ok():
-    cfg = _ok(live_server="mqtt.example.org:8443", dashboard_url=" https://dash.example.org/ ",
-              status_urls="http://a.example:1/status, https://b.example/status",
+    cfg = _ok(live_server="mqtt.example.org:8883", dashboard_url=" https://dash.example.org/ ",
               chat_url="")
-    assert cfg.live_server == "mqtt.example.org:8443"
+    assert cfg.live_server == "mqtt.example.org:8883"
     assert cfg.dashboard_url == "https://dash.example.org"   # ohne Schrägstrich am Ende
-    assert cfg.status_urls == ["http://a.example:1/status", "https://b.example/status"]
     assert cfg.chat_url == ""                                  # leer = kein Chat-Reiter
 
 
 def test_server_addresses_validation_errors():
     _, errors = validate({"callsign": "DL1ABC", "live_server": "ohneport",
-                          "dashboard_url": "ftp://x", "status_urls": "kaputt",
-                          "chat_url": "javascript:alert(1)"})
-    assert set(errors) == {"live_server", "dashboard_url", "status_urls", "chat_url"}
-    _, errors = validate({"callsign": "DL1ABC", "dashboard_url": "", "status_urls": ""})
-    assert set(errors) == {"dashboard_url", "status_urls"}
+                          "dashboard_url": "ftp://x", "chat_url": "javascript:alert(1)"})
+    assert set(errors) == {"live_server", "dashboard_url", "chat_url"}
+    _, errors = validate({"callsign": "DL1ABC", "dashboard_url": ""})
+    assert set(errors) == {"dashboard_url"}
 
 
 def test_buddies_validation(tmp_path):

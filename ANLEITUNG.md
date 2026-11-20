@@ -104,7 +104,7 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 - Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
 - Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
-**Experten** (normalerweise nicht ändern): Software-Kennung, Version, Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: Live-Server (MQTT für „Jetzt aktiv“, Vorgabe status.thueringen.link:443), Dashboard (TG-Namen und „Zuletzt gehört“, Vorgabe https://dashboard.fm-funknetz.de) und Reflektor-Status (Stationsinfos für das Auge, mehrere mit Komma getrennt). Änderungen wirken sofort nach dem Speichern.
+**Experten** (normalerweise nicht ändern): Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: MQTT-Server (offizielles MQTT des FM-Funknetzes für „Jetzt aktiv“, „Zuletzt gehört“ und das Auge, Vorgabe mqtt.fm-funknetz.de:1883) und Dashboard (nur TG-Namen, Vorgabe https://dashboard.fm-funknetz.de). Änderungen wirken sofort nach dem Speichern.
 
 Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 

@@ -85,6 +85,8 @@ class Station:
         self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
         self.stations = stations_factory(cache_path=self.data_dir / "stations.json",
                                          on_update=self._on_stations_update)
+        # Stationsdaten kommen über dieselbe MQTT-Verbindung (offizielles MQTT)
+        self.stations.attach(self.activity)
         self._apply_endpoints(self.cfg)
         self._subs: Dict[asyncio.Queue, Optional[str]] = {}
         self._talkers: Dict[int, str] = {}
@@ -145,6 +147,7 @@ class Station:
     def tick(self) -> None:
         self.txguard.tick()
         self.scanner.tick(self.reflector.current_tg)
+        self.stations.set_tg(self.reflector.current_tg)
         key = self._state_key()
         now = self._clock()
         busy = self.txguard.active or self.scanner.holding_tg is not None
@@ -390,6 +393,7 @@ class Station:
         return out
 
     def _on_active(self, items: List[dict]) -> None:
+        self.stations.want(e.get("call") for e in items if isinstance(e, dict))
         self._send_all({"type": "active", "items": self._named(items)})
         tgs = [e["tg"] for e in items if isinstance(e, dict) and _is_int(e.get("tg"))]
         self.scanner.set_net_active(tgs, self.reflector.current_tg)
@@ -399,6 +403,7 @@ class Station:
         return {"type": "tglist", "items": [[tg, n] for tg, n in self.tgnames.all()]}
 
     def _on_lastheard(self, items: List[dict]) -> None:
+        self.stations.want(e.get("call") for e in items if isinstance(e, dict))
         self._send_all({"type": "lastheard", "items": self._named(items)})
 
     def _resend_lists(self) -> None:
@@ -427,6 +432,7 @@ class Station:
         if name == "talker_start":
             tg = data.get("tg")
             self._talkers[tg] = data.get("callsign", "")
+            self.stations.want([data.get("callsign")])
             self._talk_since[tg] = self._clock()
             self._history_start(tg, data.get("callsign"))
             self.scanner.on_talker_start(tg, self.reflector.current_tg)
@@ -676,11 +682,8 @@ class Station:
     def _apply_endpoints(self, cfg: C.Config) -> bool:
         """Serveradressen an die Dienste; True, wenn NetActivity neu starten muss."""
         host, _, port = cfg.live_server.rpartition(":")
-        base = cfg.dashboard_url.rstrip("/")
-        self.tgnames.url = base + "/tgdb.php"
-        self.stations.urls = list(cfg.status_urls)
-        return self.activity.set_endpoints(host, int(port), base + "/data/live.json",
-                                           base + "/data/lastheard.json")
+        self.tgnames.url = cfg.dashboard_url.rstrip("/") + "/tgdb.php"
+        return self.activity.set_endpoints(host, int(port))
 
     async def apply_config(self, cfg: C.Config) -> None:
         old = self.cfg

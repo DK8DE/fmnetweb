@@ -10,7 +10,7 @@
     'scan_hold_s', 'max_tx_s', 'rx_buffer_ms', 'lat', 'lon', 'locator', 'qth',
     'sysop', 'website', 'aprs_callsign', 'aprs_interval_min', 'aprs_comment',
     'aprs_symbol', 'aprs_server', 'web_port', 'ca_port',
-    'live_server', 'dashboard_url', 'status_urls'];
+    'live_server', 'dashboard_url'];
   // Fehlerschlüssel des Dienstes -> Eingabefeld
   const FIELD_OF = { servers: 'server1' };
 

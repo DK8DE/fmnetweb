@@ -2,9 +2,9 @@
 # Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 """Stationsverzeichnis: Name, Ort und Position anderer Stationen.
 
-Quelle sind die Statusseiten der Reflektoren (JSON mit ``{"nodes": {...}}``).
-Das Verzeichnis wird regelmäßig neu geladen und in ``data_dir/stations.json``
-zwischengespeichert, damit nach einem Neustart sofort Daten vorhanden sind.
+Quelle ist ausschließlich das offizielle MQTT des FM-Funknetzes. Ergebnisse
+werden in ``data_dir/stations.json`` zwischengespeichert, damit nach einem
+Neustart sofort Daten vorhanden sind.
 """
 from __future__ import annotations
 
@@ -15,23 +15,16 @@ import math
 import os
 import time
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
-
-import aiohttp
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .config import locator_to_latlon
 
 log = logging.getLogger(__name__)
 
-DEFAULT_URLS = ["http://1.reflector-network.eu:58091/status",
-                "http://2.reflector-network.eu:58091/status"]
-HTTP_TIMEOUT_S = 15.0
 NAME_MAX = 40
 LOCATION_MAX = 40  # Texte aus dem Netz: in jeder WS-Nachricht, daher begrenzt
 LOCATOR_MAX = 10
 SW_MAX = 40
-FETCH_MAX_BYTES = 5 * 1024 * 1024  # Statusseite heute ~83 KB
-REFRESH_S = 60.0  # aktuelle TG je Station soll halbwegs frisch sein
 CACHE_SAVE_S = 300.0  # Cache seltener schreiben (SD-Karte schonen)
 TG_MAX = 99_999_999
 _PUBLIC = ("name", "location", "lat", "lon", "locator", "sw")
@@ -120,86 +113,167 @@ def _public(e: Entry) -> Entry:
     return {k: e.get(k) for k in _PUBLIC}
 
 
-def _score(e: Entry) -> int:
-    return (2 if e["lat"] is not None else 0) + bool(e["name"]) + bool(e["location"])
+
+TOPIC_NODE = "/server/state/nodes/"
+TOPIC_ACTIVE_TG = "/server/state/activeTG/"
+NODE_TTL_S = 6 * 3600       # Stationsdaten so lange gültig, dann neu holen
+PENDING_MAX = 40            # gleichzeitig offene Einzel-Abos
+PENDING_TIMEOUT_S = 30.0    # keine (retained) Antwort: Station unbekannt
+NOTIFY_DELAY_S = 1.0        # Änderungen bündeln
 
 
-def parse_status(data: Any) -> Dict[str, Entry]:
-    """Alle Nodes einer Statusseite; ValueError bei unbekanntem Format.
-
-    ``data`` darf bereits dekodiert sein oder als JSON-Text/-Bytes vorliegen.
-    """
+def parse_mqtt_node(data: Any) -> Optional[Entry]:
+    """Wandelt ``/server/state/nodes/<Rufzeichen>`` (offizielles MQTT) um."""
     if isinstance(data, (bytes, bytearray)):
         data = json.loads(bytes(data).decode("utf-8", errors="replace"))
-    elif isinstance(data, str):
-        data = json.loads(data)
-    if not isinstance(data, dict) or not isinstance(data.get("nodes"), dict):
-        raise ValueError("Statusseite ohne nodes-Objekt")
-    out: Dict[str, Entry] = {}
-    for call, node in data["nodes"].items():
-        e = parse_node(node)
-        if e is not None and isinstance(call, str) and call:
-            out[call] = e
-    # Twin-Betrieb (seit 11/2026): die Stationen des Partner-Reflektors stehen
-    # als Liste unter twin.nodes, das Rufzeichen im Feld „callsign“.
-    twin = data.get("twin")
-    tnodes = twin.get("nodes") if isinstance(twin, dict) else None
-    if isinstance(tnodes, list):
-        for node in tnodes:
-            if not isinstance(node, dict) or node.get("hidden") is True:
-                continue
-            call = node.get("callsign")
-            if not isinstance(call, str) or not call or call in out:
-                continue
-            e = parse_node(node)
-            if e is not None:
-                out[call] = e
-    return out
-
-
-async def _http_fetch(url: str) -> Any:
-    timeout = aiohttp.ClientTimeout(total=HTTP_TIMEOUT_S)
-    async with aiohttp.ClientSession(timeout=timeout) as s:
-        async with s.get(url) as r:
-            r.raise_for_status()
-            if r.content_length is not None and r.content_length > FETCH_MAX_BYTES:
-                raise ValueError("Statusseite zu groß (%d Bytes)" % r.content_length)
-            # nur die Rohdaten (begrenzt); JSON-Dekodierung läuft im Thread-Pool
-            chunks: List[bytes] = []
-            total = 0
-            while True:
-                chunk = await r.content.read(65536)
-                if not chunk:
-                    return b"".join(chunks)
-                total += len(chunk)
-                if total > FETCH_MAX_BYTES:
-                    raise ValueError("Statusseite zu groß (über %d Bytes)" % FETCH_MAX_BYTES)
-                chunks.append(chunk)
+    if not isinstance(data, dict):
+        return None
+    return parse_node({"Sysop": data.get("sysop"), "Location": data.get("location"),
+                       "Locator": data.get("locator"), "LAT": data.get("lat"),
+                       "LONG": data.get("lon"), "sw": data.get("sw"),
+                       "swVer": data.get("swVer"), "tg": data.get("tg")})
 
 
 class StationDirectory:
-    """Rufzeichen → Name, Ort, Position (aus den Reflektor-Statusseiten)."""
+    """Rufzeichen → Name, Ort, Position – aus dem offiziellen MQTT des Netzes.
 
-    def __init__(self, urls: Optional[List[str]] = None, *,
-                 cache_path: Optional[Path] = None,
-                 interval_s: float = REFRESH_S,
-                 fetch: Optional[Callable[[str], Awaitable[Any]]] = None,
+    Statt alle Stationen zu abonnieren (über 50 Nachrichten pro Sekunde) holt
+    das Verzeichnis gezielt, was die Oberfläche braucht:
+
+    * ``/server/state/activeTG/<TG>`` der eingestellten TG: wer dort steht (Auge),
+    * ``/server/state/nodes/<Rufzeichen>`` einmalig für Stationen, die angezeigt
+      werden. Die Topics sind „retained“: Die Daten kommen sofort, danach wird
+      das Abo wieder beendet. Ergebnisse landen im Zwischenspeicher.
+    """
+
+    def __init__(self, *, cache_path: Optional[Path] = None,
                  clock: Callable[[], float] = time.time,
-                 on_update: Optional[Callable[[], None]] = None,
-                 parse: Callable[[Any], Dict[str, Entry]] = parse_status) -> None:
-        self.urls = list(DEFAULT_URLS if urls is None else urls)
+                 on_update: Optional[Callable[[], None]] = None, **_kw: Any) -> None:
         self.cache_path = Path(cache_path) if cache_path is not None else None
-        self.interval_s = interval_s
-        self._fetch = fetch or _http_fetch
-        self._parse = parse
         self._clock = clock
         self.on_update = on_update
-        self.updated_ts: Optional[float] = None
         self._nodes: Dict[str, Entry] = {}
         self._lower: Dict[str, str] = {}
-        self._by_tg: Dict[int, List[str]] = {}
+        self._fetched: Dict[str, float] = {}   # Rufzeichen → Zeitpunkt der Daten
+        self._tg = 0
+        self._tg_calls: List[str] = []
+        self._hub: Any = None
+        self._pending: Dict[str, float] = {}   # offene Einzel-Abos → Beginn
+        self._queue: List[str] = []
+        self._dirty = False
+        self._notify: Optional[asyncio.TimerHandle] = None
         self._cache_saved: Optional[float] = None
-        self._task: Optional[asyncio.Task] = None
+        self._running = False
+
+    # --- Anbindung ------------------------------------------------------
+    def attach(self, hub: Any) -> None:
+        """Hängt sich an die MQTT-Verbindung von NetActivity."""
+        self._hub = hub
+        hub.add_handler(TOPIC_NODE, self.handle_node)
+        hub.add_handler(TOPIC_ACTIVE_TG, self.handle_active_tg)
+
+    def set_tg(self, tg: Any) -> None:
+        """Eingestellte TG: deren Stationsliste abonnieren."""
+        tg = tg if isinstance(tg, int) and not isinstance(tg, bool) and tg > 0 else 0
+        if tg == self._tg:
+            return
+        if self._hub is not None and self._tg:
+            self._hub.unsubscribe(TOPIC_ACTIVE_TG + str(self._tg))
+        self._tg, self._tg_calls = tg, []
+        if self._hub is not None and tg:
+            self._hub.subscribe(TOPIC_ACTIVE_TG + str(tg))
+
+    def want(self, calls: Any) -> None:
+        """Stationsdaten für diese Rufzeichen holen, falls nicht frisch vorhanden."""
+        now = self._clock()
+        for call in calls:
+            if not isinstance(call, str) or not call or "/" in call or "#" in call \
+                    or "+" in call:
+                continue
+            if call in self._pending or call in self._queue:
+                continue
+            ts = self._fetched.get(call)
+            if ts is not None and now - ts < NODE_TTL_S:
+                continue
+            self._queue.append(call)
+        self._pump()
+
+    def _pump(self) -> None:
+        if self._hub is None:
+            return
+        now = self._clock()
+        for call, since in list(self._pending.items()):
+            if now - since >= PENDING_TIMEOUT_S:
+                self._done(call)
+                self._fetched.setdefault(call, now)  # unbekannt: nicht sofort erneut
+        while self._queue and len(self._pending) < PENDING_MAX:
+            call = self._queue.pop(0)
+            self._pending[call] = now
+            self._hub.subscribe(TOPIC_NODE + call)
+
+    def _done(self, call: str) -> None:
+        if self._pending.pop(call, None) is not None and self._hub is not None:
+            self._hub.unsubscribe(TOPIC_NODE + call)
+
+    # --- Nachrichten ----------------------------------------------------
+    def handle_node(self, topic: str, payload: bytes) -> None:
+        call = topic[len(TOPIC_NODE):]
+        if not call:
+            return
+        self._done(call)
+        self._pump()
+        try:
+            e = parse_mqtt_node(payload) if payload else None
+        except ValueError:
+            e = None
+        self._fetched[call] = self._clock()
+        if e is None:
+            return
+        e.pop("tg", None)  # wer auf welcher TG steht, kommt aus activeTG
+        if self._nodes.get(call) != e:
+            self._nodes[call] = e
+            self._lower.setdefault(call.lower(), call)
+            self._changed()
+
+    def handle_active_tg(self, topic: str, payload: bytes) -> None:
+        try:
+            tg = int(topic[len(TOPIC_ACTIVE_TG):])
+            calls = json.loads(payload) if payload else []
+        except ValueError:
+            return
+        if tg != self._tg or not isinstance(calls, list):
+            return
+        calls = sorted({c for c in calls if isinstance(c, str) and c})
+        if calls != self._tg_calls:
+            self._tg_calls = calls
+            self.want(calls)
+            self._changed()
+
+    def _changed(self) -> None:
+        self._dirty = True
+        if self._notify is not None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._flush()
+            return
+        self._notify = loop.call_later(NOTIFY_DELAY_S, self._flush)
+
+    def _flush(self) -> None:
+        self._notify = None
+        if not self._dirty:
+            return
+        self._dirty = False
+        now = self._clock()
+        if self._cache_saved is None or now - self._cache_saved >= CACHE_SAVE_S:
+            self._save_cache()
+            self._cache_saved = now
+        if self.on_update is not None:
+            try:
+                self.on_update()
+            except Exception:
+                log.exception("on_update des Stationsverzeichnisses fehlgeschlagen")
 
     # --- Nachschlagen ---------------------------------------------------
     def lookup(self, call: str) -> Optional[Entry]:
@@ -212,170 +286,74 @@ class StationDirectory:
         return _public(e) if e is not None else None
 
     def on_tg(self, tg: Any) -> List[str]:
-        """Rufzeichen aller Stationen, die laut Statusseite gerade auf ``tg`` stehen."""
-        if isinstance(tg, bool) or not isinstance(tg, int) or tg <= 0:
+        """Rufzeichen aller Stationen, die laut Netz gerade auf ``tg`` stehen."""
+        if isinstance(tg, bool) or not isinstance(tg, int) or tg <= 0 or tg != self._tg:
             return []
-        return list(self._by_tg.get(tg, ()))
+        return list(self._tg_calls)
 
     def __len__(self) -> int:
         return len(self._nodes)
 
-    @staticmethod
-    def _index(nodes: Dict[str, Entry]) -> Dict[str, str]:
-        lower: Dict[str, str] = {}
-        for call in nodes:
-            lower.setdefault(call.lower(), call)
-        return lower
-
-    def _set(self, nodes: Dict[str, Entry], lower: Optional[Dict[str, str]] = None) -> None:
-        self._nodes = nodes
-        self._lower = lower if lower is not None else self._index(nodes)
-        by_tg: Dict[int, List[str]] = {}
-        for call in sorted(nodes):
-            tg = nodes[call].get("tg") or 0
-            if tg:
-                by_tg.setdefault(tg, []).append(call)
-        self._by_tg = by_tg
-
-    # --- Laden ----------------------------------------------------------
-    async def refresh(self) -> bool:
-        """Lädt alle Statusseiten und aktualisiert das Verzeichnis.
-
-        Nur der HTTP-Abruf läuft im Event-Loop; Dekodieren, Zusammenführen und
-        Cache schreiben laufen im Thread-Pool, damit der Audiotakt nicht stockt.
-        Fällt eine Seite aus, bleiben deren Einträge aus dem alten Stand erhalten;
-        nur wenn alle Seiten geliefert haben, verschwinden veraltete Einträge.
-        """
-        raws: List[Tuple[str, Any]] = []
-        for url in self.urls:
-            try:
-                raws.append((url, await self._fetch(url)))
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:  # Netz – alter Stand bleibt
-                log.warning("Statusseite %s nicht abrufbar: %s", url, e)
-        if not raws:
-            return False
-        loop = asyncio.get_running_loop()
-        ts = self._clock()
-        result = await loop.run_in_executor(None, self._build, raws, self._nodes, ts)
-        if result is None:
-            return False
-        nodes, lower = result
-        self._set(nodes, lower)
-        self.updated_ts = ts
-        return True
-
-    def _build(self, raws: List[Tuple[str, Any]], old: Dict[str, Entry],
-               ts: float) -> Optional[Tuple[Dict[str, Entry], Dict[str, str]]]:
-        """Thread-Pool: dekodieren, zusammenführen, Cache schreiben."""
-        merged: Dict[str, Entry] = {}
-        ok = 0
-        for url, raw in raws:
-            try:
-                nodes = self._parse(raw)
-            except Exception as e:  # JSON, Format – Quelle gilt als ausgefallen
-                log.warning("Statusseite %s unbrauchbar: %s", url, e)
-                continue
-            if not nodes:
-                log.warning("Statusseite %s ohne Einträge", url)
-                continue
-            ok += 1
-            for call, e in nodes.items():
-                prev = merged.get(call)
-                if prev is None or _score(e) > _score(prev):
-                    if prev is not None and not e.get("tg") and prev.get("tg"):
-                        e = dict(e, tg=prev["tg"])
-                    merged[call] = e
-                elif not prev.get("tg") and e.get("tg"):
-                    merged[call] = dict(prev, tg=e["tg"])
-        if not ok:
-            return None
-        if ok < len(self.urls):
-            # Teilerfolg: Einträge der ausgefallenen Seite(n) behalten – für Name
-            # und Ort, aber ohne TG (sonst zählte das Auge veraltete Stände)
-            combined = {c: dict(e, tg=0) for c, e in old.items()}
-            combined.update(merged)
-            merged = combined
-        if self._cache_saved is None or ts - self._cache_saved >= CACHE_SAVE_S:
-            self._save_cache(merged, ts)
-            self._cache_saved = ts
-        return merged, self._index(merged)
-
+    # --- Zwischenspeicher -----------------------------------------------
     def load_cache(self) -> None:
-        loaded = self._read_cache()
-        if loaded:
-            self._set(*loaded)
-
-    def _read_cache(self) -> Optional[Tuple[Dict[str, Entry], Dict[str, str]]]:
-        """Liest den Cache (auch im Thread-Pool aufrufbar, ändert nichts)."""
         if self.cache_path is None:
-            return None
+            return
         try:
             data = json.loads(self.cache_path.read_text(encoding="utf-8"))
             raw = data.get("nodes") if isinstance(data, dict) else None
             if not isinstance(raw, dict):
                 raise ValueError("Cache ohne nodes")
-            nodes: Dict[str, Entry] = {}
-            for call, e in raw.items():
-                if not isinstance(call, str) or not isinstance(e, dict):
-                    continue
-                lat, lon = _coord(e.get("lat")), _coord(e.get("lon"))
-                if lat is None or lon is None:
-                    lat = lon = None
-                nodes[call] = {"name": _text(e.get("name"))[:NAME_MAX],
-                               "location": _text(e.get("location"))[:LOCATION_MAX],
-                               "lat": lat, "lon": lon,
-                               "locator": _text(e.get("locator"))[:LOCATOR_MAX],
-                               "sw": _text(e.get("sw"))[:SW_MAX]}
+            fetched = data.get("fetched") if isinstance(data.get("fetched"), dict) else {}
         except FileNotFoundError:
-            return None
+            return
         except (OSError, ValueError, AttributeError) as e:
             log.warning("Stations-Cache unlesbar: %s", e)
-            return None
-        return (nodes, self._index(nodes)) if nodes else None
+            return
+        for call, e in raw.items():
+            if not isinstance(call, str) or not isinstance(e, dict):
+                continue
+            lat, lon = _coord(e.get("lat")), _coord(e.get("lon"))
+            if lat is None or lon is None:
+                lat = lon = None
+            self._nodes[call] = {"name": _text(e.get("name"))[:NAME_MAX],
+                                 "location": _text(e.get("location"))[:LOCATION_MAX],
+                                 "lat": lat, "lon": lon,
+                                 "locator": _text(e.get("locator"))[:LOCATOR_MAX],
+                                 "sw": _text(e.get("sw"))[:SW_MAX]}
+            ts = _coord(fetched.get(call))
+            if ts is not None:
+                self._fetched[call] = ts
+        self._lower = {}
+        for call in self._nodes:
+            self._lower.setdefault(call.lower(), call)
 
-    def _save_cache(self, nodes: Dict[str, Entry], ts: Optional[float]) -> None:
+    def _save_cache(self) -> None:
         if self.cache_path is None:
             return
         try:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.cache_path.with_name(self.cache_path.name + ".tmp")
-            public = {c: _public(e) for c, e in nodes.items()}
-            tmp.write_text(json.dumps({"ts": ts, "nodes": public},
-                                      ensure_ascii=False), encoding="utf-8")
+            public = {c: _public(e) for c, e in self._nodes.items()}
+            fetched = {c: self._fetched[c] for c in public if c in self._fetched}
+            tmp.write_text(json.dumps({"ts": self._clock(), "nodes": public,
+                                       "fetched": fetched}, ensure_ascii=False),
+                           encoding="utf-8")
             os.replace(tmp, self.cache_path)
         except OSError as e:
             log.warning("Stations-Cache nicht schreibbar: %s", e)
 
     # --- Lebenszyklus ---------------------------------------------------
     async def start(self) -> None:
-        if self._task is not None:
+        if self._running:
             return
-        loaded = await asyncio.get_running_loop().run_in_executor(None, self._read_cache)
-        if loaded and not self._nodes:
-            self._set(*loaded)
-        self._task = asyncio.get_running_loop().create_task(self._loop())
+        self._running = True
+        await asyncio.get_running_loop().run_in_executor(None, self.load_cache)
 
     async def stop(self) -> None:
-        task, self._task = self._task, None
-        if task is None:
-            return
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        except Exception:
-            log.exception("Stationsverzeichnis-Task mit Fehler beendet")
-
-    async def _loop(self) -> None:
-        while True:
-            try:
-                if await self.refresh() and self.on_update is not None:
-                    self.on_update()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("Stationsverzeichnis konnte nicht aktualisiert werden")
-            await asyncio.sleep(self.interval_s)
+        self._running = False
+        if self._notify is not None:
+            self._notify.cancel()
+            self._notify = None
+        if self._dirty:
+            self._dirty = False
+            self._save_cache()

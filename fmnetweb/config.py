@@ -27,6 +27,9 @@ _LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.IGNORECASE)
 _APRS_CALL_RE = APRS_CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$")
 _APRS_SYMBOL_TABLE = APRS_SYMBOL_TABLE = re.compile(r"^[/\\A-Z0-9]$")
 APRS_COMMENT_MAX = 43
+LIVE_SERVER_DEFAULT = "mqtt.fm-funknetz.de:1883"
+# Frühere Vorgabe (MQTT über WebSocket, kein offizieller Zugang): beim Laden umstellen
+_LIVE_SERVER_OLD = ("status.thueringen.link:443",)
 # Vorgabe des FM-Funknetzes: höchstens 30 Monitor-TGs je Station. FMNetWeb
 # überwacht die SSTV-TGs immer mit, sie zählen zu den 30 dazu.
 MONITOR_TGS_NET_MAX = 30
@@ -69,11 +72,9 @@ class Config:
     # Rufzeichen bei der Update-Prüfung an df6ax.de mitsenden (update.sh liest es)
     update_send_callsign: bool = True
     # Server des FM-Funknetzes (Experten)
-    live_server: str = "status.thueringen.link:443"   # MQTT über WebSocket (Jetzt aktiv)
-    dashboard_url: str = "https://dashboard.fm-funknetz.de"  # TG-Namen, live.json, lastheard
-    status_urls: List[str] = field(default_factory=lambda: [
-        "http://1.reflector-network.eu:58091/status",
-        "http://2.reflector-network.eu:58091/status"])     # Stationsinfos (Auge)
+    # Offizielles MQTT des FM-Funknetzes: Jetzt aktiv, Zuletzt gehört, Auge
+    live_server: str = LIVE_SERVER_DEFAULT
+    dashboard_url: str = "https://dashboard.fm-funknetz.de"  # nur TG-Namen (tgdb.php)
     chat_url: str = "https://chat.fm-funknetz.de/"     # leer = kein Chat-Reiter
 
 
@@ -126,6 +127,10 @@ def _from_file(raw: Dict[str, Any], path: Path) -> Config:
         pw_hash = str(pw_hash) if pw_hash else ""
     data = {k: v for k, v in raw.items()
             if k in _FIELDS and k not in ("callsign", "web_password_hash")}
+    if data.get("live_server") in _LIVE_SERVER_OLD:
+        log.info("Konfiguration %s: MQTT-Server auf %s umgestellt (offizieller Zugang).",
+                 path, LIVE_SERVER_DEFAULT)
+        data["live_server"] = LIVE_SERVER_DEFAULT
     mon = data.get("monitor_tgs")
     if isinstance(mon, list) and len(mon) > MONITOR_TGS_MAX:
         log.warning("Konfiguration %s: %d überwachte Talkgroups, erlaubt sind %d – "
@@ -304,20 +309,6 @@ def _to_url(value: Any, label: str, required: bool = True) -> str:
     return s
 
 
-def _to_url_list(value: Any, label: str) -> List[str]:
-    if isinstance(value, str):
-        items = [p for p in re.split(r"[,\s;]+", value) if p]
-    elif isinstance(value, (list, tuple)):
-        items = [str(p).strip() for p in value if str(p).strip()]
-    else:
-        raise ValueError("%s muss eine Liste sein." % label)
-    if not items:
-        raise ValueError("%s: mindestens eine Adresse angeben." % label)
-    if len(items) > 8:
-        raise ValueError("%s: höchstens 8 Adressen." % label)
-    return [_to_url(i, label) for i in items]
-
-
 BUDDIES_MAX = 50
 
 
@@ -462,9 +453,8 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("aprs_symbol", _to_symbol)
     run("aprs_server", _to_hostport)
     run("update_send_callsign", _truthy)
-    run("live_server", lambda v: _to_hostport(v, "Live-Server", "status.thueringen.link:443"))
+    run("live_server", lambda v: _to_hostport(v, "MQTT-Server", LIVE_SERVER_DEFAULT))
     run("dashboard_url", lambda v: _to_url(v, "Dashboard").rstrip("/"))
-    run("status_urls", lambda v: _to_url_list(v, "Reflektor-Status"))
     run("chat_url", lambda v: _to_url(v, "Chat", required=False))
 
     if loading:  # Laden: Rufzeichen exakt wie gespeichert übernehmen

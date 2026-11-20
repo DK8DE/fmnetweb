@@ -86,13 +86,31 @@ class TgNames:
         return True
 
 
+
+
+MQTT_HOST = "mqtt.fm-funknetz.de"   # offizielles MQTT des FM-Funknetzes
+MQTT_PORT = 1883
+TALK_TOPICS = ("/server/statethr/1", "/server/m2/statethr/1")
+HOUSEKEEPING_S = 5.0
+
+MessageHandler = Callable[[str, bytes], None]
+
+
 def _default_mqtt_factory() -> Any:
     import paho.mqtt.client as mqtt
-    return mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, transport="websockets")
+    return mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 
 
 class NetActivity:
-    """Aktive Sprecher im Netz (MQTT, Fallback live.json) und Lastheard."""
+    """Aktive Sprecher im Netz und Lastheard – nur über das offizielle MQTT.
+
+    Datenquelle ist ausschließlich der MQTT-Broker des FM-Funknetzes (Push).
+    Es gibt keine Abfragen von Webseiten oder Dashboard-Dateien. Ist der
+    Broker nicht erreichbar, bleibt die Liste leer, bis paho neu verbunden hat.
+
+    Weitere Dienste (Stationsverzeichnis) hängen sich mit ``add_handler`` und
+    ``subscribe`` an dieselbe Verbindung.
+    """
 
     def __init__(self,
                  on_change: Callable[[List[dict]], None],
@@ -100,12 +118,8 @@ class NetActivity:
                  clock: Callable[[], float] = time.time,
                  *,
                  mqtt_factory: Optional[Callable[[], Any]] = None,
-                 mqtt_host: str = "status.thueringen.link",
-                 mqtt_port: int = 443,
-                 live_url: str = "https://dashboard.fm-funknetz.de/data/live.json",
-                 lastheard_url: str = "https://dashboard.fm-funknetz.de/data/lastheard.json",
-                 fallback_delay: float = 15.0,
-                 poll_interval: float = 3.0,
+                 mqtt_host: str = MQTT_HOST,
+                 mqtt_port: int = MQTT_PORT,
                  reconnect_delay: float = 5.0):
         self._on_change = on_change
         self._on_lastheard = on_lastheard
@@ -113,10 +127,6 @@ class NetActivity:
         self._mqtt_factory = mqtt_factory or _default_mqtt_factory
         self._host = mqtt_host
         self._port = mqtt_port
-        self._live_url = live_url
-        self._lh_url = lastheard_url
-        self._fallback_delay = fallback_delay
-        self._poll_interval = poll_interval
         self._reconnect_delay = reconnect_delay
         self._active: Dict[Tuple[int, str], float] = {}
         self._lastheard: List[dict] = []
@@ -126,19 +136,50 @@ class NetActivity:
         self._client: Any = None
         self._tasks: List["asyncio.Future[None]"] = []
         self._connected = False
-        self._down_since = 0.0
         self._running = False
+        self._topics: Dict[str, int] = {t: 1 for t in TALK_TOPICS}  # Topic → Nutzer
+        self._handlers: List[Tuple[str, MessageHandler]] = []
 
-    def set_endpoints(self, mqtt_host: str, mqtt_port: int,
-                      live_url: str, lastheard_url: str) -> bool:
-        """Neue Serveradressen; True, wenn sich etwas geändert hat.
+    @property
+    def connected(self) -> bool:
+        return self._connected
+
+    def set_endpoints(self, mqtt_host: str, mqtt_port: int) -> bool:
+        """Neuer Broker; True, wenn sich etwas geändert hat.
 
         Wirkt beim nächsten start() – der Aufrufer startet bei Bedarf neu."""
-        new = (mqtt_host, mqtt_port, live_url, lastheard_url)
-        if new == (self._host, self._port, self._live_url, self._lh_url):
+        if (mqtt_host, mqtt_port) == (self._host, self._port):
             return False
-        self._host, self._port, self._live_url, self._lh_url = new
+        self._host, self._port = mqtt_host, mqtt_port
         return True
+
+    # ---- weitere Topics (für andere Dienste) -----------------------------
+    def add_handler(self, prefix: str, fn: MessageHandler) -> None:
+        self._handlers.append((prefix, fn))
+
+    def subscribe(self, topic: str) -> None:
+        n = self._topics.get(topic, 0)
+        self._topics[topic] = n + 1
+        if n == 0:
+            self._client_call("subscribe", topic)
+
+    def unsubscribe(self, topic: str) -> None:
+        n = self._topics.get(topic, 0)
+        if n <= 1:
+            self._topics.pop(topic, None)
+            if n == 1:
+                self._client_call("unsubscribe", topic)
+        else:
+            self._topics[topic] = n - 1
+
+    def _client_call(self, name: str, topic: str) -> None:
+        client = self._client
+        if client is None or not self._connected:
+            return  # beim (Wieder-)Verbinden wird alles abonniert
+        try:
+            getattr(client, name)(topic)
+        except Exception:
+            log.exception("MQTT-%s %s fehlgeschlagen", name, topic)
 
     # ---- Zustand ---------------------------------------------------------
     def _purge(self) -> bool:
@@ -182,6 +223,17 @@ class NetActivity:
                 log.exception("on_lastheard-Callback fehlgeschlagen")
 
     # ---- Eingaenge -------------------------------------------------------
+    def dispatch(self, topic: str, payload: bytes) -> None:
+        if topic in TALK_TOPICS:
+            self.handle_mqtt(topic, payload)
+            return
+        for prefix, fn in list(self._handlers):
+            if topic.startswith(prefix):
+                try:
+                    fn(topic, payload)
+                except Exception:
+                    log.exception("MQTT-Handler für %s fehlgeschlagen", topic)
+
     def handle_mqtt(self, topic: str, payload: bytes) -> None:
         if not topic.endswith("statethr/1"):
             return
@@ -217,41 +269,18 @@ class NetActivity:
         del self._lastheard[LASTHEARD_MAX:]
         self._emit_lh()
 
-    def handle_live_json(self, items: List[dict]) -> None:
-        new: Dict[Tuple[int, str], float] = {}
-        for e in items:
-            try:
-                new[(int(e["tg"]), str(e["call"]))] = float(e["ts_start"])
-            except (KeyError, TypeError, ValueError):
-                continue
-        self._active = new
-        self._emit()
-
-    def handle_lastheard_json(self, items: List[dict]) -> None:
-        out: List[dict] = []
-        for e in items:
-            try:
-                out.append({"tg": int(e["tg"]), "call": str(e["call"]),
-                            "ts": float(e["ts"]),
-                            "duration": float(e.get("duration", 0))})
-            except (KeyError, TypeError, ValueError):
-                continue
-        out.sort(key=lambda e: e["ts"], reverse=True)
-        self._lastheard = out[:LASTHEARD_MAX]
-        self._emit_lh()
-
     # ---- Lebenszyklus ----------------------------------------------------
     async def start(self) -> None:
         if self._running:
             return
         self._running = True
         self._loop = asyncio.get_running_loop()
-        self._down_since = self._loop.time()
         self._tasks = [asyncio.ensure_future(self._mqtt_supervisor()),
-                       asyncio.ensure_future(self._poll_loop())]
+                       asyncio.ensure_future(self._housekeeping())]
 
     async def stop(self) -> None:
         self._running = False
+        self._connected = False
         for t in self._tasks:
             t.cancel()
         for t in self._tasks:
@@ -275,6 +304,15 @@ class NetActivity:
                     pass
             await asyncio.get_running_loop().run_in_executor(None, _close)
 
+    async def _housekeeping(self) -> None:
+        """Veraltete Einträge (verlorenes "stop") melden – ohne Netzabfrage."""
+        while True:
+            await asyncio.sleep(HOUSEKEEPING_S)
+            try:
+                self._emit()
+            except Exception:
+                log.exception("Fehler beim Aufräumen der Aktivität")
+
     # ---- MQTT (paho-Thread) ----------------------------------------------
     def _threadsafe(self, fn: Callable[..., None], *args: Any) -> None:
         loop = self._loop
@@ -285,35 +323,38 @@ class NetActivity:
         except RuntimeError:
             pass
 
-    def _set_connected(self, up: bool) -> None:
+    def _on_connected(self, client: Any) -> None:
         if not self._running:
             return
-        if up != self._connected:
-            self._connected = up
-            if not up and self._loop is not None:
-                self._down_since = self._loop.time()
+        self._connected = True
+        for topic in list(self._topics):
+            try:
+                client.subscribe(topic)
+            except Exception:
+                log.exception("MQTT-Subscribe %s fehlgeschlagen", topic)
+        log.info("MQTT verbunden: %s:%d", self._host, self._port)
+
+    def _on_disconnected(self) -> None:
+        if self._running and self._connected:
+            log.info("MQTT getrennt – paho verbindet neu")
+        self._connected = False
 
     def _setup_client(self) -> Any:
         client = self._mqtt_factory()
-        client.tls_set()
-        client.ws_set_options(path="/mqtt")
+        if self._port == 8883:
+            client.tls_set()
 
         def on_connect(c: Any, userdata: Any, flags: Any, reason_code: Any,
                        properties: Any = None) -> None:
             if getattr(reason_code, "is_failure", False):
                 return
-            try:
-                c.subscribe("/server/statethr/1")
-                c.subscribe("/server/m2/statethr/1")
-            except Exception:
-                log.exception("MQTT-Subscribe fehlgeschlagen")
-            self._threadsafe(self._set_connected, True)
+            self._threadsafe(self._on_connected, c)
 
         def on_disconnect(c: Any, userdata: Any, *args: Any) -> None:
-            self._threadsafe(self._set_connected, False)
+            self._threadsafe(self._on_disconnected)
 
         def on_message(c: Any, userdata: Any, msg: Any) -> None:
-            self._threadsafe(self.handle_mqtt, msg.topic, bytes(msg.payload))
+            self._threadsafe(self.dispatch, msg.topic, bytes(msg.payload))
 
         client.on_connect = on_connect
         client.on_disconnect = on_disconnect
@@ -339,33 +380,3 @@ class NetActivity:
             except Exception as e:
                 log.warning("MQTT-Verbindung fehlgeschlagen: %s", e)
                 await asyncio.sleep(self._reconnect_delay)
-
-    # ---- Fallback-Polling ------------------------------------------------
-    async def _poll_loop(self) -> None:
-        loop = asyncio.get_running_loop()
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            while True:
-                await asyncio.sleep(self._poll_interval)
-                try:
-                    self._emit()  # veraltete Eintraege melden
-                    if self._connected:
-                        continue
-                    if loop.time() - self._down_since < self._fallback_delay:
-                        continue
-                    await self._poll_once(session)
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    log.exception("Fehler im Fallback-Polling")
-
-    async def _poll_once(self, session: aiohttp.ClientSession) -> None:
-        for url, handler in ((self._live_url, self.handle_live_json),
-                             (self._lh_url, self.handle_lastheard_json)):
-            try:
-                async with session.get(url) as r:
-                    r.raise_for_status()
-                    data = await r.json(content_type=None)
-                if isinstance(data, list):
-                    handler(data)
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-                log.warning("Polling %s fehlgeschlagen: %s", url, e)

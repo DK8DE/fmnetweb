@@ -121,70 +121,9 @@ def test_stale_entries_dropped():
     assert changes[-1] == []
 
 
-def test_live_json_replaces_and_only_fires_on_change():
-    act, changes, _ = make(Clock(2_000_000_000.0))
-    items = json.loads((DATA / "live.sample.json").read_text(encoding="utf-8"))
-    clock = Clock(items[-1]["ts_start"] + 5)
-    act, changes, _ = make(clock)
-    act.handle_live_json(items)
-    a = act.active()
-    assert len(a) == len(items) and isinstance(a[0]["tg"], int)
-    assert a[0]["since"] >= a[-1]["since"]
-    n = len(changes)
-    act.handle_live_json(items)
-    assert len(changes) == n
-    act.handle_live_json([])
-    assert act.active() == []
-
-
-async def _server(live, lastheard):
-    app = web.Application()
-
-    async def h_live(_):
-        return web.json_response(live)
-
-    async def h_lh(_):
-        return web.json_response(lastheard)
-
-    app.router.add_get("/live.json", h_live)
-    app.router.add_get("/lastheard.json", h_lh)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
-    return runner, f"http://127.0.0.1:{port}"
-
-
-async def test_falls_back_to_polling_when_mqtt_fails():
-    now = 1793436700.0
-    live = [{"call": "DB0QAF", "tg": "26234", "server": "1",
-             "time": "09:50:51", "ts_start": 1793436651}]
-    lh = [{"call": "DL2QAA", "tg": "61389", "server": "1", "time": "x",
-           "duration": 2, "ts": 1793436657}]
-    runner, base = await _server(live, lh)
-    got = asyncio.Event()
-    act, changes, heard = make(
-        Clock(now), mqtt_factory=lambda: FakeMqtt(fail=True),
-        live_url=base + "/live.json", lastheard_url=base + "/lastheard.json",
-        fallback_delay=0.2, poll_interval=0.1, reconnect_delay=0.1)
-    act._on_change = lambda a: (changes.append(a), got.set())
-    await act.start()
-    try:
-        await asyncio.wait_for(got.wait(), 1.0)
-        assert changes[-1][0]["call"] == "DB0QAF" and changes[-1][0]["tg"] == 26234
-        await asyncio.sleep(0.2)
-        assert act.lastheard()[0]["call"] == "DL2QAA"
-    finally:
-        await act.stop()
-        await runner.cleanup()
-    assert not [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
-
-
 async def test_stop_stops_mqtt_loop_when_connected():
     fake = FakeMqtt()
-    act, _, _ = make(mqtt_factory=lambda: fake, fallback_delay=60,
-                     poll_interval=0.05)
+    act, _, _ = make(mqtt_factory=lambda: fake)
     await act.start()
     await asyncio.sleep(0.1)
     await act.stop()
@@ -231,60 +170,72 @@ async def test_tgnames_cache_survives_fetch_error(tmp_path):
     assert n2.name(262) == "Deutschland"
 
 
-async def test_raising_callback_does_not_kill_polling():
-    state = {"live": [{"call": "A1", "tg": "1", "server": "1", "time": "x",
-                       "ts_start": 1793436651}]}
-    app = web.Application()
-
-    async def h_live(_):
-        return web.json_response(state["live"])
-
-    async def h_lh(_):
-        return web.json_response([])
-
-    app.router.add_get("/live.json", h_live)
-    app.router.add_get("/lastheard.json", h_lh)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
-    calls = []
-    got = asyncio.Event()
-
-    def on_change(a):
-        calls.append(a)
-        if len(calls) == 1:
-            raise RuntimeError("Verbraucher kaputt")
-        got.set()
-
-    act = NetActivity(on_change, lambda l: None, Clock(1793436700.0),
-                      mqtt_factory=lambda: FakeMqtt(fail=True),
-                      live_url=base + "/live.json",
-                      lastheard_url=base + "/lastheard.json",
-                      fallback_delay=0.1, poll_interval=0.1, reconnect_delay=0.1)
-    await act.start()
-    try:
-        await asyncio.sleep(0.5)
-        state["live"] = [{"call": "B2", "tg": "2", "server": "1", "time": "x",
-                          "ts_start": 1793436660}]
-        await asyncio.wait_for(got.wait(), 1.0)
-        assert calls[-1][0]["call"] == "B2"
-        # MQTT-Pfad: raising Callback bricht handle_mqtt nicht
-        act.handle_mqtt("/server/statethr/1", _payload("start", "C3", "3"))
-    finally:
-        await act.stop()
-        await runner.cleanup()
-
-
 async def test_set_endpoints_uses_new_mqtt_server():
     fake = FakeMqtt()
-    act, _, _ = make(mqtt_factory=lambda: fake, fallback_delay=60, poll_interval=0.05)
-    assert act.set_endpoints("live.example.org", 8443, "https://d.example/l.json",
-                             "https://d.example/h.json") is True
-    assert act.set_endpoints("live.example.org", 8443, "https://d.example/l.json",
-                             "https://d.example/h.json") is False
+    act, _, _ = make(mqtt_factory=lambda: fake)
+    assert act.set_endpoints("live.example.org", 1884) is True
+    assert act.set_endpoints("live.example.org", 1884) is False
     await act.start()
     await asyncio.sleep(0.1)
     await act.stop()
-    assert fake.last_connect == ("live.example.org", 8443)
+    assert fake.last_connect == ("live.example.org", 1884)
+
+
+def test_default_is_official_broker_without_websocket_or_tls():
+    fake = FakeMqtt()
+    act, _, _ = make(mqtt_factory=lambda: fake)
+    assert (act._host, act._port) == ("mqtt.fm-funknetz.de", 1883)
+    tls = []
+    fake.tls_set = lambda *a, **k: tls.append(1)
+    act._setup_client()
+    assert tls == []
+
+
+def test_no_polling_code_left():
+    import fmnetweb.activity as A
+    src = Path(A.__file__).read_text(encoding="utf-8")
+    assert "live.json" not in src and "lastheard.json" not in src
+    assert not hasattr(A.NetActivity, "handle_live_json")
+
+
+def test_raising_callback_does_not_break_handle_mqtt():
+    def boom(a):
+        raise RuntimeError("Verbraucher kaputt")
+    act = NetActivity(boom, lambda l: None, Clock())
+    act.handle_mqtt("/server/statethr/1", _payload("start", "C3", "3"))
+    assert act.active()[0]["call"] == "C3"
+
+
+class SubMqtt(FakeMqtt):
+    def __init__(self):
+        super().__init__()
+        self.subs, self.unsubs = [], []
+
+    def subscribe(self, topic, *a, **k):
+        self.subs.append(topic)
+
+    def unsubscribe(self, topic, *a, **k):
+        self.unsubs.append(topic)
+
+
+async def test_extra_topics_subscribed_on_connect_and_dispatched():
+    fake = SubMqtt()
+    act, _, _ = make(mqtt_factory=lambda: fake)
+    got = []
+    act.add_handler("/server/state/nodes/", lambda t, p: got.append((t, p)))
+    act.subscribe("/server/state/nodes/DL1ABC")   # noch nicht verbunden: gemerkt
+    await act.start()
+    try:
+        await asyncio.sleep(0.05)
+        act._client = fake
+        act._on_connected(fake)
+        assert "/server/statethr/1" in fake.subs
+        assert "/server/state/nodes/DL1ABC" in fake.subs
+        act.subscribe("/server/state/activeTG/262")
+        assert fake.subs[-1] == "/server/state/activeTG/262"
+        act.unsubscribe("/server/state/activeTG/262")
+        assert fake.unsubs == ["/server/state/activeTG/262"]
+        act.dispatch("/server/state/nodes/DL1ABC", b"{}")
+        assert got == [("/server/state/nodes/DL1ABC", b"{}")]
+    finally:
+        await act.stop()

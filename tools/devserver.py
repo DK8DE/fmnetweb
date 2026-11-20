@@ -38,7 +38,7 @@ from fmnetweb import aprs as A  # noqa: E402
 from fmnetweb import config as C  # noqa: E402
 from fmnetweb.activity import NetActivity, TgNames  # noqa: E402
 from fmnetweb.app import Station  # noqa: E402
-from fmnetweb.stations import StationDirectory  # noqa: E402
+from fmnetweb.stations import StationDirectory, parse_node  # noqa: E402
 from fmnetweb.web import make_app  # noqa: E402
 
 DEV_DIR = ROOT / "tests" / "devtls"
@@ -117,14 +117,23 @@ class DevAprs(A.AprsBeacon):
 
 
 class DevStations(StationDirectory):
-    """Stationsverzeichnis mit fester Fake-Statusseite statt HTTP-Abruf."""
+    """Stationsverzeichnis mit festen Fake-Stationen statt MQTT."""
 
     def __init__(self, *args: Any, **kw: Any) -> None:
-        async def fetch(url: str) -> Any:
-            return FAKE_STATUS
-        kw["fetch"] = fetch
-        super().__init__(["fake://status"], **{k: v for k, v in kw.items()
-                                               if k != "urls"})
+        super().__init__(**kw)
+        self._dev_tg: Dict[str, int] = {}
+        for call, node in FAKE_STATUS["nodes"].items():
+            e = parse_node(node)
+            if e is not None:
+                self._dev_tg[call] = e.pop("tg", 0)
+                self._nodes[call] = e
+                self._lower.setdefault(call.lower(), call)
+
+    def attach(self, hub: Any) -> None:
+        pass
+
+    def on_tg(self, tg: Any) -> List[str]:
+        return sorted(c for c, t in self._dev_tg.items() if t and t == tg)
 
 
 class DevTgNames(TgNames):
