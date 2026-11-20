@@ -53,8 +53,26 @@ def test_validate_ports_must_differ():
 
 def test_validate_bad_callsign_and_ranges():
     _, errors = validate({"callsign": "x!", "scan_hold_s": 2, "max_tx_s": 601,
-                          "favorite_tgs": "0,5", "sw": ""})
-    assert {"callsign", "scan_hold_s", "max_tx_s", "favorite_tgs", "sw"} <= set(errors)
+                          "favorite_tgs": "0,5"})
+    assert {"callsign", "scan_hold_s", "max_tx_s", "favorite_tgs"} <= set(errors)
+
+
+def test_monitor_tgs_limited_to_net_rule():
+    # FM-Funknetz: max. 30 Monitor-TGs, 2 davon belegen die SSTV-TGs
+    ok, errors = validate({"callsign": "DL1ABC", "monitor_tgs": list(range(1, 29))})
+    assert ok is not None and len(ok.monitor_tgs) == 28
+    _, errors = validate({"callsign": "DL1ABC", "monitor_tgs": list(range(1, 30))})
+    assert "monitor_tgs" in errors and "28" in errors["monitor_tgs"]
+
+
+def test_load_truncates_too_many_monitor_tgs(tmp_path):
+    import json
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps({"callsign": "DL1ABC", "monitor_tgs": list(range(1, 41)),
+                                "sw": "SvxLink", "sw_ver": "24.02"}), encoding="utf-8")
+    cfg = load(path)
+    assert cfg.monitor_tgs == list(range(1, 29))
+    assert not hasattr(cfg, "sw")
 
 
 def test_save_is_atomic(tmp_path, monkeypatch):

@@ -27,6 +27,11 @@ _LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2})?$", re.IGNORECASE)
 _APRS_CALL_RE = APRS_CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$")
 _APRS_SYMBOL_TABLE = APRS_SYMBOL_TABLE = re.compile(r"^[/\\A-Z0-9]$")
 APRS_COMMENT_MAX = 43
+# Vorgabe des FM-Funknetzes: höchstens 30 Monitor-TGs je Station. FMNetWeb
+# überwacht die SSTV-TGs immer mit, sie zählen zu den 30 dazu.
+MONITOR_TGS_NET_MAX = 30
+MONITOR_TGS_RESERVED = 2  # SSTV-TGs 26599 und 265990 (app.SSTV_TGS)
+MONITOR_TGS_MAX = MONITOR_TGS_NET_MAX - MONITOR_TGS_RESERVED
 TXT_APRS_NEEDS_POS = "Für APRS wird eine Position benötigt"
 
 
@@ -63,8 +68,6 @@ class Config:
     web_password_hash: str = ""
     # Rufzeichen bei der Update-Prüfung an df6ax.de mitsenden (update.sh liest es)
     update_send_callsign: bool = True
-    sw: str = "SvxLink"
-    sw_ver: str = "24.02"
     # Server des FM-Funknetzes (Experten)
     live_server: str = "status.thueringen.link:443"   # MQTT über WebSocket (Jetzt aktiv)
     dashboard_url: str = "https://dashboard.fm-funknetz.de"  # TG-Namen, live.json, lastheard
@@ -123,6 +126,11 @@ def _from_file(raw: Dict[str, Any], path: Path) -> Config:
         pw_hash = str(pw_hash) if pw_hash else ""
     data = {k: v for k, v in raw.items()
             if k in _FIELDS and k not in ("callsign", "web_password_hash")}
+    mon = data.get("monitor_tgs")
+    if isinstance(mon, list) and len(mon) > MONITOR_TGS_MAX:
+        log.warning("Konfiguration %s: %d überwachte Talkgroups, erlaubt sind %d – "
+                    "die ersten %d bleiben.", path, len(mon), MONITOR_TGS_MAX, MONITOR_TGS_MAX)
+        data["monitor_tgs"] = mon[:MONITOR_TGS_MAX]
     defaults = Config()
     for _ in range(len(_FIELDS) + 1):
         try:
@@ -202,6 +210,15 @@ def _to_tg_list(value: Any, label: str) -> List[int]:
         if n not in out:
             out.append(n)
     return out
+
+
+def _to_monitor_tgs(value: Any) -> List[int]:
+    tgs = _to_tg_list(value, "Überwachte Talkgroups")
+    if len(tgs) > MONITOR_TGS_MAX:
+        raise ValueError("Höchstens %d überwachte Talkgroups (Vorgabe des FM-Funknetzes: "
+                         "%d, davon %d für SSTV)." % (MONITOR_TGS_MAX, MONITOR_TGS_NET_MAX,
+                                                      MONITOR_TGS_RESERVED))
+    return tgs
 
 
 def _to_servers(value: Any) -> List[str]:
@@ -421,7 +438,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("servers", _to_servers)
     run("port", lambda v: _to_int(v, 1, 65535, "Port"))
     run("default_tg", lambda v: _to_int(v, 1, _TG_MAX, "Standard-Talkgroup"))
-    run("monitor_tgs", lambda v: _to_tg_list(v, "Überwachte Talkgroups"))
+    run("monitor_tgs", _to_monitor_tgs)
     run("favorite_tgs", lambda v: _to_tg_list(v, "Favoriten"))
     run("buddies", _to_call_list)
     run("scan_hold_s", lambda v: _to_int(v, 3, 600, "Scan-Haltezeit"))
@@ -445,8 +462,6 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("aprs_symbol", _to_symbol)
     run("aprs_server", _to_hostport)
     run("update_send_callsign", _truthy)
-    run("sw", lambda v: _to_str(v, 64, "Software-Name", required=True))
-    run("sw_ver", lambda v: _to_str(v, 64, "Software-Version", required=True))
     run("live_server", lambda v: _to_hostport(v, "Live-Server", "status.thueringen.link:443"))
     run("dashboard_url", lambda v: _to_url(v, "Dashboard").rstrip("/"))
     run("status_urls", lambda v: _to_url_list(v, "Reflektor-Status"))

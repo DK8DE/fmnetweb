@@ -9,7 +9,7 @@
   const TEXT = ['port', 'callsign', 'default_tg', 'monitor_tgs', 'favorite_tgs', 'buddies',
     'scan_hold_s', 'max_tx_s', 'rx_buffer_ms', 'lat', 'lon', 'locator', 'qth',
     'sysop', 'website', 'aprs_callsign', 'aprs_interval_min', 'aprs_comment',
-    'aprs_symbol', 'aprs_server', 'web_port', 'ca_port', 'sw', 'sw_ver',
+    'aprs_symbol', 'aprs_server', 'web_port', 'ca_port',
     'live_server', 'dashboard_url', 'status_urls'];
   // Fehlerschlüssel des Dienstes -> Eingabefeld
   const FIELD_OF = { servers: 'server1' };
@@ -137,8 +137,8 @@
   // Zuletzt geladene (vom Dienst normalisierte) Einstellungen
   let current = null;
   // Änderungen hieran führen zur Neuanmeldung am Reflektor (wie in app.py)
-  const REFLECTOR_KEYS = ['servers', 'port', 'callsign', 'default_tg', 'sw', 'sw_ver'];
-  // Stationsinfos: werden ohne Neuanmeldung übertragen
+  const REFLECTOR_KEYS = ['servers', 'port', 'callsign', 'default_tg', 'monitor_tgs'];
+  // Stationsinfos: SvxLink übernimmt sie mit einem kurzen Neustart
   const INFO_KEYS = ['locator', 'lat', 'lon', 'qth', 'sysop', 'website'];
 
   function differs(a, b, keys) {

@@ -8,7 +8,7 @@ import pytest
 from fmnetweb import __version__
 from fmnetweb import aprs as A
 from fmnetweb.config import Config
-from tests.fake_reflector import wait_until
+from tests.helpers import wait_until
 
 
 class FakeAprsServer:

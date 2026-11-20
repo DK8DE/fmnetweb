@@ -51,7 +51,7 @@ TMPFILES_CONF=/etc/tmpfiles.d/fmnetweb.conf
 UPDATE_LOG=/var/log/fmnetweb-update.log
 RUN_DIR=/run/fmnetweb
 FALLBACK_PORT=8443
-APT_PACKAGES=(python3 python3-venv libopus0 openssl avahi-daemon curl ca-certificates iproute2 util-linux)
+APT_PACKAGES=(python3 python3-venv libopus0 openssl avahi-daemon curl ca-certificates iproute2 util-linux binutils)
 TLS_FILES=(ca.key ca.crt server.key server.crt)
 
 MODE=install
@@ -422,6 +422,19 @@ stage_app() {
     "$APP_DIR/venv/bin/python" -m compileall -q "$APP_DIR/app.new/fmnetweb" >/dev/null || true
 }
 
+# SvxLink hält die Verbindung zum FM-Funknetz (FMNetWeb ist nur die Oberfläche).
+# Die Distributionen liefern zu alte Versionen ohne Talkgroups/NodeInfo, darum
+# wird das originale SvxLink in der Version SVXLINK_TAG aus dem Quellcode gebaut.
+SVXLINK_TAG=24.02
+install_svxlink() {
+    if command -v svxlink >/dev/null 2>&1         && strings "$(command -v svxlink)" 2>/dev/null | grep -q "@$SVXLINK_TAG "; then
+        info "SvxLink $SVXLINK_TAG ist vorhanden"
+        return 0
+    fi
+    info "SvxLink $SVXLINK_TAG aus dem Originalcode bauen (auf einem Raspberry Pi ca. 20–40 Minuten)"
+    bash "$APP_DIR/app.new/install/build-svxlink.sh" "$SVXLINK_TAG"         || die "SvxLink konnte nicht gebaut werden (Protokoll: /var/log/fmnetweb-svxlink-build.log)."
+}
+
 make_certs() {
     local host ips san ip serial
     host="$(short_host)"
@@ -670,6 +683,7 @@ do_install() {
     create_user_and_dirs
     install_venv
     stage_app
+    install_svxlink
     make_certs
     choose_ports
     write_config

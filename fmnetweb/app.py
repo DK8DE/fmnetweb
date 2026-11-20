@@ -16,9 +16,9 @@ from . import config as C
 from .activity import NetActivity, TgNames
 from .aprs import AprsBeacon
 from .capture import SstvCapture
-from .reflector import ReflectorClient
 from .scanner import Scanner
 from .stations import StationDirectory, distance_km
+from .svxlink import SvxLinkClient
 from .txguard import TxGuard
 
 log = logging.getLogger(__name__)
@@ -33,13 +33,13 @@ HISTORY_LEN = 6  # Durchgänge je TG unter dem Display
 CONNECTED = "verbunden"
 RELEASED = "losgelassen"
 SSTV_TGS = (26599, 265990)  # SSTV-Bilder nur auf diesen TGs
+assert len(SSTV_TGS) == C.MONITOR_TGS_RESERVED  # zählen zu den 30 Monitor-TGs
 TXT_SSTV_TG = "SSTV nur auf TG 26599 oder 265990"
 TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %s"
 
 # Änderungen an diesen Feldern erfordern eine neue Reflektor-Anmeldung.
-_REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
-                     "sw", "sw_ver")
-# Stationsinfos: NodeInfo wird ohne Neuanmeldung erneut gesendet.
+_REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg")
+# Stationsinfos: NodeInfo (SvxLink liest sie beim Start neu ein).
 _INFO_FIELDS = ("locator", "lat", "lon", "qth", "sysop", "website")
 # Eigene Position: Entfernungen in den Listen neu berechnen.
 _POS_FIELDS = ("locator", "lat", "lon")
@@ -54,7 +54,7 @@ def _is_int(v: Any) -> bool:
 
 class Station:
     def __init__(self, cfg_path: Path, data_dir: Path,
-                 reflector_factory: Callable[..., Any] = ReflectorClient, *,
+                 reflector_factory: Callable[..., Any] = SvxLinkClient, *,
                  activity_factory: Callable[..., Any] = NetActivity,
                  tgnames_factory: Callable[[Path], Any] = TgNames,
                  aprs_factory: Callable[..., Any] = AprsBeacon,
@@ -74,7 +74,8 @@ class Station:
         # Rohmitschnitt des SSTV-Empfangs (aus; nur per Konfigdatei einschaltbar)
         self.capture: Optional[SstvCapture] = (
             SstvCapture(self.data_dir / "capture") if self.cfg.sstv_capture else None)
-        self.reflector = reflector_factory(self.cfg, self._on_reflector_event)
+        self.reflector = reflector_factory(self.cfg, self._on_reflector_event,
+                                           work_dir=self.data_dir / "svxlink")
         self.reflector.set_monitor(self._refl_monitor(self.cfg))
         self.scanner = Scanner(self.cfg.monitor_tgs, self.cfg.scan_hold_s,
                                self._scan_select, clock, net=self.cfg.scan_net,

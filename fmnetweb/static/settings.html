@@ -54,7 +54,7 @@
   <div class="field">
     <label for="monitor_tgs">Monitor-TGs</label>
     <input id="monitor_tgs" name="monitor_tgs" type="text" inputmode="numeric" placeholder="262, 31061">
-    <div class="help">Mit Komma trennen. Diese TGs erscheinen im Suchlauf.</div>
+    <div class="help">Mit Komma trennen. Diese TGs erscheinen im Suchlauf. Höchstens 28 – das FM-Funknetz erlaubt 30 Monitor-TGs, zwei davon belegen die SSTV-TGs.</div>
     <div class="field-error" data-for="monitor_tgs"></div>
   </div>
   <div class="field">
@@ -178,18 +178,6 @@
 
   <details class="expert">
     <summary>Experten</summary>
-    <div class="row2">
-      <div class="field">
-        <label for="sw">Software-Kennung (sw)</label>
-        <input id="sw" name="sw" type="text" spellcheck="false">
-        <div class="field-error" data-for="sw"></div>
-      </div>
-      <div class="field">
-        <label for="sw_ver">Version (swVer)</label>
-        <input id="sw_ver" name="sw_ver" type="text" spellcheck="false">
-        <div class="field-error" data-for="sw_ver"></div>
-      </div>
-    </div>
     <div class="field">
       <label for="ca_port">Zertifikats-Port (HTTP)</label>
       <input id="ca_port" name="ca_port" type="text" inputmode="numeric">
