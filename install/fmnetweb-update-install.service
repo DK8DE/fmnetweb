@@ -14,5 +14,6 @@ Type=oneshot
 # Installiert wird nur vom festen Server und nur mit passender Prüfsumme.
 ExecStartPre=/bin/rm -rf /var/lib/fmnetweb/update-request-install
 ExecStart=/opt/fmnetweb/update.sh install
-TimeoutStartSec=45min
+# Erstes Update auf 2.x baut SvxLink aus dem Quellcode (Pi 3: bis ca. 40 min)
+TimeoutStartSec=90min
 PrivateTmp=yes

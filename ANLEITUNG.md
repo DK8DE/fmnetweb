@@ -1,18 +1,20 @@
 # FMNetWeb – Anleitung
 
-Version 1.10.0 · Frank, DF6AX · Lamspringe  
+Version 2.0.0 · Frank, DF6AX · Lamspringe  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
 ## 1. Was ist FMNetWeb?
 
-FMNetWeb ist ein kleiner Dienst für den Raspberry Pi (oder einen Linux-PC), der sich wie ein Node (SvxLink V2) am FM-Funknetz anmeldet. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.
+FMNetWeb ist ein kleiner Dienst für den Raspberry Pi (oder einen Linux-PC), der über das originale SvxLink am FM-Funknetz angemeldet ist. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.
 
 Die Weboberfläche läuft in deinem eigenen Netz (WLAN/LAN).
 
+**So arbeitet FMNetWeb:** Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink (Version 24.02). FMNetWeb startet es selbst und ist die Bedienoberfläche dazu. Im Netz erscheint deine Station deshalb ehrlich als „SvxLink“; FMNetWeb nennt sich in den Stationsinfos nur zusätzlich als Oberfläche. Gesendet wird ausschließlich, solange du SENDEN gedrückt hältst (kein VOX). „Jetzt aktiv“, „Zuletzt gehört“ und das Auge kommen vom offiziellen MQTT des FM-Funknetzes.
+
 ## 2. Voraussetzungen
 
-- Raspberry Pi 3, 4 oder 5 oder ein Linux-PC mit Debian oder Ubuntu (mit Internetzugang und systemd).
+- Raspberry Pi 3, 4 oder 5 oder ein Linux-PC mit Debian oder Ubuntu (mit Internetzugang und systemd). Auf der SD-Karte sollten etwa 2 GB frei sein (SvxLink wird bei der Installation gebaut).
 - Zugang zum FM-Funknetz: Das Reflektor-Passwort (AUTH_KEY) bekommst du über ein Ticket unter ticket.fm-funknetz.de.
 - Ein eigenes Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App. Dieses Rufzeichen darf nicht gleichzeitig von einem Hotspot oder einem anderen Gerät benutzt werden, sonst wird die Anmeldung abgelehnt.
 - **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
@@ -41,7 +43,7 @@ Der Installer fragt nur zwei Dinge:
 
 **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
 
-Danach installiert er alle nötigen Pakete, richtet den Dienst ein und startet ihn. Das dauert auf einem Pi 3 einige Minuten. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
+Danach installiert er alle nötigen Pakete, baut SvxLink 24.02 aus dem Originalcode (github.com/sm0svx/svxlink), richtet den Dienst ein und startet ihn. SvxLink wird gebaut, weil die Paketquellen von Raspberry Pi OS nur eine zu alte Version ohne Talkgroups enthalten. Die erste Installation dauert deshalb auf einem Raspberry Pi etwa 20 bis 40 Minuten; das Protokoll des Baus steht in `/var/log/fmnetweb-svxlink-build.log`. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
 ## 5. Erster Aufruf
 
@@ -64,7 +66,7 @@ Die Verbindung ist verschlüsselt, das Zertifikat hat sich der Pi aber selbst au
 
 ## 6. Einstellungen
 
-Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speichern" werden sie übernommen; wo nötig, meldet sich FMNetWeb dabei neu am Reflektor an.
+Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speichern" werden sie übernommen. Ändern sich Reflektor, Rufzeichen, Monitor-TGs oder Stationsangaben, startet FMNetWeb SvxLink dabei kurz neu (etwa eine Sekunde ohne Verbindung).
 
 **Reflektor**
 
@@ -74,9 +76,9 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 
 **Sprechgruppen**
 
-- Standard-TG: die TG, die nach dem Start gewählt ist (Vorgabe 31061).
-- Monitor-TGs: TGs, die du zusätzlich mithörst (Vorgabe 262 und 31061).
-- Favoriten-TGs (Blättern): die TGs, durch die die Tasten ◀ TG und TG ▶ blättern (Vorgabe 31061, 262, 20, 9990).
+- Standard-TG: die TG, die nach dem Start gewählt ist (Vorgabe 262).
+- Monitor-TGs: TGs, die du zusätzlich mithörst (Vorgabe 262). Höchstens 28: Das FM-Funknetz erlaubt 30 Monitor-TGs je Station, zwei davon belegt FMNetWeb für die SSTV-TGs 26599 und 265990.
+- Favoriten-TGs (Blättern): die TGs, durch die die Tasten ◀ TG und TG ▶ blättern (Vorgabe 262 und 20).
 - Buddys (Rufzeichen): Stationen, über die du Bescheid wissen willst, mit Komma getrennt. Spricht ein Buddy auf einer anderen TG, erscheint über „Zuletzt gehört“ ein Hinweis mit Link zum Wechseln. Ein Rufzeichen ohne Zusatz (DL1ABC) gilt für alle Stationen dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L.
 
 **Betrieb**
@@ -142,7 +144,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - ★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um.
 - Buddys: In der Historie unter dem Display steht neben jeder fremden Station ein ☆. Antippen übernimmt das Rufzeichen in die Buddy-Liste (★), nochmal Antippen entfernt es. Spricht ein Buddy irgendwo im Netz, erscheint über „Zuletzt gehört“ der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. In „Jetzt aktiv“ sind Buddys mit ★ markiert.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
-- Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Zahl wird etwa jede Minute aktualisiert.
+- Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Liste kommt vom offiziellen MQTT des FM-Funknetzes und wird laufend aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
 - Suchlauf: wechselt über die Monitor-TGs oder, mit "Ganzes Netz" im Scanner, über alle aktiven TGs. Auf jeder TG bleibt er die eingestellte Haltezeit, gezählt ab dem Wechsel; danach geht es zur nächsten aktiven TG, sobald auf der aktuellen gerade niemand spricht. Ein laufendes QSO verlängert die Haltezeit nicht.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
@@ -236,7 +238,7 @@ EasyPal überträgt ein Bild nicht als Ton-Zeilen, sondern als Datei in einem di
   - Die Statuszeile zeigt Profil, Dauer und Dateigröße, z. B. „EasyPal · B · 16-QAM · RS2 · ~1:30 · 15,3 kB“. Passt das Bild nicht in die Zieldauer, steht dort der Grund, und „Senden“ bleibt gesperrt.
   - Nach „Senden“ kodiert FMNetWeb zuerst das Bild („Kodiere EasyPal …“), erst danach geht die Sendung los.
   - Die Wahl bleibt auf diesem Gerät gespeichert. Rufzeichen, Text und Kamera funktionieren wie bei den analogen Modi.
-  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen. Wird das Signal unterwegs über das Opus-Sprachprofil übertragen statt über das SSTV-Profil, kommt nur 4-QAM durch; 16- und 64-QAM brauchen den SSTV-Tonweg, den FMNetWeb selbst beim Senden benutzt.
+  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen. Den Ton kodiert SvxLink mit seinen Standardeinstellungen; ob 16- und 64-QAM darüber zuverlässig durchkommen, wird noch geprüft. Im Zweifel 4-QAM wählen.
 - „SSTV-Töne stumm“ gilt auch für EasyPal, solange ein EasyPal-Signal empfangen wird.
 
 **Bekannte Grenzen von EasyPal**
@@ -262,6 +264,9 @@ Jemand hat die Verbindung mit dem Ein/Aus-Knopf (⏻) neben dem Zahnrad getrennt
 
 **"Anmeldung abgelehnt"**
 Rufzeichen oder Reflektor-Passwort (AUTH_KEY) stimmen nicht. In den Einstellungen prüfen, Groß- und Kleinschreibung beachten und das Rufzeichen mit Zusatz eintragen.
+
+**"SvxLink ist nicht installiert"**
+SvxLink fehlt oder der Bau ist fehlgeschlagen. Den Installer noch einmal ausführen (`sudo bash install.sh`) und bei Fehlern `/var/log/fmnetweb-svxlink-build.log` ansehen.
 
 **"bereits angemeldet"**
 Das Rufzeichen wird gerade von einem anderen Gerät oder Hotspot benutzt. Ein eigenes Rufzeichen mit Zusatz verwenden (zum Beispiel -App), das sonst nirgends läuft. Nach dem Trennen des anderen Geräts dauert es manchmal eine Minute, bis es wieder frei ist.
@@ -291,6 +296,8 @@ Als APRS-Rufzeichen eines mit gültiger SSID (-1 bis -15) verwenden, nicht den A
 journalctl -u fmnetweb -f
 ```
 
+Die Meldungen von SvxLink stehen dort ebenfalls, mit „svxlink:“ davor.
+
 Dienst neu starten: `sudo systemctl restart fmnetweb`
 
 ## 9. Update und Deinstallation
@@ -299,7 +306,7 @@ Dienst neu starten: `sudo systemctl restart fmnetweb`
 
 **Update installieren:** Ist eine neue Version da, zeigt die Hauptseite einen kleinen Punkt am Zahnrad. Unter **Einstellungen → Über FMNetWeb** steht dann „Update verfügbar: …“. Ein Klick auf **Update installieren** und die Bestätigung im Dialog laden das Paket, prüfen seine Prüfsumme und installieren es. Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt; danach lädt die Seite von selbst neu. Mit **Nach Update suchen** lässt sich jederzeit sofort prüfen.
 
-Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in `/var/log/fmnetweb-update.log`.
+Beim ersten Update auf Version 2 wird SvxLink einmal gebaut (auf einem Pi 20 bis 40 Minuten); so lange läuft die alte Version weiter. Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in `/var/log/fmnetweb-update.log`.
 
 **Was übertragen wird:** Bei der Update-Prüfung übermittelt FMNetWeb an df6ax.de die Softwareversion, eine anonyme Geräte-ID (ein Prüfwert, aus dem sich das Gerät nicht ablesen lässt) und – sofern nicht abgeschaltet – das Rufzeichen. Das dient nur der Übersicht, wie viele Installationen welche Version nutzen. Das Rufzeichen lässt sich unter **Einstellungen → Über FMNetWeb** mit „Rufzeichen bei der Update-Prüfung mitsenden“ abschalten.
 
@@ -330,4 +337,4 @@ Den vollständigen Lizenztext enthalten die Datei LICENSE im Programmpaket und d
 
 **Amateurfunk-Hinweis:** Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.
 
-Das Protokoll orientiert sich an SvxLink (https://github.com/sm0svx/svxlink, GPL).
+Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink von Tobias Blomberg, SM0SVX (https://github.com/sm0svx/svxlink, GPL). FMNetWeb startet es als eigenen Prozess.
