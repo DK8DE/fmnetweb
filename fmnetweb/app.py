@@ -682,7 +682,7 @@ class Station:
     def _apply_endpoints(self, cfg: C.Config) -> bool:
         """Serveradressen an die Dienste; True, wenn NetActivity neu starten muss."""
         host, _, port = cfg.live_server.rpartition(":")
-        self.tgnames.url = cfg.dashboard_url.rstrip("/") + "/tgdb.php"
+        self.tgnames.url = cfg.dashboard_url.rstrip("/") + "/tgdb_list.txt"
         return self.activity.set_endpoints(host, int(port))
 
     async def apply_config(self, cfg: C.Config) -> None:

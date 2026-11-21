@@ -1376,7 +1376,7 @@ async def test_connection_test_reports_link_off(env):
 async def test_server_addresses_reach_services(env):
     st = env.station
     assert st.activity.endpoints[-1] == ("mqtt.fm-funknetz.de", 1883)
-    assert st.tgnames.url == "https://dashboard.fm-funknetz.de/tgdb.php"
+    assert st.tgnames.url == "https://dashboard.fm-funknetz.de/tgdb_list.txt"
     assert st.stations.hub is st.activity       # Stationsdaten über dasselbe MQTT
 
 
@@ -1399,7 +1399,7 @@ async def test_changed_server_addresses_restart_activity(env):
     await st.apply_config(cfg)
     assert st.activity.endpoints[-1] == ("mqtt.example.org", 8883)
     assert st.activity.starts == starts + 1 and st.activity.running
-    assert st.tgnames.url == "https://dash.example.org/tgdb.php"
+    assert st.tgnames.url == "https://dash.example.org/tgdb_list.txt"
     assert st.snapshot()["chat_url"] == ""
     await st.apply_config(cfg)            # unverändert: kein Neustart
     assert st.activity.starts == starts + 1

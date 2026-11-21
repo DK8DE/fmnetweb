@@ -138,7 +138,7 @@ async def test_tgnames_refresh_and_formats(tmp_path):
     async def h(_):
         return web.Response(text=state["body"], content_type="application/json")
 
-    app.router.add_get("/tgdb.php", h)
+    app.router.add_get("/tgdb_list.txt", h)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -146,7 +146,7 @@ async def test_tgnames_refresh_and_formats(tmp_path):
     port = site._server.sockets[0].getsockname()[1]
     try:
         cache = tmp_path / "sub" / "tg.json"
-        n = TgNames(cache, url=f"http://127.0.0.1:{port}/tgdb.php")
+        n = TgNames(cache, url=f"http://127.0.0.1:{port}/tgdb_list.txt")
         assert n.name(262) == ""
         await n.refresh()
         assert cache.exists() and n.name(262) != "" and n.name(999999999) == ""
@@ -160,13 +160,13 @@ async def test_tgnames_refresh_and_formats(tmp_path):
 async def test_tgnames_cache_survives_fetch_error(tmp_path):
     cache = tmp_path / "tg.json"
     cache.write_text(json.dumps({"262": "Deutschland"}), encoding="utf-8")
-    n = TgNames(cache, url="http://127.0.0.1:1/tgdb.php")
+    n = TgNames(cache, url="http://127.0.0.1:1/tgdb_list.txt")
     n.load_cache()
     assert n.name(262) == "Deutschland"
     await n.refresh()
     assert n.name(262) == "Deutschland"
     assert json.loads(cache.read_text(encoding="utf-8")) == {"262": "Deutschland"}
-    n2 = TgNames(cache, url="http://127.0.0.1:1/tgdb.php")
+    n2 = TgNames(cache, url="http://127.0.0.1:1/tgdb_list.txt")
     assert n2.name(262) == "Deutschland"
 
 

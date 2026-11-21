@@ -22,10 +22,10 @@ HTTP_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
 class TgNames:
-    """Talkgroup-Namen aus tgdb.php mit lokalem Cache."""
+    """Talkgroup-Namen aus der offiziellen Liste tgdb_list.txt (JSON) mit lokalem Cache."""
 
     def __init__(self, cache_path: Path,
-                 url: str = "https://dashboard.fm-funknetz.de/tgdb.php"):
+                 url: str = "https://dashboard.fm-funknetz.de/tgdb_list.txt"):
         self.cache_path = Path(cache_path)
         self.url = url
         self._names: Dict[int, str] = {}
@@ -67,7 +67,8 @@ class TgNames:
             async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as s:
                 async with s.get(self.url) as r:
                     r.raise_for_status()
-                    text = await r.text()
+                    # text/plain ohne charset: selbst als UTF-8 dekodieren
+                    text = (await r.read()).decode("utf-8", "replace")
             names = self._parse(json.loads(text))
             if not names:
                 raise ValueError("leere TG-Liste")

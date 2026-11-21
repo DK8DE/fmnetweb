@@ -75,7 +75,7 @@ class Config:
     # Server des FM-Funknetzes (Experten)
     # Offizielles MQTT des FM-Funknetzes: Jetzt aktiv, Zuletzt gehört, Auge
     live_server: str = LIVE_SERVER_DEFAULT
-    dashboard_url: str = "https://dashboard.fm-funknetz.de"  # nur TG-Namen (tgdb.php)
+    dashboard_url: str = "https://dashboard.fm-funknetz.de"  # nur TG-Namen (tgdb_list.txt)
     chat_url: str = "https://chat.fm-funknetz.de/"     # leer = kein Chat-Reiter
 
 
