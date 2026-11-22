@@ -4,7 +4,7 @@
  * (in Node testbar). Die Ansicht (Senden-Teil von sstv.js) liest und schreibt nur die Felder.
  * Vorlage: Senden-Teil von sstv.js (Statuszeile, Sperren) und Spec §6.3.
  *
- * Einstellungen {mode: 'A'|'B'|'E', qam: 4|16|64, rs: 0..4, size: '320x240'|'640x496', target: 60|90|120|180},
+ * Einstellungen {mode: 'A'|'B'|'E', qam: 4|16, rs: 0..4, size: '320x240'|'640x496', target: 60|90|120|180},
  *   als JSON unter localStorage 'fmnw-sstv-drm'. Bandbreite 2,5 kHz, Schutz High und langer Interleaver sind fest.
  * load(str) -> Einstellungen (Unbekanntes fällt auf DEFAULTS), dump(s) -> str, profile(s) -> DRM-Profil,
  * label(s) -> 'B · 16-QAM · RS2', kB(n) -> '15,2 kB', summary(s, fit) -> '<Profil> · ~m:ss · xx,x kB',
@@ -18,7 +18,8 @@
 
   // Controller: Zieldauer 90 s statt 60 s (60 s reichen im Standardprofil mit RS2 nur für etwa 10 kB JPEG)
   const DEFAULTS = { mode: 'B', qam: 16, rs: 2, size: '320x240', target: 90 };
-  const CHOICES = { mode: ['A', 'B', 'E'], qam: [4, 16, 64], rs: [0, 1, 2, 3, 4], size: ['320x240', '640x496'],
+  // 64-QAM wird nicht mehr angeboten (kommt über den Opus-Kanal nicht zuverlässig an); empfangen wird es weiterhin
+  const CHOICES = { mode: ['A', 'B', 'E'], qam: [4, 16], rs: [0, 1, 2, 3, 4], size: ['320x240', '640x496'],
                     target: [60, 90, 120, 180] };
   const SIZES = { '320x240': { width: 320, height: 240 }, '640x496': { width: 640, height: 496 } };
 

@@ -14,7 +14,7 @@ def test_defaults_and_choices():
     r = _js("out({ d: V.DEFAULTS, c: V.CHOICES, s: V.SIZES, p: V.profile(V.DEFAULTS) });")
     # Controller: Zieldauer 90 s statt 60 s; 16-QAM bleibt Voreinstellung
     assert r["d"] == {"mode": "B", "qam": 16, "rs": 2, "size": "320x240", "target": 90}
-    assert r["c"] == {"mode": ["A", "B", "E"], "qam": [4, 16, 64], "rs": [0, 1, 2, 3, 4],
+    assert r["c"] == {"mode": ["A", "B", "E"], "qam": [4, 16], "rs": [0, 1, 2, 3, 4],
                       "size": ["320x240", "640x496"], "target": [60, 90, 120, 180]}
     assert r["s"] == {"320x240": {"width": 320, "height": 240}, "640x496": {"width": 640, "height": 496}}
     # Bandbreite 2,5 kHz, Schutz High, langer Interleaver fest
@@ -27,13 +27,15 @@ const ok = { mode: 'E', qam: 4, rs: 0, size: '640x496', target: 120 };
 out({
   none: V.load(null), junk: V.load('{kaputt'), arr: V.load('[1,2]'),
   bad: V.load(JSON.stringify({ mode: 'C', qam: 32, rs: 7, size: '1x1', target: 45 })),
-  strs: V.load(JSON.stringify({ mode: 'A', qam: '64', rs: '3', size: '640x496', target: '180' })),
+  strs: V.load(JSON.stringify({ mode: 'A', qam: '4', rs: '3', size: '640x496', target: '180' })),
+  old64: V.load(JSON.stringify({ mode: 'A', qam: 64, rs: 2, size: '320x240', target: 90 })),
   old30: V.load(JSON.stringify({ mode: 'B', qam: 16, rs: 2, size: '320x240', target: 30 })),
   round: V.load(V.dump(ok)),
 });""")
     d = {"mode": "B", "qam": 16, "rs": 2, "size": "320x240", "target": 90}
     assert r["none"] == d and r["junk"] == d and r["arr"] == d and r["bad"] == d
-    assert r["strs"] == {"mode": "A", "qam": 64, "rs": 3, "size": "640x496", "target": 180}
+    assert r["strs"] == {"mode": "A", "qam": 4, "rs": 3, "size": "640x496", "target": 180}
+    assert r["old64"]["qam"] == 16   # früher wählbares 64-QAM fällt auf die Voreinstellung
     assert r["old30"]["target"] == 90   # früher wählbare 30 s fallen auf die Voreinstellung
     assert r["round"] == {"mode": "E", "qam": 4, "rs": 0, "size": "640x496", "target": 120}
 
@@ -53,12 +55,12 @@ out({ l1: V.label(V.DEFAULTS), l2: V.label({ mode: 'E', qam: 4, rs: 0, size: '32
 
 def test_fit_options_use_target_and_max_tx_time():
     r = _js("""
-out({ a: V.fitOptions(V.DEFAULTS, 300, 5), b: V.fitOptions({ mode: 'A', qam: 64, rs: 4, size: '320x240', target: 60 }, 50, 5),
+out({ a: V.fitOptions(V.DEFAULTS, 300, 5), b: V.fitOptions({ mode: 'A', qam: 4, rs: 4, size: '320x240', target: 60 }, 50, 5),
       c: V.fitOptions(V.DEFAULTS, undefined, 5) });""")
     assert r["a"] == {"profile": {"mode": "B", "so": 1, "qam": 16, "prot": 0, "longIl": True}, "rs": 2,
                       "targetS": 90, "maxS": 295}
     assert r["b"]["rs"] == 4 and r["b"]["targetS"] == 60 and r["b"]["maxS"] == 45
-    assert r["b"]["profile"]["mode"] == "A" and r["b"]["profile"]["qam"] == 64
+    assert r["b"]["profile"]["mode"] == "A" and r["b"]["profile"]["qam"] == 4
     assert r["c"]["maxS"] is None   # unbekannt: JSON-null (Infinity), nur Zieldauer begrenzt
 
 

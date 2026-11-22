@@ -1483,7 +1483,7 @@ def test_index_has_easypal_send():
         return re.findall(r'<option value="([^"]*)"( selected)?>([^<]*)</option>', m.group(1))
 
     assert [v for v, _, _ in opts("sstv-drm-mode")] == ["A", "B", "E"]
-    assert [(v, t) for v, _, t in opts("sstv-drm-qam")] == [("4", "4-QAM (robust)"), ("16", "16-QAM"), ("64", "64-QAM")]
+    assert [(v, t) for v, _, t in opts("sstv-drm-qam")] == [("4", "4-QAM (robust)"), ("16", "16-QAM")]
     assert [(v, t) for v, _, t in opts("sstv-drm-rs")] == [("0", "keine"), ("1", "RS1"), ("2", "RS2"), ("3", "RS3"), ("4", "RS4")]
     assert [v for v, _, _ in opts("sstv-drm-size")] == ["320x240", "640x496"]
     assert [v for v, _, _ in opts("sstv-drm-target")] == ["60", "90", "120", "180"]

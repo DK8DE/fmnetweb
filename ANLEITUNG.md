@@ -232,13 +232,13 @@ EasyPal überträgt ein Bild nicht als Ton-Zeilen, sondern als Datei in einem di
 - Späteinstieg: Schaltest du mitten in eine Sendung hinein, sammelt FMNetWeb die Segmente ab da. Hat die Gegenstation mit Fehlerschutz (RS1 bis RS4) gesendet, wird das Bild trotzdem vollständig, solange nicht zu viel fehlt (bei RS2 bis etwa ein Fünftel der Segmente). Ohne Fehlerschutz braucht es alle Segmente. Reicht es nicht, steht in der Statuszeile „EasyPal-Bild unvollständig (x/N Segmente)“; ein Teilbild wird nicht gezeigt und es gibt keinen Galerie-Eintrag. Ein Bild, das schon empfangen wurde, meldet die Statuszeile mit „Bild schon empfangen“.
 - Bildformate beim Empfang: JPEG und JPEG 2000 (JP2 und J2K).
 - Senden: In der Modusliste steht unter der Gruppe „Digital“ der Eintrag „EasyPal“. Darunter erscheint ein kleines Profilfeld:
-  - Modus (A, B, E), QAM („4-QAM (robust)“, 16-QAM, 64-QAM) und Fehlerschutz (keine, RS1 bis RS4). Voreinstellung: B · 2,5 kHz · 16-QAM · High · lang · RS2. Bandbreite 2,5 kHz, Schutz High und langer Interleaver sind fest.
+  - Modus (A, B, E), QAM („4-QAM (robust)“, 16-QAM) und Fehlerschutz (keine, RS1 bis RS4). Voreinstellung: B · 2,5 kHz · 16-QAM · High · lang · RS2. Bandbreite 2,5 kHz, Schutz High und langer Interleaver sind fest.
   - Bild: 320×240 (Voreinstellung) oder 640×496.
   - Zieldauer: 60, 90, 120 oder 180 s, voreingestellt 90 s. FMNetWeb wählt die JPEG-Qualität so, dass die Sendung nicht länger dauert. Die Zieldauer wirkt höchstens bis zur maximalen Sendezeit der Station minus 5 Sekunden.
   - Die Statuszeile zeigt Profil, Dauer und Dateigröße, z. B. „EasyPal · B · 16-QAM · RS2 · ~1:30 · 15,3 kB“. Passt das Bild nicht in die Zieldauer, steht dort der Grund, und „Senden“ bleibt gesperrt.
   - Nach „Senden“ kodiert FMNetWeb zuerst das Bild („Kodiere EasyPal …“), erst danach geht die Sendung los.
   - Die Wahl bleibt auf diesem Gerät gespeichert. Rufzeichen, Text und Kamera funktionieren wie bei den analogen Modi.
-  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen. Den Ton kodiert SvxLink mit seinen Standardeinstellungen; ob 16- und 64-QAM darüber zuverlässig durchkommen, wird noch geprüft. Im Zweifel 4-QAM wählen.
+  - Tipp: Bei schwachen Wegen 4-QAM (robust) mit 180 s Zieldauer wählen. Den Ton kodiert SvxLink mit seinen Standardeinstellungen; ob 16-QAM darüber zuverlässig durchkommt, wird noch geprüft; 64-QAM kam nicht zuverlässig an und wird deshalb nicht mehr angeboten. Im Zweifel 4-QAM wählen.
 - „SSTV-Töne stumm“ gilt auch für EasyPal, solange ein EasyPal-Signal empfangen wird.
 
 **Bekannte Grenzen von EasyPal**
