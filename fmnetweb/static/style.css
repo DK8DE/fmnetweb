@@ -109,15 +109,12 @@ button, input, select { font: inherit; color: inherit; }
 }
 .gear-icon {
   display: block;
-  width: 20px;
-  height: 20px;
-  overflow: visible;
+  width: 22px;
+  height: 22px;
 }
 .gear-icon path {
   fill: #2ea0dc;
-  stroke: #a9daf6;
-  stroke-width: 3.2;
-  stroke-linejoin: round;
+  stroke: none;
 }
 /* Sprachwahl, Trennen und Einstellungen rechts in der Kopfzeile */
 .head .lang-switch { margin-left: auto; }
