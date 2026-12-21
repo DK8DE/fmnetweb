@@ -794,7 +794,8 @@ html, body {
 
 .app #hist,
 .app .active-card,
-.app #lh {
+.app #lh,
+.app #mon {
   background: var(--skin-panel);
   border: 1px solid var(--skin-line);
   border-radius: 8px;
@@ -885,6 +886,17 @@ html, body {
 .app #lh .lh-sub,
 .app #lh .empty { color: var(--skin-muted); }
 .app #lh .lh-row:hover { background: var(--skin-hover); }
+.app #mon { padding: 8px 10px; }
+.app #mon summary {
+  color: var(--skin-text);
+  font-weight: 700;
+}
+.app #monitor li {
+  border-bottom-color: var(--skin-line);
+  color: var(--skin-text);
+}
+.app #monitor .grow { color: var(--skin-muted); }
+.app #monitor li:hover { background: var(--skin-hover); }
 .band-card.band-wide #display.skin-ctrl-display,
 .band-card.band-wide #display.skin-ctrl-display .d-tg,
 .band-card.band-wide #display.skin-ctrl-display .d-name,

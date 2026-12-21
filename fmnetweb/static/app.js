@@ -761,7 +761,11 @@
 
   function renderMonitor() {
     const mon = st && Array.isArray(st.monitor) ? st.monitor : [];
-    $('mon-sum').textContent = mon.length ? 'Monitor: ' + mon.join(' · ') : 'Monitor: –';
+    const monBox = $('mon');
+    // Aufgeklappt steht nur die Liste da, die Nummern bleiben der zugeklappten Zeile.
+    $('mon-sum').textContent = monBox && monBox.open
+      ? 'Monitor'
+      : (mon.length ? 'Monitor: ' + mon.join(' · ') : 'Monitor: –');
     const ul = $('monitor');
     ul.textContent = '';
     for (const tg of mon) {
@@ -1341,6 +1345,8 @@
     }
     lh.addEventListener('toggle', apply);
     apply();
+    const mon = $('mon');
+    if (mon) mon.addEventListener('toggle', renderMonitor);
     // Hinweise per Tippen schließen
     $('notice').addEventListener('click', () => $('notice').classList.add('hidden'));
     $('mic-error').addEventListener('click', () => showMicError(false));

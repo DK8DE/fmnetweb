@@ -318,6 +318,25 @@ details.more[open] summary { color: var(--text); }
 .plain li:last-child { border-bottom: 0; }
 .plain .mono { font-family: var(--mono); font-size: 13px; flex: none; }
 .plain .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+/* Monitor aufgeklappt: nur die Liste, im gleichen Kasten wie die anderen Listen */
+.app #mon {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 4px 8px;
+}
+.app #mon summary {
+  color: var(--text);
+  font-weight: bold;
+}
+#favs { display: none; }
+#monitor { margin: 2px 0 4px; }
+#monitor li {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 4px;
+}
+#monitor li:last-child { border-bottom: 0; }
+#monitor .grow { color: var(--muted); }
 .muted { color: var(--muted); }
 
 /* --- Ton noch gesperrt --- */
