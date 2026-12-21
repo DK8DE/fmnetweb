@@ -888,7 +888,7 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 }
 #sstv-cam-bar select:not(.hidden) { flex: 1 1 100%; }
 
-/* Sprachumschalter (Flaggen): aktiv farbig, sonst im Design-Ton ausgegraut, ohne Rahmen */
+/* Sprachumschalter (Flaggen): aktiv farbig mit Rahmen, sonst im Design-Ton ausgegraut */
 .lang-switch { display: inline-flex; gap: 6px; flex: none; align-items: center; }
 .lang-flag {
   position: relative;
@@ -921,7 +921,10 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   opacity: 0.9;
   pointer-events: none;
 }
-.lang-flag.active { opacity: 1; }
+.lang-flag.active {
+  opacity: 1;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text, #d0d0d0) 70%, transparent);
+}
 .lang-flag:not(.active):hover svg { opacity: 0.9; }
 .topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
