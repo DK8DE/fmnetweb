@@ -164,6 +164,10 @@
       }
     });
     wrap.appendChild(input);
+    const cap = document.createElement('span');
+    cap.className = 'f-mon-label';
+    cap.textContent = 'Monitor';
+    wrap.appendChild(cap);
     const edit = li.querySelector('.f-edit');
     if (edit) li.insertBefore(wrap, edit);
     else li.appendChild(wrap);
@@ -192,21 +196,6 @@
       }
     });
     li.appendChild(rm);
-  }
-
-  function ensureFavListHead() {
-    const list = document.getElementById('fav-list');
-    if (!list || document.getElementById('fav-list-head')) return;
-    const head = document.createElement('div');
-    head.id = 'fav-list-head';
-    head.className = 'fav-list-head';
-    const cols = ['TG', 'Bezeichnung', 'Monitor', 'Name', 'Entf.'];
-    for (const t of cols) {
-      const s = document.createElement('span');
-      s.textContent = t;
-      head.appendChild(s);
-    }
-    list.parentNode.insertBefore(head, list);
   }
 
   async function addFavorite() {
@@ -367,7 +356,6 @@
     if (decorateFavs.busy) return;
     const list = document.getElementById('fav-list');
     if (!list) return;
-    ensureFavListHead();
     decorateFavs.busy = true;
     try {
     for (const li of list.querySelectorAll('li')) {
@@ -381,7 +369,7 @@
         const edit = document.createElement('button');
         edit.type = 'button';
         edit.className = 'f-edit';
-        edit.textContent = 'Name';
+        edit.textContent = 'Ändern';
         edit.title = 'Namen für TG ' + tg + ' eintragen';
         edit.addEventListener('click', (e) => {
           e.preventDefault();

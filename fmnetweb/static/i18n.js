@@ -85,6 +85,7 @@
     'Entfernen': 'Remove',
     'kein Name': 'no name',
     'Name': 'Name',
+    'Ändern': 'Change',
     'Speichern fehlgeschlagen': 'Save failed',
     'Name konnte nicht gespeichert werden.': 'Could not save name.',
     'Oberfläche': 'Appearance',

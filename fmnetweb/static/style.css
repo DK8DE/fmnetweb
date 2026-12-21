@@ -965,35 +965,28 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 
 /* Favoriten speichern und eigene TG-Namen */
 #k-fav-add { white-space: nowrap; }
-#fav-dialog .fav-list-head,
+#fav-dialog .fav-list { padding: 4px 8px 10px; }
 .fav-list li.fav-row {
   display: grid;
-  grid-template-columns: 5.2em minmax(0, 1fr) 3.2rem 4.2rem 5.4rem;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "main main main"
+    "mon edit rm";
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+  padding: 8px 2px 10px;
 }
-#fav-dialog .fav-list-head {
-  padding: 4px 0 6px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-#fav-dialog .fav-list-head span:nth-child(3),
-#fav-dialog .fav-list-head span:nth-child(4),
-#fav-dialog .fav-list-head span:nth-child(5) { text-align: center; }
 .fav-list li.fav-row { list-style: none; }
 .fav-list li.fav-row > button[data-tg] {
-  grid-column: 1 / 3;
+  grid-area: main;
   display: flex;
   align-items: baseline;
   gap: 10px;
   width: 100%;
   min-width: 0;
-  min-height: 46px;
-  padding: 8px 10px 8px 0;
+  min-height: 40px;
+  padding: 4px 2px;
   border: 0;
   background: none;
   color: inherit;
@@ -1006,51 +999,58 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .fav-list li.fav-row:has(.f-edit-box) > button[data-tg] { display: none; }
 .fav-list .f-name.missing { font-style: italic; }
 .fav-list .f-mon-wrap {
-  grid-column: 3;
+  grid-area: mon;
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 46px;
-  border-left: 1px solid var(--line);
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
   cursor: pointer;
 }
 .fav-list .f-mon-wrap input.f-mon { width: 18px; height: 18px; margin: 0; cursor: pointer; }
-.fav-list .f-edit { grid-column: 4; }
-.fav-list .f-rm { grid-column: 5; }
+.fav-list .f-mon-label { font-size: 14px; }
+.fav-list .f-edit { grid-area: edit; }
+.fav-list .f-rm { grid-area: rm; }
 .fav-list li.fav-row:has(.f-edit-box) .f-mon-wrap,
 .fav-list li.fav-row:has(.f-edit-box) .f-edit,
 .fav-list li.fav-row:has(.f-edit-box) .f-rm { display: none; }
 .fav-list .f-edit,
 .fav-list .f-rm,
 .fav-list .f-save {
-  min-height: 46px;
-  padding: 8px 6px;
-  border: 0;
-  border-left: 1px solid var(--line);
-  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--btn);
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
   text-align: center;
+  white-space: nowrap;
 }
 .fav-list .f-rm { color: var(--bad); }
 .fav-list .f-edit-box {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  padding: 6px 8px;
+  padding: 4px 0;
   font-size: 16px;
 }
 .fav-list .f-edit-box .f-tg {
-  flex: none;
+  flex: 1 1 100%;
   font-family: var(--mono);
   font-weight: bold;
   min-width: 5.5em;
 }
 .fav-list .f-edit-box input {
-  flex: 1 1 auto;
+  flex: 1 1 100%;
   min-width: 0;
   min-height: 36px;
   border: 1px solid var(--line);
