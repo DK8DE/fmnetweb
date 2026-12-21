@@ -880,9 +880,16 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .seg .sstv-mini:first-child { border-radius: 7px 0 0 7px; }
 .seg .sstv-mini:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 
-/* Kamera als SSTV-Bildquelle: Livebild an der Stelle der Vorschau */
+/* Kamera als SSTV-Bildquelle: Livebild an der Stelle der Vorschau.
+   .btn ist sonst 100 % breit; zwei Knöpfe nebeneinander würden sonst aus der Karte ragen. */
 #sstv-cam-video { aspect-ratio: 4 / 3; object-fit: cover; }
-#sstv-cam-bar .btn { flex: 0 0 auto; }
+#sstv-cam-bar { flex-wrap: wrap; }
+#sstv-cam-bar .btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+#sstv-cam-bar select:not(.hidden) { flex: 1 1 100%; }
 
 /* Sprachumschalter (Flaggen) */
 .lang-switch { display: inline-flex; gap: 4px; flex: none; align-items: center; }
