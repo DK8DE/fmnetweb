@@ -150,6 +150,7 @@
     'Monitor:': 'Monitor:',
     'Monitor: –': 'Monitor: –',
     'Monitor-TGs': 'Monitor TGs',
+    'Empfang auf diese TG stellen': 'Listen on this TG',
     'nicht verbunden': 'not connected',
     'Nicht verbunden': 'Not connected',
     'Verbindung ausgeschaltet': 'Connection switched off',

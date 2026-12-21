@@ -761,15 +761,21 @@
 
   function renderMonitor() {
     const mon = st && Array.isArray(st.monitor) ? st.monitor : [];
-    const monBox = $('mon');
-    // Aufgeklappt steht nur die Liste da, die Nummern bleiben der zugeklappten Zeile.
     $('mon-sum').textContent = 'Monitor';
     const ul = $('monitor');
     ul.textContent = '';
+    const cur = st ? st.tg : null;
     for (const tg of mon) {
       const li = el('li');
-      li.appendChild(el('span', 'mono', 'TG ' + tg));
-      li.appendChild(el('span', 'grow', tgName(tg)));
+      const b = el('button', 'mon-row');
+      b.type = 'button';
+      b.dataset.tg = String(tg);
+      b.title = 'Empfang auf diese TG stellen';
+      b.setAttribute('aria-label', 'Empfang auf diese TG stellen');
+      b.classList.toggle('on', tg === cur);
+      b.appendChild(el('span', 'mono', 'TG ' + tg));
+      b.appendChild(el('span', 'grow', tgName(tg)));
+      li.appendChild(b);
       ul.appendChild(li);
     }
     const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
@@ -1259,6 +1265,13 @@
     $('active').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-tg]');
       if (b) send({ cmd: 'select_tg', tg: Number(b.dataset.tg) });
+    });
+    $('monitor').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tg]');
+      if (!b) return;
+      const tg = Number(b.dataset.tg);
+      if (st && st.tg === tg) return;
+      send({ cmd: 'select_tg', tg: tg });
     });
 
   }

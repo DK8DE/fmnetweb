@@ -897,6 +897,7 @@ html, body {
 }
 .app #monitor .grow { color: var(--skin-muted); }
 .app #monitor li:hover { background: var(--skin-hover); }
+.app #monitor .mon-row.on { color: var(--skin-accent); }
 .band-card.band-wide #display.skin-ctrl-display,
 .band-card.band-wide #display.skin-ctrl-display .d-tg,
 .band-card.band-wide #display.skin-ctrl-display .d-name,
