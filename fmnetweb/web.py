@@ -31,6 +31,14 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 LICENSE_FILE = Path(__file__).resolve().parent.parent / "LICENSE"
+SKIN_ORDER = ("original", "gruen", "blau", "orange")
+SKIN_META = {
+    "original": {"id": "original", "name": "Original", "name_en": "Original", "layout": False},
+    "gruen": {"id": "gruen", "name": "Grün", "name_en": "Green", "layout": True},
+    "blau": {"id": "blau", "name": "Blau", "name_en": "Blue", "layout": True},
+    "orange": {"id": "orange", "name": "Orange", "name_en": "Orange", "layout": True},
+}
+CUSTOM_TG_NAME_MAX = 40
 # Update (F7): update.sh (root) schreibt den Status; der Dienst legt nur
 # Anforderungsdateien in sein Datenverzeichnis, die systemd-.path-Units auslösen.
 UPDATE_STATUS_FILE = Path("/run/fmnetweb/update-status.json")
@@ -72,6 +80,71 @@ def load_secret(data_dir: Path) -> bytes:
         fh.write(data)
     os.replace(str(tmp), str(path))
     return data
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def custom_tg_load(data_dir: Path) -> dict:
+    data = _read_json(Path(data_dir) / "custom-tg-names.json")
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for key, value in data.items():
+        try:
+            tg = int(key)
+        except (TypeError, ValueError):
+            continue
+        name = str(value or "").strip()
+        if 1 <= tg <= 99999999 and name:
+            out[str(tg)] = name[:CUSTOM_TG_NAME_MAX]
+    return out
+
+
+def custom_tg_save(data_dir: Path, names: dict) -> None:
+    _write_json(Path(data_dir) / "custom-tg-names.json", names)
+
+
+def skin_active(data_dir: Path) -> str:
+    data = _read_json(Path(data_dir) / "skin.json")
+    chosen = str(data.get("id") or "") if isinstance(data, dict) else ""
+    return chosen if chosen in SKIN_META else "original"
+
+
+def render_page(name: str, data_dir: Path) -> str:
+    html = (STATIC_DIR / name).read_text(encoding="utf-8")
+    skin = skin_active(data_dir)
+    meta = SKIN_META[skin]
+    html = html.replace('<html lang="de">', '<html lang="de" data-skin="%s">' % skin, 1)
+    extra_head = ""
+    extra_body = ""
+    if name == "index.html":
+        if meta["layout"]:
+            extra_head += '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
+            extra_body += '<script src="/static/layout.js"></script>\n'
+        else:
+            extra_body += '<script src="/static/extras.js"></script>\n'
+    elif name == "settings.html":
+        extra_body += '<script src="/static/settings_skin.js"></script>\n'
+        if meta["layout"]:
+            extra_head += '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
+            extra_body += '<script src="/static/settings_layout.js"></script>\n'
+    if extra_head:
+        html = html.replace("</head>", extra_head + "</head>", 1)
+    if extra_body:
+        html = html.replace("</body>", extra_body + "</body>", 1)
+    return html
 
 
 def _sig(secret: bytes, expiry: int, pw_hash: str) -> str:
@@ -278,9 +351,10 @@ def make_app(station: Any, cfg: C.Config, *,
         raise resp
 
     def page(name: str) -> Callable[[web.Request], Any]:
-        async def handler(request: web.Request) -> web.FileResponse:
-            return web.FileResponse(STATIC_DIR / name,
-                                    headers={"Cache-Control": "no-cache"})
+        async def handler(request: web.Request) -> web.Response:
+            return web.Response(text=render_page(name, station.data_dir),
+                                content_type="text/html", charset="utf-8",
+                                headers={"Cache-Control": "no-cache"})
         return handler
 
     async def settings_get(request: web.Request) -> web.Response:
@@ -444,6 +518,66 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_get("/api/update", update_get)
     app.router.add_post("/api/update/check", update_check)
     app.router.add_post("/api/update/install", update_install)
+
+    async def custom_tg_names_get(request: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "names": custom_tg_load(station.data_dir)})
+
+    async def custom_tg_names_post(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        try:
+            tg = int(data.get("tg"))
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "TG fehlt"}, status=400)
+        if not 1 <= tg <= 99999999:
+            return web.json_response({"ok": False, "error": "TG ungültig"}, status=400)
+        name = str(data.get("name") or "").strip()
+        if len(name) > CUSTOM_TG_NAME_MAX or any(ord(ch) < 32 for ch in name):
+            return web.json_response({"ok": False, "error": "Name ungültig"}, status=400)
+        names = custom_tg_load(station.data_dir)
+        if name:
+            names[str(tg)] = name
+        else:
+            names.pop(str(tg), None)
+        try:
+            custom_tg_save(station.data_dir, names)
+        except OSError:
+            return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
+        return web.json_response({"ok": True, "names": names})
+
+    async def skins_get(request: web.Request) -> web.Response:
+        active = skin_active(station.data_dir)
+        return web.json_response({
+            "ok": True,
+            "active": active,
+            "applied": active,
+            "skins": [SKIN_META[key] for key in SKIN_ORDER],
+        }, headers={"Cache-Control": "no-store"})
+
+    async def skins_post(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        skin_id = str(data.get("id") or "").strip()
+        if skin_id not in SKIN_META:
+            return web.json_response({"ok": False, "error": "Unbekannte Skin"}, status=400)
+        try:
+            _write_json(station.data_dir / "skin.json", {"id": skin_id})
+        except OSError:
+            return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
+        return web.json_response({"ok": True, "active": skin_id, "applied": skin_id})
+
+    app.router.add_get("/api/custom-tg-names", custom_tg_names_get)
+    app.router.add_post("/api/custom-tg-names", custom_tg_names_post)
+    app.router.add_get("/api/skins", skins_get)
+    app.router.add_post("/api/skins", skins_post)
     app.router.add_get("/ws", ws_handler)
     # Browser verlangen für instantiateStreaming application/wasm; nicht jedes System kennt .wasm
     mimetypes.add_type("application/wasm", ".wasm")
