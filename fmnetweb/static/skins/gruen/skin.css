@@ -775,9 +775,11 @@ html, body {
   background: var(--skin-hover);
 }
 .app > .head .gear {
-  color: var(--skin-text);
   border-color: var(--skin-active);
   background: var(--skin-hover);
+}
+.app > .head .link-btn.on + .gear {
+  color: var(--skin-accent);
 }
 .app > .head .gear-icon {
   width: 24px;
