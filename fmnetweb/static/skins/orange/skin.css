@@ -266,7 +266,7 @@ main.app > nav.tabs.skin-tabs-moved {
 }
 .band-card.band-wide .band-wrap {
   position: relative;
-  height: 270px;
+  height: 198px;
   background: var(--skin-band);
   border-radius: 6px;
   overflow-x: auto;
@@ -276,7 +276,7 @@ main.app > nav.tabs.skin-tabs-moved {
   position: absolute;
   left: 0;
   top: 0;
-  height: 270px;
+  height: 198px;
   opacity: 0;
   z-index: 4;
 }
@@ -288,12 +288,12 @@ main.app > nav.tabs.skin-tabs-moved {
   pointer-events: none;
   z-index: 3;
 }
-.band-card.band-wide .skin-scale { top: 0; height: 110px; }
-.band-card.band-wide .skin-wf { top: 110px; height: 160px; }
+.band-card.band-wide .skin-scale { top: 0; height: 74px; }
+.band-card.band-wide .skin-wf { top: 74px; height: 124px; }
 .skin-band-mark {
   position: absolute;
   top: 0;
-  height: 270px;
+  height: 198px;
   background: transparent;
   border-left: 1px solid var(--skin-mark);
   border-right: 1px solid var(--skin-mark);
@@ -320,7 +320,7 @@ main.app > nav.tabs.skin-tabs-moved {
   z-index: 5;
   background: var(--skin-cross);
 }
-.skin-band-x { top: 0; width: 1px; height: 270px; }
+.skin-band-x { top: 0; width: 1px; height: 198px; }
 .skin-band-y { left: 0; height: 1px; }
 .skin-band-tip {
   position: absolute;
@@ -719,9 +719,9 @@ main.app > nav.tabs.skin-tabs-moved {
   .band-card.band-wide .band-wrap,
   .band-card.band-wide .band-wf,
   .skin-band-mark,
-  .skin-band-x { height: 188px; }
-  .band-card.band-wide .skin-scale { height: 88px; }
-  .band-card.band-wide .skin-wf { top: 88px; height: 100px; }
+  .skin-band-x { height: 138px; }
+  .band-card.band-wide .skin-scale { height: 63px; }
+  .band-card.band-wide .skin-wf { top: 63px; height: 75px; }
 }
 
 /* Kopfzeile und untere Listen im grünen Dashboard-Farbschema */

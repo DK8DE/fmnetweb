@@ -422,7 +422,7 @@
 
   function plotSize() {
     const mobile = window.matchMedia('(max-width: 759px)').matches;
-    return mobile ? { scale: 88, wf: 100, row: 2 } : { scale: 110, wf: 160, row: 2 };
+    return mobile ? { scale: 63, wf: 75, row: 2 } : { scale: 74, wf: 124, row: 2 };
   }
 
   function unwrapPttRow() {
