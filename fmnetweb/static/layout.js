@@ -407,6 +407,7 @@
   const bandRows = [];
   let bandHover = null;
   let bandPtr = null;
+  let wfPhaseAt = 0;
   /** Im Fit-Modus sind .band-s unsichtbar, aber inaktive Streifen sehr breit (flex) – Zeichnung nur schmal um die Mitte. */
   const TG_PLOT_HALF = 2.5;
   const TG_WF_PX = 2;
@@ -848,6 +849,12 @@
 
   function rowStepMs() { return 500; }
 
+  function wfShift() {
+    if (!wfPhaseAt) return 0;
+    const age = performance.now() - wfPhaseAt;
+    return Math.min(1, Math.max(0, age / rowStepMs())) * plotSize().row;
+  }
+
   function skinPaint(name, fallback) {
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return v || fallback;
@@ -937,16 +944,22 @@
     g.fillRect(0, 0, w, h);
     const byTg = new Map();
     for (const d of strips()) byTg.set(Number(d.dataset.tg), d);
+    const shift = wfShift();
     for (let i = 0; i < bandRows.length; i++) {
-      const y = i * size.row;
+      // Die neueste Zeile bleibt am oberen Rand, der Verlauf gleitet dazwischen nach unten.
+      const y = i === 0 ? 0 : i * size.row + shift;
+      const rowH = i === 0 ? size.row + shift : size.row;
       if (y >= h) break;
+      const top = Math.max(0, y);
+      const bot = Math.min(h, y + rowH);
+      if (bot <= top) continue;
       for (const hit of bandRows[i]) {
         const d = byTg.get(hit.tg);
         if (!d) continue;
         const width = TG_WF_PX;
         const left = Math.round(stripMid(d) - width / 2);
         g.fillStyle = callColor(hit.call, hit.v);
-        g.fillRect(left, y, width, size.row);
+        g.fillRect(left, top, width, bot - top);
       }
     }
   }
@@ -1061,7 +1074,8 @@
     const name = bandName(bandHover);
     let text = 'TG ' + bandHover + (name ? ' · ' + name : '');
     const size = plotSize();
-    const rowIndex = y > size.scale ? Math.floor((y - size.scale) / size.row) : -1;
+    const local = y - size.scale - wfShift();
+    const rowIndex = y > size.scale && local >= 0 ? Math.floor(local / size.row) : (y > size.scale ? 0 : -1);
     const heard = rowIndex >= 0 ? speakerAt(bandHover, rowIndex) : null;
     if (heard) {
       const sec = Math.max(1, Math.round(heard.rows * rowStepMs() / 1000));
@@ -1113,7 +1127,21 @@
     bandRows.unshift(row);
     const max = Math.ceil(plotSize().wf / plotSize().row) + 2;
     if (bandRows.length > max) bandRows.length = max;
-    drawWaterfall();
+  }
+
+  function runWaterfall(now) {
+    if (!wfPhaseAt) wfPhaseAt = now;
+    const step = rowStepMs();
+    const maxCatch = Math.ceil(plotSize().wf / plotSize().row) + 2;
+    let pushed = 0;
+    while (now - wfPhaseAt >= step && pushed < maxCatch) {
+      pushWaterfallRow();
+      wfPhaseAt += step;
+      pushed++;
+    }
+    if (now - wfPhaseAt >= step) wfPhaseAt = now;
+    if (!document.hidden) drawWaterfall();
+    requestAnimationFrame(runWaterfall);
   }
 
   function seedWaterfall(items) {
@@ -1226,7 +1254,7 @@
     }
     const head = document.getElementById('head');
     if (head) new MutationObserver(paintBandHead).observe(head, { attributes: true, attributeFilter: ['class'] });
-    setInterval(pushWaterfallRow, rowStepMs());
+    requestAnimationFrame(runWaterfall);
     setInterval(decaySpectrum, 120);
     redrawBand();
   }
