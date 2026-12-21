@@ -303,6 +303,18 @@
     nameEl.classList.toggle('missing', !name);
   }
 
+  function paintMonitorNames() {
+    const list = document.getElementById('monitor');
+    if (!list) return;
+    for (const btn of list.querySelectorAll('button.mon-row[data-tg]')) {
+      const nameEl = btn.querySelector('.grow');
+      if (!nameEl) continue;
+      if (nameEl.dataset.official == null) nameEl.dataset.official = nameEl.textContent || '';
+      const name = shownName(Number(btn.dataset.tg), nameEl.dataset.official);
+      if (nameEl.textContent !== name) nameEl.textContent = name;
+    }
+  }
+
   function beginEdit(li, tg) {
     if (li.querySelector('.f-edit-box')) return;
     const box = document.createElement('div');
@@ -339,6 +351,7 @@
         await saveCustomName(tg, input.value);
         finish();
         paintDisplayName();
+        paintMonitorNames();
         notice(input.value.trim() ? 'Name für TG ' + tg + ' gespeichert.' : 'Eigener Name für TG ' + tg + ' entfernt.');
       } catch (e) {
         save.disabled = false;
@@ -1304,10 +1317,12 @@
     const favs = document.getElementById('favs');
     const name = document.getElementById('d-name');
     const list = document.getElementById('fav-list');
+    const monitor = document.getElementById('monitor');
     if (tg) new MutationObserver(watch).observe(tg, { childList: true, characterData: true, subtree: true });
     if (favs) new MutationObserver(watch).observe(favs, { childList: true, characterData: true, subtree: true });
     if (name) new MutationObserver(paintDisplayName).observe(name, { childList: true, characterData: true, subtree: true });
     if (list) new MutationObserver(decorateFavs).observe(list, { childList: true });
+    if (monitor) new MutationObserver(paintMonitorNames).observe(monitor, { childList: true });
     const kfav = document.getElementById('k-fav');
     if (kfav) {
       kfav.addEventListener('click', () => {
@@ -1335,6 +1350,7 @@
     loadCustomNames().then(() => {
       paintDisplayName();
       decorateFavs();
+      paintMonitorNames();
       placeMark();
     }).catch(() => {});
   }
