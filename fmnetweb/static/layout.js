@@ -971,7 +971,14 @@
       const name = bandName(tg);
       label.hidden = false;
       label.textContent = 'TG ' + tg + (name ? ' · ' + name : '');
-      label.style.left = (left + width / 2) + 'px';
+      // Mittig über dem Kanal, am Rand nach innen schieben: sonst ragt der
+      // Name rechts hinaus und der Bandbereich bekommt einen Schiebebalken.
+      const contentW = bandWidth();
+      const half = label.offsetWidth / 2;
+      const mid = left + width / 2;
+      const min = half;
+      const max = Math.max(half, contentW - half);
+      label.style.left = Math.min(max, Math.max(min, mid)) + 'px';
     }
   }
 
