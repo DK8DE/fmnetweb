@@ -892,6 +892,8 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .lang-switch { display: inline-flex; gap: 6px; flex: none; align-items: center; }
 .lang-flag {
   position: relative;
+  display: block;
+  flex: none;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -903,6 +905,7 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   overflow: hidden;
   opacity: 1;
   box-shadow: none;
+  vertical-align: middle;
 }
 .lang-flag svg { width: 100%; height: 100%; display: block; }
 .lang-flag:not(.active) svg {
