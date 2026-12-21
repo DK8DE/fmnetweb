@@ -115,7 +115,7 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 ## 7. Bedienung
 
-![Hauptseite auf dem Handy: Display mit RX-Laufzeit, TG 262, Sprecher und seinem Programm, Historie mit Buddy-Sternen, TG-Tasten mit Favoriten, SENDEN und Jetzt aktiv](docs/img/fmnetweb-handy-funk.png)  
+![Hauptseite auf dem Handy: Display mit RX-Laufzeit, TG 262, Sprecher und seinem Programm, Historie mit Buddy-Sternen, TG-Tasten mit Favoriten, SENDEN und Scanner](docs/img/fmnetweb-handy-funk.png)  
 *Hauptseite auf dem Handy.*
 
 **Auf dem Handy**, von oben nach unten:
@@ -134,8 +134,8 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 Am PC stehen dieselben Elemente in zwei Spalten.
 
-![Hauptseite am PC in zwei Spalten: links Display, Historie und Tasten, rechts Jetzt aktiv, darunter der Buddy-Hinweis mit Link zum Wechseln und Zuletzt gehört](docs/img/fmnetweb-pc-funk.png)  
-*Am PC: links das Funkgerät, rechts „Jetzt aktiv“, der Buddy-Hinweis und „Zuletzt gehört“.*
+![Hauptseite am PC in zwei Spalten: links Display, Historie und Tasten, rechts Scanner und Jetzt aktiv, darunter der Buddy-Hinweis mit Link zum Wechseln und Zuletzt gehört](docs/img/fmnetweb-pc-funk.png)  
+*Am PC: links das Funkgerät, rechts der Scanner, „Jetzt aktiv“, der Buddy-Hinweis und „Zuletzt gehört“.*
 
 **Tasten und Funktionen**
 

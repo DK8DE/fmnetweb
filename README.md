@@ -4,7 +4,7 @@ FMNetWeb bringt das [FM-Funknetz](https://fm-funknetz.de) in den Browser: Am Han
 
 Die Verbindung zum Funknetz hält das unveränderte [SvxLink](https://github.com/sm0svx/svxlink) 24.02. FMNetWeb startet es und ist die Bedienoberfläche dazu.
 
-![Hauptseite am PC: links Display mit TG 262, Historie, TG-Tasten und SENDEN, rechts „Jetzt aktiv“, Buddy-Hinweis und „Zuletzt gehört“](docs/img/fmnetweb-pc-funk.png)
+![Hauptseite am PC: links Display mit TG 262, Historie, TG-Tasten und SENDEN, rechts Scanner, „Jetzt aktiv“, Buddy-Hinweis und „Zuletzt gehört“](docs/img/fmnetweb-pc-funk.png)
 
 ## Funktionen
 
@@ -22,7 +22,7 @@ Die Verbindung zum Funknetz hält das unveränderte [SvxLink](https://github.com
 |:---:|:---:|
 | <img src="docs/img/fmnetweb-handy-funk.png" alt="Hauptseite auf dem Handy" width="260"> | <img src="docs/img/fmnetweb-pc-sstv.png" alt="SSTV-Ansicht: links Empfang, rechts Senden mit Vorschau" width="520"> |
 
-*Die Rufzeichen in den Funk-Ansichten sind Beispieldaten. Die aktuelle Version kann etwas anders aussehen.*
+*Die Rufzeichen in den Funk-Ansichten sind Beispieldaten.*
 
 ## Voraussetzungen
 
