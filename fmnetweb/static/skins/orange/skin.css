@@ -755,15 +755,12 @@ html, body {
   color: var(--skin-text);
   font-weight: 650;
 }
-.app > .head .head-ver {
-  color: var(--skin-muted);
-  opacity: 1;
-}
 .app > .head .dot.ok {
   background: var(--skin-accent);
   box-shadow: 0 0 0 2px var(--skin-glow);
 }
-.app > .head .link-btn {
+.app > .head .link-btn,
+.app > .head .gear {
   width: 32px;
   height: 32px;
   padding: 0;

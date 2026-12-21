@@ -94,25 +94,24 @@ button, input, select { font: inherit; color: inherit; }
 .dot.bad { background: var(--bad); }
 .gear {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-decoration: none;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1;
-  padding: 4px 6px;
+  padding: 4px 8px;
+  border: 1px solid currentColor;
   border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  position: relative;
 }
-.gear { position: relative; }
-/* Versionsnummer in der Kopfzeile, links neben dem Ein/Aus-Knopf */
-.head-ver {
-  flex: none; margin-left: auto;
-  font-size: 11px; opacity: .65; white-space: nowrap;
-}
-.head-ver:empty { display: none; }
-.head-ver:not(:empty) + .link-btn { margin-left: 0; }
-@media (max-width: 380px) { .head-ver { display: none; } }
+/* Sprachwahl, Trennen und Einstellungen rechts in der Kopfzeile */
+.head .lang-switch { margin-left: auto; }
 /* Ein/Aus der Reflektor-Verbindung, links neben dem Zahnrad */
 .link-btn {
   flex: none;
-  margin-left: auto;
   font-size: 20px;
   line-height: 1;
   padding: 4px 8px;
@@ -126,7 +125,7 @@ button, input, select { font: inherit; color: inherit; }
 .link-btn:disabled { opacity: .4; cursor: default; }
 /* Update verfügbar (F7): Punkt am Zahnrad, absolut – die Kopfzeile bleibt gleich */
 .upd-dot {
-  position: absolute; top: 1px; right: 0;
+  position: absolute; top: 2px; right: 2px;
   width: 9px; height: 9px; border-radius: 50%;
   background: var(--warn);
   box-shadow: 0 0 0 2px var(--head);
