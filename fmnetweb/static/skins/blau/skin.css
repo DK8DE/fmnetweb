@@ -783,14 +783,6 @@ html, body {
   width: 24px;
   height: 24px;
 }
-.app > .head .lang-flag {
-  border-color: var(--skin-line);
-  opacity: 0.55;
-}
-.app > .head .lang-flag.active {
-  opacity: 1;
-  box-shadow: 0 0 0 2px var(--skin-active);
-}
 .app > .head.offline {
   background: var(--skin-panel);
   color: var(--skin-text);
@@ -960,14 +952,6 @@ body.skin-settings .back:hover {
   background: var(--skin-hover);
   border-color: var(--skin-accent);
   color: var(--skin-text);
-}
-body.skin-settings .lang-flag {
-  border-color: var(--skin-line);
-  opacity: 0.55;
-}
-body.skin-settings .lang-flag.active {
-  opacity: 1;
-  box-shadow: 0 0 0 2px var(--skin-active);
 }
 body.skin-settings .skin-settings-grid {
   display: grid;

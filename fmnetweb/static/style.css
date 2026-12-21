@@ -888,13 +888,38 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 }
 #sstv-cam-bar select:not(.hidden) { flex: 1 1 100%; }
 
-/* Sprachumschalter (Flaggen) */
-.lang-switch { display: inline-flex; gap: 4px; flex: none; align-items: center; }
-.lang-flag { padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 3px; background: none; cursor: pointer;
-  width: 24px; height: 16px; line-height: 0; overflow: hidden; opacity: .45; }
+/* Sprachumschalter (Flaggen): aktiv farbig, sonst im Design-Ton ausgegraut, ohne Rahmen */
+.lang-switch { display: inline-flex; gap: 6px; flex: none; align-items: center; }
+.lang-flag {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  cursor: pointer;
+  width: 24px;
+  height: 16px;
+  line-height: 0;
+  overflow: hidden;
+  opacity: 1;
+  box-shadow: none;
+}
 .lang-flag svg { width: 100%; height: 100%; display: block; }
-.lang-flag.active { opacity: 1; box-shadow: 0 0 0 2px rgba(59,130,246,.55); }
-.lang-flag:hover { opacity: 1; }
+.lang-flag:not(.active) svg {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.lang-flag:not(.active)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--muted, #8a8a8a);
+  mix-blend-mode: color;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.lang-flag.active { opacity: 1; }
+.lang-flag:not(.active):hover svg { opacity: 0.9; }
 .topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* Favoriten speichern und eigene TG-Namen */
