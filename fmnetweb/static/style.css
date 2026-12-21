@@ -107,6 +107,18 @@ button, input, select { font: inherit; color: inherit; }
   color: inherit;
   position: relative;
 }
+.gear-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+.gear-icon path {
+  fill: #2ea0dc;
+  stroke: #a9daf6;
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+}
 /* Sprachwahl, Trennen und Einstellungen rechts in der Kopfzeile */
 .head .lang-switch { margin-left: auto; }
 /* Ein/Aus der Reflektor-Verbindung, links neben dem Zahnrad */

@@ -777,6 +777,10 @@ html, body {
 .app > .head .gear {
   color: var(--skin-text);
 }
+.app > .head .gear-icon {
+  width: 22px;
+  height: 22px;
+}
 .app > .head .lang-flag {
   border-color: var(--skin-line);
   opacity: 0.55;
