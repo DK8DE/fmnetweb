@@ -45,7 +45,7 @@ Zum Testen bitte TG 9990 (Echotest) oder TG 20 (Test Area) benutzen, nicht TG 26
 
 ## Anleitung
 
-Einrichtung, Bedienung, Fehlerbehebung und Updates stehen in der **[Anleitung](ANLEITUNG.md)** ([PDF](docs/anleitung.pdf)). Welche Server und Ports benutzt werden, beschreibt [Server und Protokolle](docs/SERVER-UND-PROTOKOLLE.md).
+Einrichtung, Bedienung, Fehlerbehebung und Updates stehen in der **[Anleitung](ANLEITUNG.md)** ([PDF](docs/anleitung.pdf)).
 
 **Datenschutz:** Bei der täglichen Update-Prüfung überträgt FMNetWeb die Softwareversion, eine anonyme Geräte-ID und das Rufzeichen an df6ax.de. Das Rufzeichen lässt sich in den Einstellungen abschalten.
 
@@ -63,7 +63,6 @@ python -m pytest
 |---|---|
 | `fmnetweb/` | Dienst und Weboberfläche |
 | `install/` | Installer, Update und systemd-Units |
-| `server/` | Status-Server für einen eigenen Reflektor |
 | `tests/`, `tools/` | Tests und Werkzeuge |
 
 ## Lizenz
