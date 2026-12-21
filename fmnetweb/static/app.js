@@ -262,15 +262,26 @@
     sock.onerror = () => { /* onclose folgt */ };
   }
 
+  let localVersion = '';
+  let localBuild = null;
+
+  function paintFooterVersion() {
+    const foot = $('foot-ver');
+    if (!foot || !localVersion) return;
+    foot.textContent = localBuild != null
+      ? localVersion + ' · Build ' + localBuild
+      : localVersion;
+  }
+
   function showVersion() {
     fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d || !d.version) return;
-        $('foot-ver').textContent = String(d.version);
+        localVersion = String(d.version);
+        paintFooterVersion();
         $('d-ver').textContent = 'v' + d.version;
         $('d-ver').title = 'FMNetWeb Version ' + d.version;
-        if (!$('head-ver').textContent) $('head-ver').textContent = 'v' + d.version;
       })
       .catch(() => {});
   }
@@ -283,9 +294,9 @@
       .then((d) => {
         const avail = !!(d && d.state === 'available');
         if (d && d.local) {
-          const hv = 'v' + d.local + (d.local_build != null ? ' · Build ' + d.local_build : '');
-          $('head-ver').textContent = hv;
-          $('head-ver').title = 'FMNetWeb ' + hv.slice(1);
+          localVersion = String(d.local);
+          if (d.local_build != null) localBuild = d.local_build;
+          paintFooterVersion();
         }
         const gear = $('gear');
         $('upd-dot').classList.toggle('hidden', !avail);
