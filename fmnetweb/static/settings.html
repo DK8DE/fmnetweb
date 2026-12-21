@@ -91,6 +91,44 @@
     <div class="field-error" data-for="rx_buffer_ms"></div>
   </div>
 
+  <h2 class="section">Ton</h2>
+  <div class="field">
+    <label for="vol">Lautstärke</label>
+    <div class="vol">
+      <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Lautstärke in Prozent">
+      <output id="vol-out" for="vol">70 %</output>
+    </div>
+  </div>
+  <div class="field">
+    <label for="mic-sel">Mikrofon</label>
+    <select id="mic-sel"><option value="">Standard</option></select>
+    <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
+      <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
+    </div>
+  </div>
+  <div class="field">
+    <label for="spk-sel">Lautsprecher</label>
+    <select id="spk-sel"><option value="">Standard</option></select>
+    <div id="spk-note" class="help hidden"></div>
+  </div>
+  <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
+  <div class="help">Die Tonwahl gilt im Browser und wirkt auf der Funkseite.</div>
+
+  <h2 class="section" id="rc-title">RC-28</h2>
+  <div id="rc" class="hidden">
+    <div id="rc-status" class="muted">nicht verbunden</div>
+    <div class="field">
+      <label for="rc-sens">Drehknopf</label>
+      <select id="rc-sens">
+        <option value="15">fein (15 Schritte je TG)</option>
+        <option value="30" selected>mittel (30 Schritte je TG)</option>
+        <option value="60">grob (60 Schritte je TG)</option>
+      </select>
+    </div>
+    <button id="rc-connect" class="btn" type="button">RC-28 verbinden</button>
+    <div class="help">TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf</div>
+  </div>
+
   <h2 class="section">Station (Anzeige im Dashboard)</h2>
   <div class="row2">
     <div class="field">
@@ -253,5 +291,7 @@
   </form>
 </dialog>
 <script src="/static/settings.js"></script>
+<script src="/static/rc28.js"></script>
+<script src="/static/settings_devices.js"></script>
 </body>
 </html>

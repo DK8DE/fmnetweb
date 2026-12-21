@@ -7,7 +7,9 @@
   const LEFT = {
     reflektor: 1, reflector: 1,
     sprechgruppen: 1, talkgroups: 1,
-    betrieb: 1, operation: 1
+    betrieb: 1, operation: 1,
+    ton: 1, audio: 1,
+    'rc-28': 1
   };
   const RIGHT = {
     station: 1,

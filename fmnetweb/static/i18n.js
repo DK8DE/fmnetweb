@@ -173,6 +173,9 @@
     '· eben noch aktiv': '· active a moment ago',
 
     // Ton
+    'Ton': 'Audio',
+    'Lautstärke': 'Volume',
+    'Die Tonwahl gilt im Browser und wirkt auf der Funkseite.': 'The audio choice is stored in this browser and applies on the radio page.',
     '🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)': '🔊 Audio (volume, microphone, speaker)',
     'Lautstärke in Prozent': 'Volume in percent',
     'Mikrofon': 'Microphone',
@@ -186,6 +189,7 @@
     'Lautsprecher-Auswahl wird von diesem Browser nicht unterstützt – Ausgabe über das Systemgerät.': 'This browser does not support choosing the speaker – using the system device.',
 
     // RC-28
+    'RC-28': 'RC-28',
     '🎛 RC-28 Drehgeber': '🎛 RC-28 rotary encoder',
     'RC-28 verbinden': 'Connect RC-28',
     'Drehknopf': 'Rotary knob',

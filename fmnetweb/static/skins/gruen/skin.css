@@ -887,7 +887,7 @@ html, body {
 .app #lh .empty { color: var(--skin-muted); }
 .app #lh .lh-row:hover { background: var(--skin-hover); }
 .app #mon { padding: 8px 10px; }
-.app #mon summary {
+.app #mon .mon-title {
   color: var(--skin-text);
   font-weight: 700;
 }
@@ -992,6 +992,7 @@ body.skin-settings .field .help {
   line-height: 1.35;
 }
 body.skin-settings .field input,
+body.skin-settings .field select,
 body.skin-settings #skin_id {
   background: var(--skin-btn);
   color: var(--skin-text);
@@ -999,6 +1000,7 @@ body.skin-settings #skin_id {
   border-radius: 7px;
 }
 body.skin-settings .field input:focus,
+body.skin-settings .field select:focus,
 body.skin-settings #skin_id:focus {
   outline: 2px solid var(--skin-accent);
   outline-offset: 1px;

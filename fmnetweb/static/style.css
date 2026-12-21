@@ -325,9 +325,10 @@ details.more[open] summary { color: var(--text); }
   background: var(--panel);
   padding: 4px 8px;
 }
-.app #mon summary {
+.app #mon .mon-title {
   color: var(--text);
   font-weight: bold;
+  padding: 4px 0 2px;
 }
 #favs { display: none; }
 #monitor { margin: 2px 0 4px; }
@@ -371,7 +372,8 @@ h2.section { font-size: 15px; margin: 18px 0 6px; color: var(--muted); text-tran
 .field { margin-bottom: 12px; }
 .field label { display: block; font-weight: 600; margin-bottom: 3px; }
 .field .help { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: 42px;
   padding: 7px 9px;
@@ -468,8 +470,6 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .app .keys { order: 2; }
 .app .ptt-area { order: 3; }
 .app .active-card { order: 4; }
-.app #ton { order: 5; }
-.app #rc { order: 5; }   /* nach „Ton“, sonst stünde es ganz oben */
 .app #mon { order: 6; }
 .app #lh { order: 7; }
 .app details.more { border-bottom: 0; }

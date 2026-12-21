@@ -62,45 +62,11 @@
       <div id="ptt-count" class="ptt-count"></div>
     </div>
 
-    <details class="more" id="ton">
-      <summary>🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)</summary>
-      <div class="vol">
-        <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Lautstärke in Prozent">
-        <output id="vol-out" for="vol">70 %</output>
-      </div>
-      <div class="dev">
-        <label for="mic-sel">Mikrofon</label>
-        <select id="mic-sel"><option value="">Standard</option></select>
-        <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
-          <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
-        </div>
-      </div>
-      <div class="dev">
-        <label for="spk-sel">Lautsprecher</label>
-        <select id="spk-sel"><option value="">Standard</option></select>
-        <div id="spk-note" class="help hidden"></div>
-      </div>
-      <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
-    </details>
-    <details class="more hidden" id="rc">
-      <summary id="rc-sum">🎛 RC-28 Drehgeber</summary>
-      <div id="rc-status" class="muted">nicht verbunden</div>
-      <div class="dev">
-        <label for="rc-sens">Drehknopf</label>
-        <select id="rc-sens">
-          <option value="15">fein (15 Schritte je TG)</option>
-          <option value="30">mittel (30 Schritte je TG)</option>
-          <option value="60">grob (60 Schritte je TG)</option>
-        </select>
-      </div>
-      <button id="rc-connect" class="btn" type="button">RC-28 verbinden</button>
-      <div class="help">TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf</div>
-    </details>
-    <details class="more" id="mon">
-      <summary id="mon-sum">Monitor</summary>
+    <section class="mon-card" id="mon">
+      <div class="mon-title" id="mon-sum">Monitor</div>
       <ul id="monitor" class="plain"></ul>
       <div class="muted" id="favs"></div>
-    </details>
+    </section>
   </div>
 
   <div class="col col-side">
