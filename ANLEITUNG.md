@@ -6,15 +6,21 @@ Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
 ## 1. Was ist FMNetWeb?
 
-FMNetWeb ist ein kleiner Dienst für den Raspberry Pi (oder einen Linux-PC), der über das originale SvxLink am FM-Funknetz angemeldet ist. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.
+FMNetWeb ist ein kleiner Dienst für den Raspberry Pi, einen Linux-PC oder ein NAS, der über das originale SvxLink am FM-Funknetz angemeldet ist. Über eine Weboberfläche im Browser kannst du dann am Handy oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es ist keine App und kein Hotspot nötig: Mikrofon und Lautsprecher deines Geräts werden direkt im Browser benutzt.
 
 Die Weboberfläche läuft in deinem eigenen Netz (WLAN/LAN).
+
+**Eine Installation, mehrere Geräte:** Du installierst FMNetWeb nur einmal. Danach öffnen Handy, Tablet und PC in deinem Netz dieselbe Adresse und können gleichzeitig verbunden sein. Alle Geräte teilen sich eine Station mit einem Rufzeichen; Sprechgruppe, Favoriten und Suchlauf gelten gemeinsam. Senden kann immer nur ein Gerät, die anderen zeigen so lange „SENDET · anderes Gerät“. Die Station bleibt auch angemeldet, wenn kein Browser offen ist.
+
+![Zwei Geräte an derselben Station: links sendet das Handy, rechts zeigt der PC zur selben Zeit „SENDET · anderes Gerät“](docs/img/fmnetweb-mehrere-geraete.png)  
+*Zwei Geräte, eine Station: Das Handy sendet, der PC zeigt es im selben Moment an (Beispieldaten).*
 
 **So arbeitet FMNetWeb:** Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink (Version 24.02). FMNetWeb startet es selbst und ist die Bedienoberfläche dazu. Im Netz erscheint deine Station deshalb ehrlich als „SvxLink“; FMNetWeb nennt sich in den Stationsinfos nur zusätzlich als Oberfläche. Gesendet wird ausschließlich, solange du SENDEN gedrückt hältst (kein VOX). „Jetzt aktiv“, „Zuletzt gehört“ und das Auge kommen vom offiziellen MQTT des FM-Funknetzes.
 
 ## 2. Voraussetzungen
 
-- Raspberry Pi 3, 4 oder 5 oder ein Linux-PC mit Debian oder Ubuntu (mit Internetzugang und systemd). Auf der SD-Karte sollten etwa 2 GB frei sein (SvxLink wird bei der Installation gebaut).
+- Raspberry Pi 3, 4 oder 5, ein Linux-PC oder ein NAS mit Debian oder Ubuntu (mit Internetzugang und systemd). Auf der SD-Karte oder Festplatte sollten etwa 2 GB frei sein (SvxLink wird bei der Installation gebaut).
+- **NAS:** Direkt geht es nur auf einem NAS mit Debian als Unterbau, zum Beispiel OpenMediaVault. Auf Geräten mit eigenem Herstellersystem, etwa von Synology oder QNAP, richtest du eine virtuelle Maschine mit Debian ein, sofern das Modell das unterstützt. Ist Port 443 schon durch die NAS-Oberfläche belegt, siehe „Port belegt“ in Kapitel 8.
 - Zugang zum FM-Funknetz: Das Reflektor-Passwort (AUTH_KEY) bekommst du über ein Ticket unter ticket.fm-funknetz.de.
 - Ein eigenes Rufzeichen mit Zusatz, zum Beispiel DL1ABC-App. Dieses Rufzeichen darf nicht gleichzeitig von einem Hotspot oder einem anderen Gerät benutzt werden, sonst wird die Anmeldung abgelehnt.
 - **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
