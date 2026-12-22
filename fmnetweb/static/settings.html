@@ -263,6 +263,10 @@
     <dt>Webseite</dt><dd><a href="https://df6ax.de" target="_blank" rel="noopener">df6ax.de</a> · <a href="https://df6ax.de/fmnetweb/" target="_blank" rel="noopener">Download</a></dd>
     <dt>Lizenz</dt><dd>GPL-2.0-or-later · <a href="/license" target="_blank">Lizenztext</a></dd>
   </dl>
+  <details id="whats_new" class="whats-new hidden">
+    <summary>Was ist neu?</summary>
+    <div id="whats_new_list" class="changes" translate="no"></div>
+  </details>
   <div id="update" class="update-box">
     <div id="upd_status" class="status-line" role="status">Update: Status wird abgefragt …</div>
     <button id="upd_check" class="btn" type="button">Nach Update suchen</button>
@@ -283,6 +287,10 @@
 <dialog id="upd_dialog" aria-labelledby="upd_dialog_title">
   <form method="dialog">
     <h2 id="upd_dialog_title">Update installieren</h2>
+    <div id="upd_changes_box" class="hidden">
+      <h3 class="chg-title">Das ist neu</h3>
+      <div id="upd_changes" class="changes" translate="no" tabindex="0"></div>
+    </div>
     <p id="upd_dialog_text"></p>
     <div class="dlg-buttons">
       <button class="btn" type="submit" value="cancel">Abbrechen</button>

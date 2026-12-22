@@ -373,6 +373,8 @@
     'Download': 'Download',
     'Installieren': 'Install',
     'Update installieren': 'Install update',
+    'Das ist neu': 'What is new',
+    'Was ist neu?': 'What is new?',
     'Nach Update suchen': 'Check for update',
     'Update: Status wird abgefragt …': 'Update: querying status …',
     'Geprüft wird beim Start und täglich; installiert wird nur auf Knopfdruck.': 'Checked at start-up and daily; installed only when you press the button.',

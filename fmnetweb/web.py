@@ -47,6 +47,9 @@ UPDATE_REQ_CHECK = "update-request-check"
 UPDATE_REQ_INSTALL = "update-request-install"
 UPDATE_STATES = ("checking", "current", "available", "updating", "updated", "error")
 UPDATE_STATUS_MAX = 4096
+# Änderungsliste des neuen Pakets (von update.sh geladen), liegt neben dem Status
+UPDATE_CHANGES_NAME = "update-changes.json"
+UPDATE_CHANGES_MAX = 128 * 1024
 # Nicht abgeholte Anforderung gilt danach als hängengeblieben (z. B. systemd hat
 # die .path-Unit gestoppt): nicht mehr als "läuft" melden, Knopf wieder frei.
 UPDATE_REQ_STALE_S = 180
@@ -205,6 +208,36 @@ def _clean_build(v: Any) -> Optional[int]:
     return None
 
 
+def read_update_changes(path: Path, local_build: Optional[int],
+                        remote_build: Optional[int]) -> list:
+    """Änderungen aller Builds nach dem installierten bis zum angebotenen."""
+    if local_build is None or remote_build is None:
+        return []
+    try:
+        with open(str(path), "rb") as fh:
+            data = fh.read(UPDATE_CHANGES_MAX + 1)
+        raw = json.loads(data.decode("utf-8")) if len(data) <= UPDATE_CHANGES_MAX else []
+    except (OSError, ValueError):
+        return []
+    out = []
+    for entry in raw if isinstance(raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        build = _clean_build(entry.get("build"))
+        if build is None or not local_build < build <= remote_build:
+            continue
+        item = {"build": build, "version": _clean_str(entry.get("version"), 32),
+                "date": _clean_str(entry.get("date"), 10)}
+        for lang in ("de", "en"):
+            lines = entry.get(lang)
+            item[lang] = [_clean_str(t, 300) for t in (lines if isinstance(lines, list) else [])
+                          if isinstance(t, str) and t.strip()][:20]
+        if item["de"] or item["en"]:
+            out.append(item)
+    out.sort(key=lambda e: e["build"], reverse=True)
+    return out[:20]
+
+
 def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
                        send_callsign: bool) -> dict:
     """Status von update.sh, geprüft und gekürzt; fehlt er: state "unknown"."""
@@ -245,6 +278,9 @@ def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
         st["state"], st["msg"] = "updating", "Installation angefordert"
     elif _pending(Path(data_dir) / UPDATE_REQ_CHECK) and st["state"] != "updating":
         st["state"], st["msg"] = "checking", "Prüfung angefordert"
+    st["changes"] = read_update_changes(
+        Path(status_path).with_name(UPDATE_CHANGES_NAME), st["local_build"],
+        st["remote_build"]) if st["state"] == "available" else []
     return st
 
 

@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 2.0.0 · Frank, DF6AX (Lamspringe) · Jan, DK8DE  
+Version 2.1.0 · Frank, DF6AX (Lamspringe) · Jan, DK8DE  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -135,7 +135,7 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 **Auf dem Handy**, von oben nach unten:
 
-1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Die Versionsnummer von FMNetWeb steht oben in der Leiste neben den Flaggen und in der Fußzeile, jeweils mit Build-Nummer (z. B. „2.0.0 · Build 31“), und unten rechts im Display. Auf sehr schmalen Handys entfällt sie oben in der Leiste.
+1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Die Versionsnummer von FMNetWeb steht oben in der Leiste neben den Flaggen und in der Fußzeile, jeweils mit Build-Nummer (z. B. „2.1.0 · Build 31“), und unten rechts im Display. Auf sehr schmalen Handys entfällt sie oben in der Leiste.
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG Speicher, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
@@ -318,7 +318,7 @@ Dienst neu starten: `sudo systemctl restart fmnetweb`
 
 **Update-Prüfung:** FMNetWeb fragt beim Start des Geräts und danach einmal täglich bei df6ax.de nach, ob es eine neue Version gibt. Installiert wird dabei nichts.
 
-**Update installieren:** Ist eine neue Version da, zeigt die Hauptseite einen kleinen Punkt am Zahnrad. Unter **Einstellungen → Über FMNetWeb** steht dann „Update verfügbar: …“. Ein Klick auf **Update installieren** und die Bestätigung im Dialog laden das Paket, prüfen seine Prüfsumme und installieren es. Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt; danach lädt die Seite von selbst neu. Mit **Nach Update suchen** lässt sich jederzeit sofort prüfen.
+**Update installieren:** Ist eine neue Version da, zeigt die Hauptseite einen kleinen Punkt am Zahnrad. Unter **Einstellungen → Über FMNetWeb** steht dann „Update verfügbar: …“. Ein Klick auf **Update installieren** zeigt zuerst, was neu ist. Nach der Bestätigung wird das Paket geladen, seine Prüfsumme geprüft und das Update installiert. Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt; danach lädt die Seite von selbst neu. Die Änderungen der installierten Version stehen jederzeit unter **Was ist neu?** (klappt nach einem Update einmal von selbst auf). Mit **Nach Update suchen** lässt sich jederzeit sofort prüfen.
 
 Beim ersten Update auf Version 2 wird SvxLink einmal gebaut (auf einem Pi 20 bis 40 Minuten); so lange läuft die alte Version weiter. Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in `/var/log/fmnetweb-update.log`.
 

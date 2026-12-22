@@ -1,0 +1,27 @@
+[
+  {
+    "build": 31, "version": "2.1.0", "date": "2026-12-22",
+    "de": [
+      "Drei neue Farb-Skins: Grün, Blau und Orange, wählbar in den Einstellungen (von Jan, DK8DE)",
+      "Favoriten direkt auf der Funkseite speichern mit „TG Speicher“ (von Jan, DK8DE)",
+      "Sprechgruppen einen eigenen Namen geben (von Jan, DK8DE)",
+      "Vor dem Update siehst du, was sich ändert"
+    ],
+    "en": [
+      "Three new colour skins: green, blue and orange, selectable in the settings (by Jan, DK8DE)",
+      "Save favourites right on the radio page (by Jan, DK8DE)",
+      "Give talkgroups your own names (by Jan, DK8DE)",
+      "See what changes before you install an update"
+    ]
+  },
+  {
+    "build": 30, "version": "2.0.0", "date": "2026-11-22",
+    "de": ["SSTV: EasyPal ohne 64-QAM"],
+    "en": ["SSTV: EasyPal without 64-QAM"]
+  },
+  {
+    "build": 29, "version": "2.0.0", "date": "",
+    "de": ["Verbindung zum FM-Funknetz über SvxLink 24.02", "Oberfläche auf Deutsch und Englisch"],
+    "en": ["Connection to the FM-Funknetz through SvxLink 24.02", "User interface in German and English"]
+  }
+]

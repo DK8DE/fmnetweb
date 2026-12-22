@@ -199,7 +199,32 @@ if [ "$REMOTE_BUILD" -le "$LOCAL_BUILD" ]; then
     status current "Version $LOCAL_VER (Build $LOCAL_BUILD) ist aktuell"
     exit 0
 fi
+# Änderungen für die Weboberfläche („Das ist neu“). Reine Anzeige: fehlt die Datei
+# oder ist sie unlesbar, geht das Update trotzdem. Inhalte prüft der Dienst.
+fetch_changes() {
+    local tmp
+    rm -f "$ST_DIR/update-changes.json"
+    tmp="$(mktemp "$ST_DIR/.update-changes.XXXXXX")" || return 0
+    if curl -fsS --proto '=https,http' --max-filesize 65536 --max-time 20 \
+            -A "$UA" "$URL/changes.json" 2>>"$LOG" | python3 -I -c '
+import json, sys
+data = sys.stdin.buffer.read(65537)
+if len(data) > 65536:
+    sys.exit(1)
+m = json.loads(data.decode("utf-8"))
+if not isinstance(m, list):
+    sys.exit(1)
+json.dump(m, sys.stdout)
+' >"$tmp" 2>/dev/null; then
+        chmod 644 "$tmp"
+        mv -f "$tmp" "$ST_DIR/update-changes.json"
+    else
+        rm -f "$tmp"
+        log "Änderungsliste nicht verfügbar"
+    fi
+}
 if [ "$MODE" = check ]; then
+    fetch_changes
     status available "Update verfügbar: $REMOTE_VER (Build $REMOTE_BUILD)"
     exit 0
 fi

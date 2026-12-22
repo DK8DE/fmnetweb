@@ -601,6 +601,16 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .update-box .field.check { margin: 10px 0 4px; }
 .update-box .about-text { margin-top: 2px; }
 dialog p { margin: 0 0 6px; font-size: 15px; }
+/* Änderungsliste im Update-Dialog und unter „Was ist neu?“ */
+#upd_dialog { width: min(92vw, 460px); }
+.chg-title { margin: 0 0 4px; font-size: 15px; }
+.changes { font-size: 14px; line-height: 1.4; }
+.changes h4 { margin: 8px 0 2px; font-size: 13px; color: var(--muted); }
+.changes ul { margin: 0; padding-left: 20px; }
+.changes li { margin: 2px 0; overflow-wrap: anywhere; }
+#upd_changes { max-height: 45vh; overflow-y: auto; margin-bottom: 12px; }
+.whats-new { margin: 6px 0 12px; }
+.whats-new summary { cursor: pointer; font-weight: 600; }
 @media (prefers-color-scheme: dark) {
   .update-box .status-line.avail { background: #3d3410; color: #ffe7a0; }
 }
