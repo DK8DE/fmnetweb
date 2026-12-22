@@ -161,8 +161,8 @@ def build_html(source: str, version: str) -> str:
     <div class="ver">Version {version}</div>
   </div>
   <div class="who">
-    <b>{author}</b><br>
-    Lamspringe<br>
+    <b>{author}</b> (Lamspringe)<br>
+    <b>Jan, DK8DE</b><br>
     Webseite: <a href="https://df6ax.de">https://df6ax.de</a><br>
     Projekt-Download: <a href="https://df6ax.de/fmnetweb/">https://df6ax.de/fmnetweb/</a>
     <div class="lic">{copyright}<br>

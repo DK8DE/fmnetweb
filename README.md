@@ -65,6 +65,11 @@ python -m pytest
 | `install/` | Installer, Update und systemd-Units |
 | `tests/`, `tools/` | Tests und Werkzeuge |
 
+## Autoren
+
+- Frank, DF6AX ([df6ax.de](https://df6ax.de))
+- Jan, DK8DE: Farb-Skins, Favoritenverwaltung und eigene TG-Namen
+
 ## Lizenz
 
 Copyright (C) 2026 Frank, DF6AX ([df6ax.de](https://df6ax.de))
