@@ -1010,7 +1010,6 @@
         updateMute();
         const spk = lsGet(LS_SPK);
         if (spk && sinkMode) await applySink(spk);
-        if (devLabelled) ensureMic();
       } catch (e) {
         showNotice('Ton konnte nicht gestartet werden: ' + (e && e.message ? e.message : e));
       }
@@ -1045,15 +1044,6 @@
       }
     })();
     return micPromise;
-  }
-
-  // Mikrofon-Test im Ton-Bereich (nur solange er geöffnet ist)
-  function micTestLevel() {
-    if (!micAnalyser) return 0;
-    micAnalyser.getFloatTimeDomainData(micBuf);
-    let s = 0;
-    for (let i = 0; i < micBuf.length; i++) s += micBuf[i] * micBuf[i];
-    return Math.sqrt(s / micBuf.length);
   }
 
   function setupDevices() {

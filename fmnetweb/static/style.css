@@ -964,7 +964,10 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* Favoriten speichern und eigene TG-Namen */
-#k-fav-add { white-space: nowrap; }
+/* Original: sechs Tasten in einer Reihe, keine schmaler als ihr längstes Wort */
+[data-skin="original"] .keys .key { min-width: min-content; }
+[data-skin="original"] #k-fav-add { font-weight: normal; }
+html:not([data-skin="original"]) #k-fav-add { white-space: nowrap; }
 #fav-dialog .fav-list { padding: 4px 8px 10px; }
 .fav-list li.fav-row {
   display: grid;

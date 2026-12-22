@@ -1278,7 +1278,7 @@
       if (F) {
         F.notice(
           'Senden bestätigt sich nicht in der Anzeige. Ton läuft ggf. trotzdem – '
-          + 'Echotest-TG 99837 probieren. Seite einmal neu laden (Strg+F5).'
+          + 'Echotest-TG 9990 probieren. Seite einmal neu laden (Strg+F5).'
         );
         F.releasePtt();
       }

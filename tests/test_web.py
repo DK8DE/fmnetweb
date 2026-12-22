@@ -1648,3 +1648,15 @@ def test_index_keeps_scan_and_sstv_dot():
     assert 'id="k-scan"' in html
     assert 'id="sstv-dot"' in html
     assert 'id="k-fav-add"' in html
+
+
+def test_mic_opens_only_for_ptt():
+    """Beim Tonstart darf das Mikrofon nicht geöffnet werden, erst beim Senden."""
+    js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
+    assert js.count("ensureMic()") == 2  # Definition und pressPtt
+    assert "const ok = await ensureMic();" in js
+
+
+def test_skin_layout_names_correct_echo_tg():
+    js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/layout.js").read_text(encoding="utf-8")
+    assert "Echotest-TG 9990 " in js and "99837" not in js

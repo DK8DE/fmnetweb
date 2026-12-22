@@ -87,6 +87,14 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 - Max. Sendezeit (s): danach wird eine Sendung automatisch beendet.
 - Empfangspuffer (ms): größer = stabilerer Ton, aber mehr Verzögerung.
 
+**Ton**
+
+- Lautstärke: Lautstärke des Empfangs.
+- Mikrofon und Lautsprecher: Auswahl der Geräte. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Der Balken „Test“ zeigt den Mikrofonpegel, gesendet wird dabei nichts. Ist das Mikrofon schon erlaubt, ist es zum Test aktiv, solange die Einstellungsseite offen ist. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
+- Diese Angaben gelten nur für den Browser, in dem du sie einstellst, und wirken ohne "Speichern".
+
+**RC-28:** nur in Chrome, Edge, Opera und Vivaldi am PC, siehe „Icom RC-28“ im Kapitel Bedienung.
+
 **Station (Anzeige im Dashboard)**
 
 - Breitengrad und Längengrad: deine Position in Dezimalgrad.
@@ -106,6 +114,13 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 - Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
 - Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
+**Oberfläche**
+
+- Skin: „Original“ oder die Farb-Skins „Grün“, „Blau“ und „Orange“. Die Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen.
+
+![Funkseite am PC mit dem Skin Blau](docs/img/fmnetweb-pc-skin-blau.png)  
+*Funkseite mit dem Skin „Blau“ von DK8DE.*
+
 **Experten** (normalerweise nicht ändern): Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: MQTT-Server (offizielles MQTT des FM-Funknetzes für „Jetzt aktiv“, „Zuletzt gehört“ und das Auge, Vorgabe mqtt.fm-funknetz.de:1883) und Dashboard (nur TG-Namen, Vorgabe https://dashboard.fm-funknetz.de). Änderungen wirken sofort nach dem Speichern.
 
 Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
@@ -115,22 +130,20 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 ## 7. Bedienung
 
-![Hauptseite auf dem Handy: Display mit RX-Laufzeit, TG 262, Sprecher und seinem Programm, Historie mit Buddy-Sternen, TG-Tasten mit Favoriten, SENDEN und Scanner](docs/img/fmnetweb-handy-funk.png)  
+![Hauptseite auf dem Handy: Display mit RX-Laufzeit, TG 262, Sprecher und seinem Programm, Historie mit Buddy-Sternen, TG-Tasten mit Favoriten und SENDEN](docs/img/fmnetweb-handy-funk.png)  
 *Hauptseite auf dem Handy.*
 
 **Auf dem Handy**, von oben nach unten:
 
-1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Unten rechts im Display und oben in der Kopfzeile neben dem Ein/Aus-Knopf steht die Versionsnummer von FMNetWeb, in der Kopfzeile mit Build-Nummer (z. B. „v1.10.0 · Build 28“).
+1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Unten rechts im Display und in der Fußzeile steht die Versionsnummer von FMNetWeb, in der Fußzeile mit Build-Nummer (z. B. „2.0.0 · Build 31“).
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste.
-3. TG-Tasten: ◀ TG, ★ Favoriten, TG eingeben, Suchlauf, TG ▶.
+3. TG-Tasten: ◀ TG, ★ Favoriten, TG Speicher, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
 5. "📶 Scanner": ein Wasserfall über alle Talkgroups des FM-Funknetzes, von links nach rechts nach Nummer sortiert. Jede Sekunde kommt oben eine Zeile dazu, so siehst du die letzte Minute. Wo gerade gesprochen wird, läuft eine helle Linie; endet die Sendung, reißt die Linie ab. Die Spalte deiner eingestellten TG ist leicht hell hinterlegt. Antippen wechselt auf die TG; es zählt die nächste Linie in Fingerbreite, du musst also nicht genau treffen. Mit der Maus zeigt die Zeile darunter TG, Name und Sprecher. "−", "Alles" und "+" zoomen den Wasserfall; vergrößert lässt er sich seitlich schieben. Der Verlauf beginnt beim Öffnen der Seite. Darunter: "Suchlauf starten/stoppen" und die Wahl, worüber der Suchlauf läuft: "Monitor-TGs" oder "Ganzes Netz" (jede TG, auf der gerade jemand spricht, außer TG 26599). Die Wahl bleibt gespeichert.
 6. "Jetzt aktiv": wer aktuell auf welcher TG spricht. Die Liste hat feste Höhe und scrollt. Antippen wechselt auf diese TG.
-6. "Ton (Lautstärke, Mikrofon, Lautsprecher)": eingeklappt. Hier stellst du die Lautstärke ein und wählst Mikrofon und Lautsprecher. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
-7. "RC-28 Drehgeber": nur am PC in Chrome, Edge, Opera und Vivaldi (siehe unten).
-8. Monitor.
-9. Buddy-Hinweis: erscheint nur, wenn ein Buddy auf einer anderen TG spricht.
-10. Zuletzt gehört.
+7. Monitor: deine Monitor-TGs mit Namen, immer sichtbar. Antippen stellt den Empfang auf diese TG.
+8. Buddy-Hinweis: erscheint nur, wenn ein Buddy auf einer anderen TG spricht.
+9. Zuletzt gehört.
 
 Am PC stehen dieselben Elemente in zwei Spalten.
 
@@ -141,8 +154,9 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 
 - Ein/Aus-Knopf (⏻) oben rechts neben dem Zahnrad: trennt die Verbindung zum Funknetz und stellt sie wieder her. Grün heißt verbunden, rot heißt ausgeschaltet; die Statuszeile zeigt dann „Verbindung ausgeschaltet“. Eine laufende Sendung endet dabei. Der Schalter gilt für alle geöffneten Browser. Nach einem Neustart des Dienstes oder des Pi verbindet sich FMNetWeb wieder von selbst.
 - ◀ TG und TG ▶ blättern durch die Favoriten.
-- ★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um.
+- ★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um. Das Häkchen „Monitor“ nimmt die TG in die Monitor-TGs auf oder heraus. „Ändern“ gibt der TG einen eigenen Namen (bis 40 Zeichen, leer = wieder der offizielle Name). „Entfernen“ löscht die TG aus den Favoriten und, falls gesetzt, auch aus den Monitor-TGs. Favoriten, Monitor-TGs und eigene Namen gelten für alle Geräte, die diese FMNetWeb-Installation benutzen.
 - Buddys: In der Historie unter dem Display steht neben jeder fremden Station ein ☆. Antippen übernimmt das Rufzeichen in die Buddy-Liste (★), nochmal Antippen entfernt es. Spricht ein Buddy irgendwo im Netz, erscheint über „Zuletzt gehört“ der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. In „Jetzt aktiv“ sind Buddys mit ★ markiert.
+- TG Speicher: übernimmt die gerade eingestellte TG in die Favoriten. Ist sie schon gespeichert, steht dort „TG gespeichert“.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Liste kommt vom offiziellen MQTT des FM-Funknetzes und wird laufend aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
@@ -159,7 +173,7 @@ Am PC kannst du den Icom RC-28 als Bedienteil anschließen. Das geht in Chrome, 
 
 1. RC-28 per USB einstecken und FMNetWeb im Browser öffnen.
 2. Einmal in die Seite klicken (Ton und Mikrofon freigeben).
-3. "RC-28 Drehgeber" aufklappen, "RC-28 verbinden" drücken und "Icom RC-28" auswählen. Das ist nur einmal pro Browser nötig, danach verbindet er sich beim Einstecken selbst.
+3. In den Einstellungen unter "RC-28" den Knopf "RC-28 verbinden" drücken, "Icom RC-28" auswählen und zur Funkseite zurückkehren. Das ist nur einmal pro Browser nötig, danach verbindet er sich beim Einstecken selbst.
 
 - TRANSMIT: gedrückt halten heißt senden, wie SENDEN.
 - Drehknopf: blättert durch die Favoriten-TGs. Die gewählte TG blinkt im Display.
@@ -167,7 +181,7 @@ Am PC kannst du den Icom RC-28 als Bedienteil anschließen. Das geht in Chrome, 
 - F-2: Suchlauf ein/aus.
 - LEDs: TX leuchtet beim Senden, F-1 bei einer vorgewählten TG, F-2 bei aktivem Suchlauf, LINK solange die Verbindung zum Reflektor steht.
 
-Unter "Drehknopf" stellst du ein, wie weit du für eine TG drehen musst (fein, mittel, grob). Ist der RC-28 von einem anderen Programm belegt (zum Beispiel RS-BA1), dieses vorher beenden. Findet der Browser den RC-28 nicht, den RC-28 direkt am PC statt an einem USB-Hub einstecken; manche Hubs melden ihn nicht richtig an.
+In den Einstellungen stellst du unter "Drehknopf" ein, wie weit du für eine TG drehen musst (fein, mittel, grob). Ist der RC-28 von einem anderen Programm belegt (zum Beispiel RS-BA1), dieses vorher beenden. Findet der Browser den RC-28 nicht, den RC-28 direkt am PC statt an einem USB-Hub einstecken; manche Hubs melden ihn nicht richtig an.
 
 Linux-PC: Chrome darf den RC-28 erst nach einer Rechte-Regel benutzen. Einmalig einrichten, danach den RC-28 neu einstecken:
 
@@ -275,7 +289,7 @@ Das Rufzeichen wird gerade von einem anderen Gerät oder Hotspot benutzt. Ein ei
 Der Browser hat das Mikrofon verweigert. Auf das Schloss in der Adressleiste tippen, Mikrofon auf "Zulassen" stellen und die Seite neu laden. Auf dem iPhone: Einstellungen, Safari, Mikrofon. Das Mikrofon geht nur über https.
 
 **Kein Ton**
-Ist in der Kopfzeile 🔇 zu sehen, einmal in die Seite tippen. In Chrome oder Edge hilft die Website-Einstellung "Ton: Zulassen". Lautstärke im Bereich "Ton" und am Gerät prüfen, Stumm-Schalter am iPhone beachten.
+Ist in der Kopfzeile 🔇 zu sehen, einmal in die Seite tippen. In Chrome oder Edge hilft die Website-Einstellung "Ton: Zulassen". Lautstärke in den Einstellungen unter "Ton" und am Gerät prüfen, Stumm-Schalter am iPhone beachten.
 
 **Ton hakt**
 Den Empfangspuffer in den Einstellungen erhöhen (zum Beispiel auf 300 bis 500 ms). Das WLAN prüfen: Der Pi sollte guten Empfang haben, besser per LAN-Kabel angeschlossen sein.
@@ -328,6 +342,8 @@ Installierte Systempakete bleiben erhalten.
 ## 10. Lizenz und Autor
 
 FMNetWeb wurde von Frank, DF6AX (Lamspringe) geschrieben. Webseite: https://df6ax.de, Projekt-Download: https://df6ax.de/fmnetweb/
+
+**Mitwirkende:** DK8DE hat die Farb-Skins, die Favoritenverwaltung mit „TG Speicher“ und die eigenen TG-Namen beigesteuert. Vielen Dank!
 
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 
