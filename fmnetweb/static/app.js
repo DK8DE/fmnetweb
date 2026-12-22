@@ -265,12 +265,15 @@
   let localVersion = '';
   let localBuild = null;
 
-  function paintFooterVersion() {
-    const foot = $('foot-ver');
-    if (!foot || !localVersion) return;
-    foot.textContent = localBuild != null
+  // Versionsnummer in der Kopfzeile (neben den Flaggen) und in der Fußzeile
+  function paintVersion() {
+    if (!localVersion) return;
+    const text = localBuild != null
       ? localVersion + ' · Build ' + localBuild
       : localVersion;
+    $('foot-ver').textContent = text;
+    $('head-ver').textContent = 'v' + text;
+    $('head-ver').title = 'FMNetWeb ' + text;
   }
 
   function showVersion() {
@@ -279,7 +282,7 @@
       .then((d) => {
         if (!d || !d.version) return;
         localVersion = String(d.version);
-        paintFooterVersion();
+        paintVersion();
         $('d-ver').textContent = 'v' + d.version;
         $('d-ver').title = 'FMNetWeb Version ' + d.version;
       })
@@ -296,7 +299,7 @@
         if (d && d.local) {
           localVersion = String(d.local);
           if (d.local_build != null) localBuild = d.local_build;
-          paintFooterVersion();
+          paintVersion();
         }
         const gear = $('gear');
         $('upd-dot').classList.toggle('hidden', !avail);

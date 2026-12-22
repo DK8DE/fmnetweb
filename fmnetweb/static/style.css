@@ -118,6 +118,17 @@ button, input, select { font: inherit; color: inherit; }
 }
 /* Sprachwahl, Trennen und Einstellungen rechts in der Kopfzeile */
 .head .lang-switch { margin-left: auto; }
+/* Versionsnummer in der Kopfzeile, links neben den Flaggen */
+.head-ver {
+  flex: none; margin-left: auto;
+  font-size: 11px; opacity: .65; white-space: nowrap;
+}
+.head-ver:empty { display: none; }
+.head-ver:not(:empty) + .lang-switch { margin-left: 0; }
+@media (max-width: 380px) {
+  .head-ver { display: none; }
+  .head-ver:not(:empty) + .lang-switch { margin-left: auto; }
+}
 /* Ein/Aus der Reflektor-Verbindung, links neben dem Zahnrad */
 .link-btn {
   flex: none;

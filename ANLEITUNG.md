@@ -135,7 +135,7 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 
 **Auf dem Handy**, von oben nach unten:
 
-1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Unten rechts im Display und in der Fußzeile steht die Versionsnummer von FMNetWeb, in der Fußzeile mit Build-Nummer (z. B. „2.0.0 · Build 31“).
+1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Die Versionsnummer von FMNetWeb steht oben in der Leiste neben den Flaggen und in der Fußzeile, jeweils mit Build-Nummer (z. B. „2.0.0 · Build 31“), und unten rechts im Display. Auf sehr schmalen Handys entfällt sie oben in der Leiste.
 2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG Speicher, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.

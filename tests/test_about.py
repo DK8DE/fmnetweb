@@ -114,7 +114,8 @@ def test_main_page_footer():
     page = (ROOT / "fmnetweb/static/index.html").read_text(encoding="utf-8")
     assert 'id="foot-ver"' in page
     assert "DF6AX" in page and "GPL" in page
-    assert 'id="head-ver"' not in page
+    # Versionsnummer steht auch in der Kopfzeile, direkt vor den Flaggen
+    assert re.search(r'id="head-ver"[^>]*></span>\s*<span class="lang-switch"', page)
 
 
 # --- Quelldateien, Paket, Installer ----------------------------------------
