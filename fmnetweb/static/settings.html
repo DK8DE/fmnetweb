@@ -13,9 +13,30 @@
 </head>
 <body>
 <main class="wrap">
-<div class="topline"><a class="back" href="/">◀ Zurück zum Funkgerät</a><span class="lang-switch" aria-label="Sprache"></span></div>
-<h1>Einstellungen</h1>
+<div class="topline"><a class="back" href="/" aria-label="Zurück zum Funkgerät"><span class="back-full">◀ Zurück zum Funkgerät</span><span class="back-short">◀ Zurück</span></a><h1>Einstellungen</h1><button id="power-open" class="power-btn" type="button" title="Herunterfahren" aria-label="Herunterfahren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M7.2 6.2a7 7 0 1 0 9.6 0"/></svg></button></div>
+<div id="power-status" class="result" role="status" hidden></div>
 <div id="general" class="result bad" role="alert"></div>
+
+<section id="sysmon" class="sysmon" aria-labelledby="sysmon_title">
+  <h2 class="section" id="sysmon_title">Systemüberwachung</h2>
+  <div class="sysmon-grid">
+    <div class="sysmon-block">
+      <div class="sysmon-head"><span>CPU-Belastung</span><strong id="sys-cpu">–</strong></div>
+      <div class="sysmon-bar" id="sys-cpu-meter" role="meter" aria-label="CPU-Belastung" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="sys-cpu-bar"></div></div>
+      <canvas id="sys-cpu-graph" class="sysmon-graph" height="88" aria-label="CPU-Belastung als Verlauf"></canvas>
+    </div>
+    <div class="sysmon-block">
+      <div class="sysmon-head"><span>CPU-Temperatur</span><strong id="sys-cpu-temp">–</strong></div>
+      <div class="sysmon-bar" id="sys-temp-meter" role="meter" aria-label="CPU-Temperatur" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="sys-temp-bar"></div></div>
+      <div class="sysmon-head sysmon-ram"><span>RAM-Auslastung</span><strong id="sys-ram">–</strong></div>
+      <div class="sysmon-bar" id="sys-ram-meter" role="meter" aria-label="RAM-Auslastung" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="sys-ram-bar"></div></div>
+      <div class="help" id="sys-ram-text">Arbeitsspeicher wird gelesen …</div>
+      <div class="sysmon-head sysmon-ram"><span>Festplatten-Füllstand</span><strong id="sys-disk">–</strong></div>
+      <div class="sysmon-bar" id="sys-disk-meter" role="meter" aria-label="Festplatten-Füllstand" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="sys-disk-bar"></div></div>
+      <div class="help" id="sys-disk-text">Festplatte wird gelesen …</div>
+    </div>
+  </div>
+</section>
 
 <form id="form" novalidate autocomplete="off">
   <h2 class="section">Reflektor</h2>
@@ -67,7 +88,7 @@
   <div class="field">
     <label for="buddies">Buddys (Rufzeichen)</label>
     <input id="buddies" name="buddies" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="DL1ABC, DO7XY">
-    <div class="help">Mit Komma trennen. Spricht ein Buddy auf einer anderen TG, erscheint über „Zuletzt gehört“ ein Hinweis zum Wechseln. Ohne Zusatz (DL1ABC) gilt jede Station dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L. Auf der Hauptseite lassen sich Stationen mit ☆ in der Liste unter dem Display übernehmen.</div>
+    <div class="help">Mit Komma trennen. Spricht ein Buddy auf einer anderen TG, erscheint unter SENDEN im Steuerungsabschnitt ein Hinweis zum Wechseln. Ohne Zusatz (DL1ABC) gilt jede Station dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L. Auf der Hauptseite lassen sich Stationen mit ☆ in der Liste unter dem Display übernehmen.</div>
     <div class="field-error" data-for="buddies"></div>
   </div>
 
@@ -90,18 +111,24 @@
     <div class="help">Mehr Puffer = weniger Aussetzer, aber mehr Verzögerung.</div>
     <div class="field-error" data-for="rx_buffer_ms"></div>
   </div>
+  <div class="field check">
+    <label><input id="sstv_auto_rx" type="checkbox" checked> Automatischen SSTV-Empfang aktivieren</label>
+    <div class="help">Nach 2 Minuten ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibst du auf der gewählten TG; der rote Punkt und der Hinweis zum Umschalten bleiben.</div>
+    <div class="field-error" data-for="sstv_auto_rx"></div>
+  </div>
 
   <h2 class="section">Ton</h2>
   <div class="field">
-    <label for="vol">Lautstärke</label>
-    <div class="vol">
-      <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Lautstärke in Prozent">
-      <output id="vol-out" for="vol">70 %</output>
-    </div>
-  </div>
-  <div class="field">
     <label for="mic-sel">Mikrofon</label>
     <select id="mic-sel"><option value="">Standard</option></select>
+  </div>
+  <div class="field">
+    <label for="mic-vol">Mikrofon-Lautstärke</label>
+    <div class="vol">
+      <input id="mic-vol" type="range" min="0" max="200" step="5" value="100" aria-label="Mikrofon-Lautstärke in Prozent">
+      <output id="mic-vol-out" for="mic-vol">100 %</output>
+    </div>
+    <div class="help">Wie laut die eigene Stimme gesendet wird. 100 % ist unverändert.</div>
     <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
       <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
     </div>
@@ -111,8 +138,15 @@
     <select id="spk-sel"><option value="">Standard</option></select>
     <div id="spk-note" class="help hidden"></div>
   </div>
+  <div class="field">
+    <label for="vol">Ausgabe-Lautstärke</label>
+    <div class="vol">
+      <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Ausgabe-Lautstärke in Prozent">
+      <output id="vol-out" for="vol">70 %</output>
+    </div>
+    <div class="help">Wie laut der Empfangston aus dem Lautsprecher kommt.</div>
+  </div>
   <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
-  <div class="help">Die Tonwahl gilt im Browser und wirkt auf der Funkseite.</div>
 
   <h2 class="section" id="rc-title">RC-28</h2>
   <div id="rc" class="hidden">
@@ -219,8 +253,13 @@
   <div class="field">
     <label for="skin_id" id="skin_label">Skin</label>
     <select id="skin_id" style="width:100%;min-height:42px;border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:6px 8px"></select>
-    <div class="help" id="skin_help">Original ist die Oberfläche des Installers. Die anderen Skins nutzen das eigene Layout.</div>
+    <div class="help" id="skin_help">Carbon Yellow ist die Standardoberfläche. Hier lässt sich ein anderer Skin wählen.</div>
     <div id="skin_status" class="help" role="status"></div>
+  </div>
+  <div class="field">
+    <label for="lang_btn" id="lang_label">Sprache</label>
+    <div class="lang-pick" id="lang-pick" translate="no"></div>
+    <div class="help" id="lang_help">Die Sprache gilt für diesen Browser.</div>
   </div>
 
   <details class="expert">
@@ -255,14 +294,87 @@
   <button id="echo" class="btn" type="button">Echotest (TG 9990)</button>
 </form>
 
+<section id="network" class="network" aria-labelledby="network_title">
+  <h2 class="section" id="network_title">Netzwerk</h2>
+  <div class="help" id="net-help">IP, Gateway und DNS gelten für den Linux-PC. Eine Änderung kann die Verbindung zu dieser Seite trennen.</div>
+  <div class="help" id="net-link" role="status"></div>
+  <div class="field">
+    <label for="net-iface">Schnittstelle</label>
+    <select id="net-iface"></select>
+  </div>
+  <div class="field">
+    <label for="net-method">Adressvergabe</label>
+    <select id="net-method">
+      <option value="auto">DHCP</option>
+      <option value="manual">Feste Adresse</option>
+    </select>
+  </div>
+  <div class="row2">
+    <div class="field">
+      <label for="net-address">IP-Adresse</label>
+      <input id="net-address" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="net-prefix">Präfix</label>
+      <input id="net-prefix" type="text" inputmode="numeric">
+    </div>
+  </div>
+  <div class="field">
+    <label for="net-gateway">Gateway</label>
+    <input id="net-gateway" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false">
+  </div>
+  <div class="row2">
+    <div class="field">
+      <label for="net-dns1">DNS 1</label>
+      <input id="net-dns1" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="net-dns2">DNS 2</label>
+      <input id="net-dns2" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false">
+    </div>
+  </div>
+  <button id="net-apply" class="btn primary" type="button">Netzwerk übernehmen</button>
+  <div id="net-status" class="help" role="status"></div>
+  <div id="net-wifi" hidden>
+    <h3 class="net-wifi-title">WLAN</h3>
+    <div class="help">Gefundene Netze. Zum Verbinden ein Netz wählen und das Passwort eingeben.</div>
+    <button id="net-scan" class="btn" type="button">WLAN suchen</button>
+    <div id="net-list" class="net-list"></div>
+    <div class="field">
+      <label for="net-ssid">WLAN-Name</label>
+      <input id="net-ssid" type="text" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="net-pass">WLAN-Passwort</label>
+      <input id="net-pass" type="password" autocomplete="new-password">
+    </div>
+    <button id="net-connect" class="btn primary" type="button">WLAN verbinden</button>
+  </div>
+</section>
+
+<section id="sstv-clean" class="sstv-clean" aria-labelledby="sstv_clean_title">
+  <h2 class="section" id="sstv_clean_title">SSTV-Galerie</h2>
+  <div class="help">Löscht Bilder auf dem Linux-PC, die vor dem gewählten Datum empfangen oder gesendet wurden. Bilder von diesem Tag bleiben.</div>
+  <div class="field">
+    <label for="sstv-clean-date">Älter als</label>
+    <input id="sstv-clean-date" type="date">
+  </div>
+  <button id="sstv-clean-go" class="btn" type="button">Ältere Bilder löschen</button>
+  <div id="sstv-clean-status" class="help" role="status"></div>
+</section>
+
 <section class="about" aria-labelledby="about_title">
   <h2 class="section" id="about_title">Über FMNetWeb</h2>
   <dl class="about-facts">
     <dt>Version</dt><dd id="about_version">–</dd>
-    <dt>Autor</dt><dd>Frank, DF6AX (Lamspringe)</dd>
+    <dt>Autoren</dt><dd>Frank, DF6AX (Lamspringe)<br>Jörg, DK8DE (Farb-Skins, Favoriten, eigene TG-Namen)</dd>
     <dt>Webseite</dt><dd><a href="https://df6ax.de" target="_blank" rel="noopener">df6ax.de</a> · <a href="https://df6ax.de/fmnetweb/" target="_blank" rel="noopener">Download</a></dd>
     <dt>Lizenz</dt><dd>GPL-2.0-or-later · <a href="/license" target="_blank">Lizenztext</a></dd>
   </dl>
+  <details id="whats_new" class="whats-new hidden">
+    <summary>Was ist neu?</summary>
+    <div id="whats_new_list" class="changes" translate="no"></div>
+  </details>
   <div id="update" class="update-box">
     <div id="upd_status" class="status-line" role="status">Update: Status wird abgefragt …</div>
     <button id="upd_check" class="btn" type="button">Nach Update suchen</button>
@@ -280,9 +392,22 @@
 </section>
 </main>
 
+<dialog id="power-dialog" class="power-dialog" aria-labelledby="power_dialog_title">
+  <h2 id="power_dialog_title">Linux-PC</h2>
+  <p>Herunterfahren oder neu starten?</p>
+  <div class="dlg-buttons">
+    <button id="power-off" class="btn" type="button">Herunterfahren</button>
+    <button id="power-reboot" class="btn" type="button">Neustarten</button>
+    <button id="power-cancel" class="btn" type="button">Abbrechen</button>
+  </div>
+</dialog>
 <dialog id="upd_dialog" aria-labelledby="upd_dialog_title">
   <form method="dialog">
     <h2 id="upd_dialog_title">Update installieren</h2>
+    <div id="upd_changes_box" class="hidden">
+      <h3 class="chg-title">Das ist neu</h3>
+      <div id="upd_changes" class="changes" translate="no" tabindex="0"></div>
+    </div>
     <p id="upd_dialog_text"></p>
     <div class="dlg-buttons">
       <button class="btn" type="submit" value="cancel">Abbrechen</button>

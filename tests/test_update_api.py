@@ -136,6 +136,44 @@ async def test_update_get_reads_status_file(tmp_path):
         await e.close()
 
 
+async def test_update_changes_between_local_and_remote(tmp_path):
+    e = await _env(tmp_path)
+    try:
+        e.build_file.write_text("3\n")
+        e.write_status(**dict(AVAILABLE, remote_build=5))
+        path = e.status_path.with_name("update-changes.json")
+
+        async def get():
+            return await (await e.client.get("/api/update", headers=e.auth)).json()
+        assert (await get())["changes"] == []        # keine Liste: Update geht trotzdem
+        path.write_text("kaputt", encoding="utf-8")
+        assert (await get())["changes"] == []
+        path.write_text(json.dumps([
+            {"build": 4, "version": "1.0.1", "date": "2026-01-02", "de": ["vier"], "en": ["four"]},
+            {"build": 5, "version": "1.0.2", "de": ["fünf", 7, "", "x" * 999], "en": "falsch"},
+            {"build": 3, "de": ["installiert"]}, {"build": 6, "de": ["zu neu"]},
+            {"build": "5", "de": ["Text"]}, "Unsinn"]), encoding="utf-8")
+        got = (await get())["changes"]
+        assert [c["build"] for c in got] == [5, 4]
+        assert got[0]["de"] == ["fünf", "x" * 300] and got[0]["en"] == []
+        assert got[1] == {"build": 4, "version": "1.0.1", "date": "2026-01-02",
+                          "de": ["vier"], "en": ["four"]}
+        e.write_status(**dict(AVAILABLE, state="current", remote_build=5))
+        assert (await get())["changes"] == []
+    finally:
+        await e.close()
+
+
+def test_changes_file_has_entry_for_this_version():
+    root = Path(fmnetweb.__file__).parent
+    items = json.loads((root / "static/changes.json").read_text(encoding="utf-8"))
+    assert items[0]["version"] == fmnetweb.__version__
+    builds = [i["build"] for i in items]
+    assert builds == sorted(builds, reverse=True)
+    for i in items:
+        assert i["de"] and len(i["de"]) == len(i["en"])
+
+
 async def test_update_get_ignores_status_from_before_install(tmp_path):
     # Statusdatei vom letzten Check vor einer Installation per lokalem Paket:
     # nicht die alte Version melden, sondern die laufende und die BUILD-Datei.

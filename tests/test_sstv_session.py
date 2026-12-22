@@ -1,4 +1,4 @@
-"""SSTV-Sitzung (TG 26599 merken/wiederherstellen) und SSTV-Senden auf dem Pi."""
+"""SSTV-Sitzung (TG 26599 merken/wiederherstellen) und SSTV-Senden auf dem Linux-PC."""
 from __future__ import annotations
 
 import asyncio
@@ -32,9 +32,12 @@ async def test_view_on_selects_26599_and_pauses_scan(env):
     st = await _view(ws, True)
     assert st["tg"] == SSTV_TG
     assert st["scan"]["enabled"] is False
-    assert st["sstv"] == {"tg": SSTV_TG, "tgs": [SSTV_TG, SSTV_TG2], "session": True,
-                          "in_session": True, "busy": None,
-                          "activity": {"26599": None, "265990": None}}
+    assert st["sstv"]["tg"] == SSTV_TG
+    assert st["sstv"]["tgs"] == [SSTV_TG, SSTV_TG2]
+    assert st["sstv"]["session"] is True and st["sstv"]["in_session"] is True
+    assert st["sstv"]["busy"] is None
+    assert st["sstv"]["activity"] == {"26599": None, "265990": None}
+    assert "on" in st["sstv"]["bg"]
     await ws.close()
 
 
@@ -240,26 +243,79 @@ async def test_monitor_change_keeps_sstv_tg(env):
     assert env.station.scanner.monitor_tgs == [91]
 
 
-async def test_busy_shown_while_on_other_tg(env):
+async def test_busy_shown_while_on_other_tg(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
     ws = await env.ws()
     st = await recv_json(ws, is_state)
     assert st["tg"] == 262 and st["sstv"]["busy"] is None
     env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
     st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
     assert st["sstv"]["busy"] == {"call": "DL1PIC"}
-    assert st["tg"] == 262 and st["talker"] is None
+    assert st["tg"] == SSTV_TG and st["sstv"]["auto"] is True
     env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
-    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"] is None)
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 262)
+    assert st["sstv"]["auto"] is False
     await ws.close()
 
 
-async def test_scan_does_not_jump_to_sstv_tg(env):
+async def test_scan_restored_after_sstv_auto(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
     ws = await env.ws()
     await recv_json(ws, is_state)
     await _scan_on(ws)
     env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+    assert st["scan"]["enabled"] is False
+    assert st["sstv"]["auto"] is True
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 262 and d["scan"]["enabled"])
+    await ws.close()
+
+
+async def test_recent_own_tx_blocks_sstv_auto(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_IDLE_S", 120.0)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    env.station._last_own_tx = env.station._clock()
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
     st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
-    assert st["tg"] == 262 and env.refl.selected == []
+    assert st["tg"] == 262 and st["sstv"]["auto"] is False
+    assert env.refl.selected == []
+    await ws.close()
+
+
+async def test_sstv_auto_rx_off_does_not_switch(tmp_path):
+    e = Env(tmp_path, sstv_auto_rx=False)
+    await e.start()
+    try:
+        ws = await e.ws()
+        st = await recv_json(ws, is_state)
+        assert st["tg"] == 262
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+        st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
+        assert st["tg"] == 262 and st["sstv"]["auto"] is False
+        assert e.refl.selected == []
+        await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_settings_disable_sstv_auto_restores_tg(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+    assert st["sstv"]["auto"] is True
+    r = await env.client.post("/api/settings", headers=env.auth,
+                              json={"sstv_auto_rx": False})
+    assert r.status == 200, await r.text()
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 262)
+    assert st["sstv"]["auto"] is False
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL2PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["busy"])
+    assert st["tg"] == 262 and st["sstv"]["auto"] is False
     await ws.close()
 
 
@@ -364,25 +420,30 @@ def test_scan_skips_both_sstv_tgs(env):
     assert env.station.scanner.exclude >= {SSTV_TG, SSTV_TG2}
 
 
-async def test_scan_does_not_jump_to_265990(env):
+async def test_scan_does_not_jump_to_265990(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
     ws = await env.ws()
     await recv_json(ws, is_state)
     await _scan_on(ws)
     env.refl.emit("talker_start", {"tg": SSTV_TG2, "callsign": "DL1PIC"})
-    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["activity"]["265990"])
-    assert st["tg"] == 262 and env.refl.selected == []
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    assert st["sstv"]["activity"]["265990"] == {"call": "DL1PIC"}
+    assert st["sstv"]["auto"] is True
+    env.refl.emit("talker_stop", {"tg": SSTV_TG2, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == 262 and d["scan"]["enabled"])
     await ws.close()
 
 
-async def test_activity_other_tg(env):
+async def test_activity_other_tg(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
     ws = await env.ws()
     await recv_json(ws, is_state)
     env.refl.emit("talker_start", {"tg": SSTV_TG2, "callsign": "DL1ABC"})
-    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["activity"]["265990"])
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
     assert st["sstv"]["tg"] == SSTV_TG
     assert st["sstv"]["activity"]["265990"] == {"call": "DL1ABC"}
     assert st["sstv"]["activity"]["26599"] is None
-    assert st["sstv"]["busy"] is None
+    assert st["sstv"]["auto"] is True
     await ws.close()
 
 
@@ -400,6 +461,74 @@ async def test_sstv_tg_switch_stops_own_sstv_tx(env):
     await ws.send_bytes(FRAME)
     await asyncio.sleep(0.1)
     assert env.refl.sent == []
+    await ws.close()
+
+
+async def test_session_auto_switches_other_sstv_tg(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, SSTV_TG2)
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+    assert st["sstv"]["tg"] == SSTV_TG2
+    assert st["sstv"]["in_session"] is True
+    assert st["sstv"]["auto"] is False
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    assert st["sstv"]["tg"] == SSTV_TG2
+    assert st["sstv"]["in_session"] is True
+    await ws.close()
+
+
+async def test_session_recent_tx_keeps_chosen_sstv_tg(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_IDLE_S", 120.0)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, SSTV_TG2)
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    env.station._last_own_tx = env.station._clock()
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["activity"]["26599"])
+    assert st["tg"] == SSTV_TG2
+    await ws.close()
+
+
+async def test_session_keeps_current_sstv_while_busy(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await _view(ws, True)
+    await _set_tg(ws, SSTV_TG2)
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    env.refl.emit("talker_start", {"tg": SSTV_TG2, "callsign": "DL1ABC"})
+    await recv_json(ws, lambda d: is_state(d) and d["talker"] is not None)
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["sstv"]["activity"]["26599"])
+    assert st["tg"] == SSTV_TG2
+    env.refl.emit("talker_stop", {"tg": SSTV_TG2, "callsign": "DL1ABC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+    assert st["sstv"]["activity"]["26599"] == {"call": "DL1PIC"}
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    await ws.close()
+
+
+async def test_listen_on_sstv_tg_hops_to_other(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "select_tg", "tg": SSTV_TG2})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+    assert st["sstv"]["auto"] is True
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
+    assert st["sstv"]["auto"] is False
     await ws.close()
 
 

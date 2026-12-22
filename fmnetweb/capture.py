@@ -127,7 +127,7 @@ class SstvCapture:
 
     def _rotate(self, reserve_file: bool, extra: int = 0) -> None:
         stats = self._others()
-        # älteste zuerst nach st_mtime (nicht nach der Zeit im Namen: Uhr des Pi ohne RTC vor NTP)
+        # älteste zuerst nach st_mtime (nicht nach der Zeit im Namen: Uhr ohne RTC vor NTP)
         files: List[Path] = sorted(stats, key=lambda p: (stats[p].st_mtime, p.name))
         used = (HEADER_BYTES + self._data if self._f is not None else 0) + extra
         keep_files = self.max_files - (1 if (self._f is not None or reserve_file) else 0)

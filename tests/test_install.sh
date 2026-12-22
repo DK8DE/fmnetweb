@@ -24,7 +24,9 @@ HTTP_PID=""
 UNIT_DIR=/etc/systemd/system
 UPDATE_UNITS=(fmnetweb-update-check.service fmnetweb-update-check.timer
               fmnetweb-update-check.path fmnetweb-update-install.service
-              fmnetweb-update-install.path fmnetweb-update-rearm.service)
+              fmnetweb-update-install.path fmnetweb-update-rearm.service
+              fmnetweb-network.service fmnetweb-network.path
+              fmnetweb-power.service fmnetweb-power.path)
 MIN_INTERVAL=5      # Drosselung von update.sh im Test (Vorgabe 30 s)
 STATUS=/run/fmnetweb/update-status.json
 BUILD1=900001

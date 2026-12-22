@@ -99,7 +99,8 @@ def _q(value: str) -> str:
     return '"%s"' % str(value).replace('"', "")
 
 
-def build_conf(cfg: Config, paths: Paths, monitor: List[int]) -> str:
+def build_conf(cfg: Config, paths: Paths, monitor: List[int],
+               port_from: int = PORT_FROM_SVX, port_to: int = PORT_TO_SVX) -> str:
     hosts = ",".join(h for h in cfg.servers if h)
     mon = ",".join(str(t) for t in dict.fromkeys(monitor))
     return f"""\
@@ -145,7 +146,7 @@ DEFAULT_LANG=en_US
 
 [Rx1]
 TYPE=Local
-AUDIO_DEV=udp:127.0.0.1:{PORT_TO_SVX}
+AUDIO_DEV=udp:127.0.0.1:{port_to}
 AUDIO_CHANNEL=0
 SQL_DET=PTY
 PTY_PATH={paths.sql_pty}
@@ -158,7 +159,7 @@ PEAK_METER=0
 
 [Tx1]
 TYPE=Local
-AUDIO_DEV=udp:127.0.0.1:{PORT_FROM_SVX}
+AUDIO_DEV=udp:127.0.0.1:{port_from}
 AUDIO_CHANNEL=0
 PTT_TYPE=NONE
 TX_DELAY=0
@@ -166,10 +167,11 @@ PREEMPHASIS=0
 """
 
 
-def write_files(cfg: Config, paths: Paths, monitor: List[int]) -> None:
+def write_files(cfg: Config, paths: Paths, monitor: List[int],
+                port_from: int = PORT_FROM_SVX, port_to: int = PORT_TO_SVX) -> None:
     paths.dir.mkdir(parents=True, exist_ok=True)
     os.chmod(str(paths.dir), 0o700)  # enthält den Auth-Key
-    for path, text in ((paths.conf, build_conf(cfg, paths, monitor)),
+    for path, text in ((paths.conf, build_conf(cfg, paths, monitor, port_from, port_to)),
                        (paths.node_info, json.dumps(node_info(cfg), ensure_ascii=False,
                                                     indent=1)),
                        (paths.events, EVENTS_TCL)):
@@ -224,11 +226,17 @@ class SvxLinkClient:
 
     def __init__(self, cfg: Config, on_event: EventCb, *,
                  work_dir: Path = Path("/var/lib/fmnetweb/svxlink"),
-                 binary: str = SVXLINK_BIN) -> None:
+                 binary: str = SVXLINK_BIN,
+                 port_from: int = PORT_FROM_SVX,
+                 port_to: int = PORT_TO_SVX,
+                 rx_only: bool = False) -> None:
         self.cfg = cfg
         self._on_event = on_event
         self.paths = Paths(work_dir)
         self._bin = binary
+        self.port_from = port_from
+        self.port_to = port_to
+        self.rx_only = rx_only
         self.state = "getrennt"
         self.status_text = "Getrennt"
         self.server = cfg.servers[0] if cfg.servers else ""
@@ -301,7 +309,7 @@ class SvxLinkClient:
         self.tx_profile = profile
 
     def send_audio(self, pcm20ms: bytes) -> None:
-        if not self._logged_in or self._tx_transport is None:
+        if self.rx_only or not self._logged_in or self._tx_transport is None:
             return
         if not self._tx_open:
             if not self._pty_write(self.paths.sql_pty, "O"):
@@ -310,6 +318,8 @@ class SvxLinkClient:
         self._tx_transport.sendto(pcm20ms)
 
     def end_tx(self) -> None:
+        if self.rx_only:
+            return
         if self._tx_open:
             self._tx_open = False
             self._pty_write(self.paths.sql_pty, "Z")
@@ -325,12 +335,12 @@ class SvxLinkClient:
         try:
             try:
                 self._rx_transport, _ = await loop.create_datagram_endpoint(
-                    lambda: _RxAudio(self), local_addr=("127.0.0.1", PORT_FROM_SVX))
+                    lambda: _RxAudio(self), local_addr=("127.0.0.1", self.port_from))
                 self._tx_transport, _ = await loop.create_datagram_endpoint(
-                    asyncio.DatagramProtocol, remote_addr=("127.0.0.1", PORT_TO_SVX))
+                    asyncio.DatagramProtocol, remote_addr=("127.0.0.1", self.port_to))
             except OSError as exc:
                 self._fail("Tonverbindung zu SvxLink nicht möglich (UDP %d): %s"
-                           % (PORT_FROM_SVX, exc))
+                           % (self.port_from, exc))
                 return
             while True:
                 assert self._restart is not None
@@ -373,7 +383,7 @@ class SvxLinkClient:
             await self._restart.wait()
             return None
         try:
-            write_files(self.cfg, self.paths, self._monitor)
+            write_files(self.cfg, self.paths, self._monitor, self.port_from, self.port_to)
         except OSError as exc:
             self._fail("SvxLink-Konfiguration nicht schreibbar: %s" % exc)
             return 1

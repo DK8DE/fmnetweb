@@ -104,6 +104,7 @@ def test_settings_page_about_section():
     assert "Über FMNetWeb" in page
     assert 'id="about_version"' in page
     assert "Frank, DF6AX" in page
+    assert "Jörg, DK8DE" in page
     assert 'href="https://df6ax.de"' in page
     assert 'href="/license"' in page
     assert LICENSE_SHORT in text
@@ -114,7 +115,9 @@ def test_main_page_footer():
     page = (ROOT / "fmnetweb/static/index.html").read_text(encoding="utf-8")
     assert 'id="foot-ver"' in page
     assert "DF6AX" in page and "GPL" in page
-    assert 'id="head-ver"' not in page
+    # Versionsnummer steht in der Kopfzeile; die Sprache wird in den Einstellungen gewählt
+    assert 'id="head-ver"' in page
+    assert 'class="lang-switch"' not in page
 
 
 # --- Quelldateien, Paket, Installer ----------------------------------------
@@ -170,6 +173,7 @@ def test_manual_author_and_license_chapter():
         text = (ROOT / name).read_text(encoding="utf-8")
         plain = flat(re.sub(r"<[^>]+>|\*\*", "", text))
         assert "Frank, DF6AX" in plain, name
+        assert flat("Jörg, DK8DE") in plain, name
         assert "Lamspringe" in plain, name
         assert "https://df6ax.de/fmnetweb/" in plain, name
         assert "Version " + fmnetweb.__version__ in plain, name

@@ -1,7 +1,7 @@
-"""SSTV über den echten Opus-Weg (wie Pi -> Reflektor -> Pi), mit Verlust und Taktfehler.
+"""SSTV über den echten Opus-Weg (wie Linux-PC -> Reflektor -> Linux-PC), mit Verlust und Taktfehler.
 
 Ablauf: Node erzeugt das SSTV-Signal, Python kodiert es in 20-ms-Rahmen mit dem
-Sendeprofil und dekodiert es wieder (verlorene Rahmen per PLC wie auf dem Pi),
+Sendeprofil und dekodiert es wieder (verlorene Rahmen per PLC wie auf dem Linux-PC),
 Node dekodiert das Bild. Messwerte: docs/superpowers/specs/2026-11-01-sstv-quality.md
 """
 from __future__ import annotations

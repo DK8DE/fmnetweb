@@ -216,8 +216,8 @@ def edge_columns(rgba: bytes, w: int, h: int) -> List[int]:
     return cols
 
 
-# Opus-Sendeprofile und der echte Opus-Weg (wie Pi -> Reflektor -> Pi) für die Qualitäts- und DRM-Tests:
-# 20-ms-Rahmen kodieren und wieder dekodieren, verlorene Rahmen per PLC wie auf dem Pi.
+# Opus-Sendeprofile und der echte Opus-Weg (wie Linux-PC -> Reflektor -> Linux-PC) für die Qualitäts- und DRM-Tests:
+# 20-ms-Rahmen kodieren und wieder dekodieren, verlorene Rahmen per PLC wie auf dem Linux-PC.
 PROFILES = {
     "voice": dict(application=opus.OPUS_APPLICATION_VOIP, bitrate=opus.BITRATE),
     "sstv": dict(application=opus.OPUS_APPLICATION_AUDIO, bitrate=opus.SSTV_BITRATE),

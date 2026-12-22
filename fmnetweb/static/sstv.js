@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
-/* FMNetWeb – SSTV-Ansicht: Reiter, Sitzung auf dem Pi (TG 26599 oder 265990), Empfang,
+/* FMNetWeb – SSTV-Ansicht: Reiter, Sitzung auf dem Linux-PC (TG 26599 oder 265990), Empfang,
  * Galerie, Senden. Baut auf window.FMNW (app.js) und den sstv-*.js-Modulen auf. */
 'use strict';
 (function () {
@@ -782,10 +782,24 @@
   const STORE = 'images';
   const MAX = 20;
   let db = null;            // IDBDatabase oder null
-  let mem = [];             // Fallback und Anzeige-Cache: [{id, blob, ...}]
+  let mem = [];             // Anzeige: Bilder vom Linux-PC, sonst lokale Sitzung
   let nextId = 1;
   const urls = new Map();   // id -> Object-URL
   let shown = null;         // Eintrag im Dialog
+  let shownIdx = -1;
+  let fromPi = false;
+  const GALLERY_SHOW = 10;
+  const GALLERY_MIN = 128;
+  const STRIP_PRELOAD = 10;
+  let stripScrollRaf = 0;
+  let stripShown = -1;
+  let zoomed = false;
+  let panX = 0;
+  let panY = 0;
+  let ptr = null;           // laufende Zeigeraktion in der Großansicht
+  let fadeSeq = 0;          // laufender Bildwechsel mit Überblendung
+  let stripPtr = null;      // Mauszug auf der Vorschaüleiste
+  let stripMoved = false;
 
   function openDb() {
     return new Promise((resolve) => {
@@ -810,12 +824,48 @@
     });
   }
 
-  async function load() {
+  async function loadLocal() {
     db = await openDb();
     if (!db) return;
     const all = await tx('readonly', (s) => s.getAll());
     if (Array.isArray(all)) mem = all.filter((e) => e && e.blob).sort((a, b) => b.ts - a.ts);
+  }
+
+  async function load() {
+    const keepId = shown && shown.id;
+    try {
+      const r = await fetch('/api/sstv-images', { cache: 'no-store' });
+      if (r.ok) {
+        const data = await r.json();
+        if (data && Array.isArray(data.images)) {
+          fromPi = true;
+          mem = data.images;
+          render();
+          refreshDialog(keepId);
+          return;
+        }
+      }
+    } catch (e) { /* Linux-PC nicht erreichbar: lokale Galerie */ }
+    fromPi = false;
+    await loadLocal();
     render();
+    refreshDialog(keepId);
+  }
+
+  function bgOn() {
+    const s = window.FMNW && window.FMNW.state && window.FMNW.state();
+    return !!(s && s.sstv && s.sstv.bg && s.sstv.bg.on);
+  }
+
+  async function upload(blob, e) {
+    const q = new URLSearchParams({
+      call: e.call || '', mode: e.mode || 'sstv', tg: String(e.tg || 26599),
+      partial: e.partial ? '1' : '0', sent: e.sent ? '1' : '0',
+    });
+    const r = await fetch('/api/sstv-images?' + q.toString(), {
+      method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'image/png' },
+    });
+    if (!r.ok) throw new Error('upload');
   }
 
   function toBlob(rgba, w, h) {
@@ -832,6 +882,13 @@
     if (!blob) return null;
     const rec = { blob: blob, width: e.width, height: e.height, mode: e.mode, call: e.call || '',
                   ts: e.ts, sent: !!e.sent, partial: !!e.partial, tg: e.tg || 26599 };
+    // Empfangene Bilder speichert der Hintergrundempfang selbst, sonst doppelt.
+    if (!bgOn() || rec.sent) {
+      try { await upload(blob, rec); await load(); return mem[0] || rec; } catch (err) { /* lokal weiter */ }
+    } else {
+      await load();
+      return mem[0] || rec;
+    }
     if (db) {
       const id = await tx('readwrite', (s) => s.add(rec));
       rec.id = id !== undefined ? id : 'm' + nextId++;
@@ -850,8 +907,11 @@
   }
 
   function url(e) {
-    if (!urls.has(e.id)) urls.set(e.id, URL.createObjectURL(e.blob));
-    return urls.get(e.id);
+    if (e.blob) {
+      if (!urls.has(e.id)) urls.set(e.id, URL.createObjectURL(e.blob));
+      return urls.get(e.id);
+    }
+    return '/api/sstv-images/' + encodeURIComponent(e.id);
   }
 
   function two(n) { return String(n).padStart(2, '0'); }
@@ -873,10 +933,24 @@
     a.remove();
   }
 
+  function galleryLimit() {
+    const wide = window.matchMedia && window.matchMedia('(min-width: 760px)').matches;
+    const ul = $('sstv-gallery');
+    if (!wide || !ul) {
+      ul && ul.style.removeProperty('--gal-cols');
+      return GALLERY_SHOW;
+    }
+    const gap = 6;
+    const w = ul.clientWidth;
+    const cols = w > 0 ? Math.max(1, Math.floor((w + gap) / (GALLERY_MIN + gap))) : GALLERY_SHOW;
+    ul.style.setProperty('--gal-cols', String(cols));
+    return Math.min(MAX, cols);
+  }
+
   function render() {
     const ul = $('sstv-gallery');
     ul.textContent = '';
-    for (const e of mem) {
+    for (const e of mem.slice(0, galleryLimit())) {
       const li = document.createElement('li');
       const img = document.createElement('img');
       img.src = url(e);
@@ -902,26 +976,355 @@
     $('sstv-gallery-empty').classList.toggle('hidden', mem.length > 0);
   }
 
-  function show(e) {
-    shown = e;
+  function dlg() { return $('sstv-dialog'); }
+  function imgEl() { return $('sstv-dlg-img'); }
+  function viewEl() { return $('sstv-dlg-view'); }
+
+  function canZoom() {
+    const img = imgEl();
+    const view = viewEl();
+    if (!img || !view || !img.naturalWidth) return false;
+    return img.naturalWidth > img.clientWidth + 1 || img.naturalHeight > img.clientHeight + 1;
+  }
+
+  function clampPan() {
+    const img = imgEl();
+    const view = viewEl();
+    const maxX = Math.max(0, (img.naturalWidth - view.clientWidth) / 2);
+    const maxY = Math.max(0, (img.naturalHeight - view.clientHeight) / 2);
+    panX = Math.max(-maxX, Math.min(maxX, panX));
+    panY = Math.max(-maxY, Math.min(maxY, panY));
+  }
+
+  function applyZoom() {
+    const img = imgEl();
+    const box = dlg();
+    box.classList.toggle('zoomed', zoomed);
+    box.classList.toggle('can-zoom', canZoom());
+    if (zoomed) {
+      img.style.width = img.naturalWidth + 'px';
+      img.style.height = img.naturalHeight + 'px';
+      clampPan();
+      img.style.transform = 'translate(' + panX + 'px,' + panY + 'px)';
+    } else {
+      panX = 0;
+      panY = 0;
+      img.style.width = '';
+      img.style.height = '';
+      img.style.transform = '';
+    }
+  }
+
+  function resetZoom() {
+    zoomed = false;
+    panX = 0;
+    panY = 0;
+    applyZoom();
+  }
+
+  function updateNav() {
+    $('sstv-dlg-prev').disabled = shownIdx <= 0;
+    $('sstv-dlg-next').disabled = shownIdx < 0 || shownIdx >= mem.length - 1;
+  }
+
+  function revealStrip() {
+    const box = $('sstv-dlg-strip');
+    const cur = box.children[shownIdx];
+    if (!cur) return;
+    const left = cur.offsetLeft;
+    const right = left + cur.offsetWidth;
+    const pad = 6;
+    if (left < box.scrollLeft + pad) box.scrollLeft = Math.max(0, left - pad);
+    else if (right > box.scrollLeft + box.clientWidth - pad) box.scrollLeft = right - box.clientWidth + pad;
+  }
+
+  function stripKeep() {
+    const keep = new Set();
+    if (shownIdx >= 0 && mem.length) {
+      let start = Math.max(0, shownIdx - Math.floor(STRIP_PRELOAD / 2));
+      let end = Math.min(mem.length, start + STRIP_PRELOAD);
+      start = Math.max(0, end - STRIP_PRELOAD);
+      for (let i = start; i < end; i++) keep.add(i);
+    }
+    const box = $('sstv-dlg-strip');
+    const left = box.scrollLeft;
+    const right = left + box.clientWidth;
+    [...box.children].forEach((b, i) => {
+      const bLeft = b.offsetLeft;
+      const bRight = bLeft + b.offsetWidth;
+      if (bRight >= left - 48 && bLeft <= right + 48) keep.add(i);
+    });
+    return keep;
+  }
+
+  function syncStripImages() {
+    const box = $('sstv-dlg-strip');
+    const keep = stripKeep();
+    [...box.children].forEach((b, i) => {
+      const img = b.querySelector('img');
+      const e = mem[i];
+      if (!img || !e) return;
+      if (keep.has(i)) {
+        const src = url(e);
+        if (img.getAttribute('src') !== src) img.src = src;
+      } else if (img.getAttribute('src')) {
+        img.removeAttribute('src');
+      }
+    });
+  }
+
+  function renderStrip() {
+    const box = $('sstv-dlg-strip');
+    const ids = mem.map((e) => e.id).join(',');
+    const rebuilt = box.dataset.ids !== ids;
+    if (rebuilt) {
+      box.textContent = '';
+      box.dataset.ids = ids;
+      mem.forEach((e, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'listitem');
+        const img = document.createElement('img');
+        img.alt = (e.call || '?') + ' · ' + (e.mode || '');
+        b.appendChild(img);
+        b.addEventListener('click', () => showAt(i, true));
+        box.appendChild(b);
+      });
+    }
+    [...box.children].forEach((b, i) => b.classList.toggle('cur', i === shownIdx));
+    const moved = shownIdx !== stripShown;
+    stripShown = shownIdx;
+    syncStripImages();
+    if (rebuilt || moved) {
+      requestAnimationFrame(() => {
+        revealStrip();
+        syncStripImages();
+      });
+    }
+  }
+
+  function fillTitle(e) {
     const d = new Date(e.ts * 1000);
     $('sstv-dlg-title').textContent = (e.call || '?') + ' · ' + two(d.getHours()) + ':'
       + two(d.getMinutes()) + ' · TG ' + tgOf(e)
       + (e.sent ? ' · gesendet' : e.partial ? ' · unvollständig' : '');
-    $('sstv-dlg-img').classList.toggle('sstv-pixel', e.width < 320);
-    $('sstv-dlg-img').src = url(e);
-    const dlg = $('sstv-dialog');
-    if (typeof dlg.showModal === 'function') dlg.showModal();
   }
 
-  $('sstv-dlg-close').addEventListener('click', () => $('sstv-dialog').close());
+  function reduceMotion() {
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  function paintAt(i) {
+    shownIdx = i;
+    shown = mem[i];
+    fillTitle(shown);
+    const img = imgEl();
+    img.classList.toggle('sstv-pixel', (shown.width || img.naturalWidth) < 320);
+    resetZoom();
+    renderStrip();
+    updateNav();
+    const box = dlg();
+    if (!box.open && typeof box.showModal === 'function') box.showModal();
+    const src = url(shown);
+    if (img.getAttribute('src') !== src) img.src = src;
+    else applyZoom();
+    requestAnimationFrame(applyZoom);
+  }
+
+  function showAt(i, fade) {
+    if (i < 0 || i >= mem.length) return;
+    const box = dlg();
+    const img = imgEl();
+    const changed = box.open && shownIdx >= 0 && i !== shownIdx;
+    if (!(fade && changed) || reduceMotion()) {
+      fadeSeq++;
+      img.classList.remove('sstv-fade');
+      paintAt(i);
+      return;
+    }
+    const seq = ++fadeSeq;
+    img.classList.add('sstv-fade');
+    setTimeout(() => {
+      if (seq !== fadeSeq) return;
+      paintAt(i);
+      const done = () => { if (seq === fadeSeq) img.classList.remove('sstv-fade'); };
+      if (img.complete) requestAnimationFrame(done);
+      else img.addEventListener('load', done, { once: true });
+      setTimeout(done, 280);
+    }, 180);
+  }
+
+  function show(e) {
+    const i = mem.findIndex((x) => x.id === e.id);
+    showAt(i >= 0 ? i : 0);
+  }
+
+  function refreshDialog(keepId) {
+    const box = dlg();
+    if (!box.open) return;
+    if (!keepId) return;
+    const i = mem.findIndex((e) => e.id === keepId);
+    if (i < 0) {
+      box.close();
+      shown = null;
+      shownIdx = -1;
+      return;
+    }
+    shownIdx = i;
+    shown = mem[i];
+    fillTitle(shown);
+    renderStrip();
+    updateNav();
+  }
+
+  function step(dir, fade) {
+    if (zoomed) return;
+    showAt(shownIdx + dir, fade);
+  }
+
+  $('sstv-dlg-close').addEventListener('click', () => dlg().close());
   $('sstv-dlg-save').addEventListener('click', () => { if (shown) save(shown); });
-  $('sstv-dialog').addEventListener('click', (ev) => { if (ev.target === $('sstv-dialog')) $('sstv-dialog').close(); });
+  $('sstv-dlg-prev').addEventListener('click', (ev) => { ev.stopPropagation(); step(-1, true); });
+  $('sstv-dlg-next').addEventListener('click', (ev) => { ev.stopPropagation(); step(1, true); });
+  $('sstv-dlg-delete').addEventListener('click', async () => {
+    if (!shown) return;
+    if (!window.confirm('Bild löschen?')) return;
+    const id = shown.id;
+    const idx = shownIdx;
+    if (fromPi && typeof id === 'string') {
+      try {
+        await fetch('/api/sstv-images/delete', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: id }),
+        });
+      } catch (e) { /* Liste danach neu laden */ }
+      shown = null;
+      await load();
+    } else {
+      mem = mem.filter((e) => e.id !== id);
+      if (db && typeof id === 'number') tx('readwrite', (s) => s.delete(id));
+      shown = null;
+      render();
+    }
+    if (!mem.length) {
+      dlg().close();
+      shownIdx = -1;
+      return;
+    }
+    showAt(Math.min(idx, mem.length - 1));
+  });
+  dlg().addEventListener('click', (ev) => { if (ev.target === dlg()) dlg().close(); });
+  dlg().addEventListener('close', () => {
+    resetZoom();
+    ptr = null;
+    fadeSeq++;
+    imgEl().classList.remove('sstv-fade');
+    const strip = $('sstv-dlg-strip');
+    strip.textContent = '';
+    delete strip.dataset.ids;
+    stripShown = -1;
+  });
+  dlg().addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowLeft') { ev.preventDefault(); step(-1, true); }
+    else if (ev.key === 'ArrowRight') { ev.preventDefault(); step(1, true); }
+  });
+  imgEl().addEventListener('load', () => { applyZoom(); });
+
+  viewEl().addEventListener('pointerdown', (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    ptr = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, panX: panX, panY: panY, moved: false };
+    viewEl().setPointerCapture(ev.pointerId);
+    if (zoomed) viewEl().classList.add('panning');
+  });
+  viewEl().addEventListener('pointermove', (ev) => {
+    if (!ptr || ptr.id !== ev.pointerId) return;
+    const dx = ev.clientX - ptr.x;
+    const dy = ev.clientY - ptr.y;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) ptr.moved = true;
+    if (!zoomed) return;
+    panX = ptr.panX + dx;
+    panY = ptr.panY + dy;
+    clampPan();
+    imgEl().style.transform = 'translate(' + panX + 'px,' + panY + 'px)';
+  });
+  function endPtr(ev) {
+    if (!ptr || ptr.id !== ev.pointerId) return;
+    const dx = ev.clientX - ptr.x;
+    const dy = ev.clientY - ptr.y;
+    const moved = ptr.moved;
+    ptr = null;
+    viewEl().classList.remove('panning');
+    if (zoomed) {
+      if (!moved) resetZoom();
+      return;
+    }
+    if (moved && Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      step(dx < 0 ? 1 : -1, true);
+      return;
+    }
+    if (!moved && canZoom()) {
+      zoomed = true;
+      panX = 0;
+      panY = 0;
+      applyZoom();
+    }
+  }
+  viewEl().addEventListener('pointerup', endPtr);
+  viewEl().addEventListener('pointercancel', () => { ptr = null; viewEl().classList.remove('panning'); });
+
+  const stripEl = $('sstv-dlg-strip');
+  stripEl.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    stripMoved = false;
+    stripPtr = {
+      id: ev.pointerId, x: ev.clientX, left: stripEl.scrollLeft,
+      mouse: ev.pointerType === 'mouse',
+    };
+    if (stripPtr.mouse) stripEl.setPointerCapture(ev.pointerId);
+  });
+  stripEl.addEventListener('pointermove', (ev) => {
+    if (!stripPtr || stripPtr.id !== ev.pointerId) return;
+    const dx = ev.clientX - stripPtr.x;
+    if (Math.abs(dx) > 6) stripMoved = true;
+    if (!stripPtr.mouse || !stripMoved) return;
+    ev.preventDefault();
+    stripEl.scrollLeft = stripPtr.left - dx;
+  });
+  function endStrip(ev) {
+    if (!stripPtr || stripPtr.id !== ev.pointerId) return;
+    stripPtr = null;
+  }
+  stripEl.addEventListener('pointerup', endStrip);
+  stripEl.addEventListener('pointercancel', endStrip);
+  stripEl.addEventListener('click', (ev) => {
+    if (!stripMoved) return;
+    stripMoved = false;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, true);
+  stripEl.addEventListener('scroll', () => {
+    if (stripScrollRaf) return;
+    stripScrollRaf = requestAnimationFrame(() => {
+      stripScrollRaf = 0;
+      syncStripImages();
+    });
+  });
 
   S.addToGallery = (e) => add(e).catch(() => null);
   S.save = (rec) => { if (rec) save(rec); };
+  S.reloadGallery = () => load();
+  window.addEventListener('resize', () => {
+    if (window.matchMedia && window.matchMedia('(min-width: 760px)').matches) render();
+  });
+  const sstvView = $('view-sstv');
+  if (sstvView) {
+    new MutationObserver(() => {
+      if (!sstvView.classList.contains('hidden')) render();
+    }).observe(sstvView, { attributes: true, attributeFilter: ['class'] });
+  }
   render();
   load();
+  setInterval(() => { if (fromPi) load(); }, 5000);
 })();
 
 /* --- Empfang ---------------------------------------------------------------- */
@@ -998,12 +1401,35 @@
     };
   }
   const muteGate = (DRMV ? DRMV.createMuteGate : localMuteGate)({
-    enabled: () => muteOn,
-    active: () => dec.active || drm.active,
+    // Im SSTV-Reiter: nur die Checkbox. Sonst: Hintergrundempfang und SSTV-Töne stumm halten.
+    enabled: () => muteOn || !S.viewOn,
+    active: () => {
+      const s = F.state();
+      if (s && s.sstv && s.sstv.auto) return true;
+      return dec.active || drm.active;
+    },
     mute: (on) => F.muteRx('sstv', on),
     delayMs: () => { const s = F.state(); return (s && s.rx_buffer_ms ? s.rx_buffer_ms : 120) + 300; },
   });
   function updateMute() { muteGate.update(); }
+
+  // Die SSTV-TGs werden immer mitgehört, auch wenn gerade eine andere TG gewählt ist.
+  function sstvHear(s) {
+    if (!s) return null;
+    if (S.onSstvTg(s)) {
+      const talker = s.talker && s.talker.call ? s.talker.call : null;
+      const elapsed = s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
+      return { tg: s.tg, call: talker, elapsed: elapsed };
+    }
+    const act = s.sstv && s.sstv.activity ? s.sstv.activity : null;
+    const tgs = S.tgsOf ? S.tgsOf(s) : [26599, 265990];
+    if (!act) return null;
+    for (const tg of tgs) {
+      const who = act[String(tg)] || act[tg];
+      if (who) return { tg: tg, call: who.call || null, elapsed: null };
+    }
+    return null;
+  }
 
   const dec = new DEC.Decoder({
     lineAt: lineAt,
@@ -1011,9 +1437,9 @@
       const m = info.mode;
       imageInTalk = true;
       late = info.blind ? ' · Einstieg mitten im Bild' : info.y0 > 0 ? ' · ab Zeile ' + info.y0 : '';
-      const s = F.state();
-      call = s && s.talker && s.talker.call ? s.talker.call : '';
-      rxTg = s && s.tg ? s.tg : 26599;
+      const hear = sstvHear(F.state());
+      call = hear && hear.call ? hear.call : '';
+      rxTg = hear && hear.tg ? hear.tg : 26599;
       canvas.width = m.width; canvas.height = m.height;
       canvas.classList.toggle('sstv-pixel', m.width < 320);
       g.fillStyle = '#000';
@@ -1042,7 +1468,8 @@
     onUnknown(u) {
       if (S.rxBusy) return;
       const s = F.state();
-      const who = s && s.talker && s.talker.call ? ' · ' + s.talker.call : '';
+      const hear = sstvHear(s);
+      const who = hear && hear.call ? ' · ' + hear.call : '';
       const vis = u.vis > 255 ? '0x' + u.vis.toString(16) : u.vis;
       status('Modus nicht unterstützt: ' + (u.name || 'unbekannt') + ' (VIS ' + vis + ')' + who);
     },
@@ -1087,12 +1514,12 @@
         return rec;
       });
     },
-    tg() { const s = F.state(); return s && s.tg ? s.tg : 26599; },
+    tg() { const hear = sstvHear(F.state()); return hear && hear.tg ? hear.tg : 26599; },
     busy(on) { drmBusy = on; applyBusy(); },
     // Funk-Ansicht: Hinweis wie beim analogen Bild (S.incomingHint tut in der SSTV-Ansicht nichts)
     hint(c) {
-      const s = F.state();
-      S.incomingHint(c || (s && s.talker && s.talker.call) || '', 'EasyPal-Bild');
+      const hear = sstvHear(F.state());
+      S.incomingHint(c || (hear && hear.call) || '', 'EasyPal-Bild');
     },
   };
   // Ohne sstv-drm.js: Anzeige ohne Wirkung, drmStart startet keinen Worker
@@ -1171,8 +1598,8 @@
 
   F.on('audio', (pcm) => {
     const s = F.state();
-    if (!S.onSstvTg(s)) return;
-    if (s.tx && s.tx.active && s.tx.owner_is_me) return;   // eigene Sendung
+    if (s && s.tx && s.tx.active && s.tx.owner_is_me) return;   // eigene Sendung
+    // Mithören der SSTV-TGs: Decoder und Stummschaltung laufen auch auf einer anderen TG.
     dec.push(pcm);
     if (drmWorker) {
       const c = pcm.slice();   // dieselbe PCM, eigener Puffer für den Worker
@@ -1182,16 +1609,17 @@
   });
 
   F.on('state', (s) => {
-    const on = S.onSstvTg(s);
-    const tg = on ? s.tg : null;
-    const talker = on && s.talker ? s.talker.call : null;
-    // Verlassen der SSTV-TGs oder Wechsel zwischen ihnen: Teilbild abschließen
+    updateMute();
+    const hear = sstvHear(s);
+    const tg = hear ? hear.tg : null;
+    const talker = hear ? hear.call : null;
+    // Wechsel zwischen den SSTV-TGs: Teilbild abschließen
     if (lastTg !== null && tg !== lastTg) close(true);
-    else if (on && lastTalker && !talker) close(false);
-    // EasyPal-Empfänger läuft auf den SSTV-TGs, auch in der Funk-Ansicht (wie der analoge Decoder)
-    if (on) drmStart(); else drmStop();
-    if (on && talker && anaBusy && !call) call = talker;
-    const el = on && s.talker && typeof s.talker.elapsed_s === 'number' ? s.talker.elapsed_s : null;
+    else if (lastTalker && !talker) close(false);
+    // EasyPal-Empfänger läuft, solange die Seite offen ist: die SSTV-TGs werden immer mitgehört.
+    drmStart();
+    if (talker && anaBusy && !call) call = talker;
+    const el = hear ? hear.elapsed : null;
     if (lastTg !== null && tg !== lastTg) talkCall = undefined;   // TG gewechselt: neu zuordnen
     if (talker !== talkCall) {
       talkCall = talker;
@@ -1215,4 +1643,5 @@
     try { localStorage.setItem(LS_MUTE, muteOn ? '1' : '0'); } catch (e) { /* egal */ }
     updateMute();
   });
+  drmStart();
 })();

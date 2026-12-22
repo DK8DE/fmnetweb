@@ -158,6 +158,7 @@
       $('server2').value = servers.slice(1).join(', ');
       for (const k of TEXT) $(k).value = listText(data[k]);
       $('aprs_enabled').checked = !!data.aprs_enabled;
+      $('sstv_auto_rx').checked = data.sstv_auto_rx !== false;
       updateAprsPlaceholder();
       showAprsStatus(data.aprs_status);
       $('auth_key').value = '';
@@ -189,6 +190,7 @@
     data.servers = [$('server1').value.trim(), $('server2').value.trim()].filter((s) => s);
     for (const k of TEXT) data[k] = $(k).value.trim();
     data.aprs_enabled = $('aprs_enabled').checked;
+    data.sstv_auto_rx = $('sstv_auto_rx').checked;
     const key = $('auth_key').value;
     if (key.trim()) data.auth_key = key;
     if ($('web_password_clear').checked) data.web_password_clear = true;
@@ -372,12 +374,53 @@
     updTimer = setTimeout(pollUpdate, UPD_FAST_MS);
   }
 
+  // Änderungsliste (changes.json) als Überschrift je Version mit Punkten. Texte
+  // stammen vom Update-Server: nur als Text einsetzen, nie als HTML.
+  function paintChanges(box, list) {
+    const lang = window.FMNW_LANG === 'en' ? 'en' : 'de';
+    box.textContent = '';
+    (Array.isArray(list) ? list : []).forEach((c) => {
+      const lines = c && [c[lang], c.de, c.en].find((l) => Array.isArray(l) && l.length);
+      if (!lines) return;
+      const h = document.createElement('h4');
+      h.textContent = 'Version ' + verText(c.version, c.build) + (c.date
+        ? ' · ' + (lang === 'de' ? c.date.split('-').reverse().join('.') : c.date) : '');
+      const ul = document.createElement('ul');
+      lines.forEach((t) => {
+        const li = document.createElement('li');
+        li.textContent = String(t);
+        ul.appendChild(li);
+      });
+      box.append(h, ul);
+    });
+    return box.childElementCount > 0;
+  }
+
+  // „Was ist neu?“ zur installierten Version; klappt nach einem Update einmal auf.
+  const SEEN_KEY = 'fmnw-changes-seen';
+  async function loadWhatsNew() {
+    try {
+      const r = await fetch('/static/changes.json', { cache: 'no-cache' });
+      if (!r.ok) return;
+      const list = await r.json();
+      const box = $('whats_new');
+      if (!paintChanges($('whats_new_list'), list)) return;
+      box.classList.remove('hidden');
+      const newest = String(list[0].build);
+      if (localStorage.getItem(SEEN_KEY) !== newest) {
+        box.open = true;
+        localStorage.setItem(SEEN_KEY, newest);
+      }
+    } catch (e) { /* reine Anzeige */ }
+  }
+
   // Rückfrage im Seitenstil (kein window.confirm)
   function updInstall() {
     if (!upd || upd.state !== 'available') return;
     const dlg = $('upd_dialog');
     $('upd_dialog_text').textContent = 'Update auf ' + (upd.remote || 'die neue Version') +
       ' installieren? Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt.';
+    $('upd_changes_box').classList.toggle('hidden', !paintChanges($('upd_changes'), upd.changes));
     dlg.returnValue = '';
     dlg.showModal();
   }
@@ -441,4 +484,5 @@
   }
   load();
   pollUpdate();
+  loadWhatsNew();
 })();

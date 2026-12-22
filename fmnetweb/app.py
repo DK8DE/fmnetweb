@@ -16,6 +16,8 @@ from . import config as C
 from .activity import NetActivity, TgNames
 from .aprs import AprsBeacon
 from .capture import SstvCapture
+from .sstv_bg import SstvBackground
+from .sstv_store import SstvStore
 from .scanner import Scanner
 from .stations import StationDirectory, distance_km
 from .svxlink import SvxLinkClient
@@ -34,6 +36,8 @@ CONNECTED = "verbunden"
 RELEASED = "losgelassen"
 SSTV_TGS = (26599, 265990)  # SSTV-Bilder nur auf diesen TGs
 assert len(SSTV_TGS) == C.MONITOR_TGS_RESERVED  # zählen zu den 30 Monitor-TGs
+SSTV_AUTO_IDLE_S = 120.0  # nach so langer Pause ohne eigenes Senden darf SSTV die TG holen
+SSTV_AUTO_TAIL_S = 2.0    # nach dem Durchgang kurz auf der SSTV-TG bleiben
 TXT_SSTV_TG = "SSTV nur auf TG 26599 oder 265990"
 TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %s"
 
@@ -74,6 +78,7 @@ class Station:
         # Rohmitschnitt des SSTV-Empfangs (aus; nur per Konfigdatei einschaltbar)
         self.capture: Optional[SstvCapture] = (
             SstvCapture(self.data_dir / "capture") if self.cfg.sstv_capture else None)
+        self.sstv_store = SstvStore(self.data_dir / "sstv-images")
         self.reflector = reflector_factory(self.cfg, self._on_reflector_event,
                                            work_dir=self.data_dir / "svxlink")
         self.reflector.set_monitor(self._refl_monitor(self.cfg))
@@ -81,6 +86,9 @@ class Station:
                                self._scan_select, clock, net=self.cfg.scan_net,
                                exclude=set(SSTV_TGS))
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
+        self.sstv_bg = SstvBackground(
+            self.sstv_store, self.data_dir, on_image=self._broadcast_state,
+            tg_getter=lambda: self.reflector.current_tg)
         self.activity = activity_factory(self._on_active, self._on_lastheard)
         self.aprs = aprs_factory(lambda: self.cfg, self._aprs_info)
         self.stations = stations_factory(cache_path=self.data_dir / "stations.json",
@@ -100,6 +108,10 @@ class Station:
         self._sstv_clients: Set[str] = set()
         self._sstv_tg: int = SSTV_TGS[0]  # gewählte SSTV-TG (nur im Speicher)
         self._sstv_prev: Optional[Tuple[Optional[int], bool]] = None
+        # Hintergrundempfang über dieselbe Anmeldung (nur wenn lange nicht selbst gesprochen)
+        self._sstv_auto: Optional[Tuple[Optional[int], bool, int]] = None
+        self._sstv_auto_task: Optional[asyncio.Task] = None
+        self._last_own_tx: Optional[float] = None  # monotonic: Ende der letzten eigenen Sendung
         # Reflektor-Verbindung (Ein/Aus-Knopf in der Kopfzeile, nur bis zum Neustart)
         self.link_enabled = True
         self._link_lock = asyncio.Lock()
@@ -108,6 +120,7 @@ class Station:
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
         await self.reflector.start()
+        await self.sstv_bg.start()
         await self.activity.start()
         await self.aprs.start()
         await self.stations.start()
@@ -132,6 +145,7 @@ class Station:
             await self.stations.stop()
             await self.activity.stop()
             await self.reflector.stop()
+            await self.sstv_bg.stop()
         finally:
             if self.capture is not None:
                 self.capture.close()  # WAV-Kopf auch dann nachtragen, wenn ein stop() oben wirft
@@ -328,7 +342,9 @@ class Station:
                      "in_session": client_id is not None
                      and client_id in self._sstv_clients,
                      "busy": self._sstv_busy(),
-                     "activity": {str(t): self._sstv_busy(t) for t in SSTV_TGS}},
+                     "activity": {str(t): self._sstv_busy(t) for t in SSTV_TGS},
+                     "auto": self._sstv_auto is not None and not self._sstv_clients,
+                     "bg": self.sstv_bg.status()},
         }
 
     def _aprs_info(self) -> Dict[str, Any]:
@@ -422,12 +438,15 @@ class Station:
             pcm = data.get("pcm")
             if pcm:
                 cap_tg = self.reflector.current_tg
+                raw = bytes(pcm)
                 if self.capture is not None:
                     if cap_tg in SSTV_TGS:
-                        self.capture.audio(cap_tg, self._talkers.get(cap_tg, ""), bytes(pcm))
+                        self.capture.audio(cap_tg, self._talkers.get(cap_tg, ""), raw)
                     else:
                         self.capture.close()
-                self._send_all(bytes(pcm))
+                if cap_tg in SSTV_TGS:
+                    self.sstv_bg.feed(raw, cap_tg, self._talkers.get(cap_tg, ""))
+                self._send_all(raw)
             return
         if name == "talker_start":
             tg = data.get("tg")
@@ -436,6 +455,10 @@ class Station:
             self._talk_since[tg] = self._clock()
             self._history_start(tg, data.get("callsign"))
             self.scanner.on_talker_start(tg, self.reflector.current_tg)
+            if _is_int(tg):
+                if tg in SSTV_TGS and self.reflector.current_tg == tg:
+                    self.sstv_bg.talker_start(tg, data.get("callsign", ""))
+                self._sstv_auto_begin(tg)
         elif name == "talker_stop":
             tg = data.get("tg")
             self._talkers.pop(tg, None)
@@ -446,6 +469,12 @@ class Station:
             if self.capture is not None and _is_int(tg):
                 self.capture.stop(tg)
             self.scanner.on_talker_stop(tg, self.reflector.current_tg)
+            if _is_int(tg):
+                if tg in SSTV_TGS and self.reflector.current_tg == tg:
+                    self.sstv_bg.talker_stop(tg)
+                self._sstv_auto_end(tg)
+                if tg in SSTV_TGS:
+                    self._sstv_auto_follow()
         elif name == "state":
             if data.get("state") != CONNECTED:
                 self._rx_open.clear()  # Abbruch: kein talker_stop mehr zu erwarten
@@ -474,8 +503,10 @@ class Station:
             try:
                 if self.link_enabled:
                     await self.reflector.start()
+                    await self.sstv_bg.start()
                 else:
                     await self.reflector.stop()
+                    await self.sstv_bg.stop()
             except Exception:
                 log.exception("Reflektor-Verbindung umschalten fehlgeschlagen")
         self._broadcast_state()
@@ -486,6 +517,7 @@ class Station:
         self.reflector.select_tg(tg)
 
     def _on_tx_stop(self, reason: str) -> None:
+        self._last_own_tx = self._clock()
         self.reflector.end_tx()
         self.reflector.set_tx_profile("voice")
         if reason != RELEASED:
@@ -494,6 +526,8 @@ class Station:
 
     # --- Befehle --------------------------------------------------------
     def _select(self, tg: int, broadcast: bool = True) -> None:
+        if self._sstv_auto is not None and tg != self._sstv_auto[2]:
+            self._sstv_auto_cancel(reset_decoder=True)
         old = self.reflector.current_tg
         tx = self.txguard
         if (tx.owner is not None and tg != old
@@ -502,6 +536,10 @@ class Station:
         self.scanner.on_manual_select()
         if old != tg and self.capture is not None:
             self.capture.close()
+        if old != tg and old in SSTV_TGS and tg not in SSTV_TGS:
+            self.sstv_bg.reset()
+        elif old != tg and tg in SSTV_TGS:
+            self.sstv_bg.reset()
         self.reflector.select_tg(tg)
         if old != tg:
             self._rx_open.pop(old, None)  # nicht mehr fest eingestellt
@@ -597,6 +635,8 @@ class Station:
             tg = msg.get("tg")
             if type(tg) is not int or tg not in SSTV_TGS:
                 return TXT_SSTV_TG
+            if self._sstv_auto is not None:
+                self._sstv_auto_cancel(reset_decoder=True)
             self._sstv_tg = tg
             if client_id in self._sstv_clients:
                 self._select(tg)
@@ -617,7 +657,13 @@ class Station:
             self._broadcast_state()
             return
         if not self._sstv_clients:
-            self._sstv_prev = (self.reflector.current_tg, self._scanning())
+            if self._sstv_auto is not None:
+                prev, scan, auto_tg = self._sstv_auto
+                self._sstv_tg = auto_tg
+                self._sstv_auto_cancel(reset_decoder=False)
+                self._sstv_prev = (prev, scan)
+            else:
+                self._sstv_prev = (self.reflector.current_tg, self._scanning())
             self._sstv_clients.add(client_id)
             self._select(self._sstv_tg)  # hält auch den Suchlauf an
             return
@@ -631,6 +677,8 @@ class Station:
         if self._sstv_clients:
             self._broadcast_state()
             return
+        if self._sstv_auto is not None:
+            self._sstv_auto_cancel(reset_decoder=False)
         prev, self._sstv_prev = self._sstv_prev, None
         if prev is not None and self.reflector.current_tg in SSTV_TGS:
             tg, scan = prev
@@ -640,7 +688,112 @@ class Station:
                 self.scanner.set_enabled(True)
         self._broadcast_state()
 
+    def _sstv_auto_cancel(self, reset_decoder: bool = True) -> None:
+        task, self._sstv_auto_task = self._sstv_auto_task, None
+        self._sstv_auto = None
+        if task is not None and not task.done():
+            task.cancel()
+        if reset_decoder:
+            self.sstv_bg.reset()
+
+    def _sstv_idle_ok(self) -> bool:
+        """True, wenn länger als SSTV_AUTO_IDLE_S nicht selbst gesprochen wurde."""
+        if self.txguard.active:
+            return False
+        if self._last_own_tx is None:
+            return True
+        return self._clock() - self._last_own_tx >= SSTV_AUTO_IDLE_S
+
+    def _sstv_auto_begin(self, tg: int) -> None:
+        """SSTV-Bild über dieselbe Anmeldung holen.
+
+        Nur wenn länger nicht selbst gesprochen wurde. Auch in der SSTV-Ansicht
+        und zwischen TG 26599 und 265990. Nach dem Durchgang zurück zur
+        vorherigen TG bzw. zum Suchlauf."""
+        if (tg not in SSTV_TGS or not self.cfg.sstv_auto_rx
+                or not self._sstv_idle_ok()):
+            return
+        if self._sstv_auto is not None:
+            if self._sstv_auto[2] == tg:
+                task, self._sstv_auto_task = self._sstv_auto_task, None
+                if task is not None and not task.done():
+                    task.cancel()
+            return
+        cur = self.reflector.current_tg
+        if cur == tg:
+            return
+        # Laufendes Bild oder QSO auf der aktuellen TG nicht abbrechen
+        if cur in self._talkers:
+            return
+        scan = False if self._sstv_clients else self._scanning()
+        self._sstv_auto = (cur, scan, tg)
+        self.sstv_bg.reset()
+        self._select(tg)
+        self.sstv_bg.talker_start(tg, self._talkers.get(tg, ""))
+
+    def _sstv_auto_follow(self) -> None:
+        """Nach einem Durchgang auf die andere SSTV-TG, falls dort noch gesendet wird."""
+        if self._sstv_auto is not None:
+            return
+        cur = self.reflector.current_tg
+        if cur in self._talkers:
+            return
+        for other in SSTV_TGS:
+            if other != cur and other in self._talkers:
+                self._sstv_auto_begin(other)
+                break
+
+    def _sstv_auto_end(self, tg: int) -> None:
+        if self._sstv_auto is None or self._sstv_auto[2] != tg:
+            return
+        if tg in self._talkers:
+            return
+        task, self._sstv_auto_task = self._sstv_auto_task, None
+        if task is not None and not task.done():
+            task.cancel()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._sstv_auto_restore()
+            return
+        self._sstv_auto_task = loop.create_task(self._sstv_auto_restore_later())
+
+    async def _sstv_auto_restore_later(self) -> None:
+        try:
+            await asyncio.sleep(SSTV_AUTO_TAIL_S)
+        except asyncio.CancelledError:
+            return
+        self._sstv_auto_restore()
+
+    def _sstv_auto_restore(self) -> None:
+        auto, self._sstv_auto = self._sstv_auto, None
+        self._sstv_auto_task = None
+        if auto is None:
+            return
+        prev, scan, tg = auto
+        if tg in self._talkers:
+            self._sstv_auto = auto
+            return
+        self.sstv_bg.talker_stop(tg)
+        if self.reflector.current_tg == tg and prev is not None and prev != tg:
+            self._select(prev, broadcast=False)
+        if scan and not self._sstv_clients:
+            self.scanner.set_enabled(True)
+            self.scanner.tick(self.reflector.current_tg)
+        self._broadcast_state()
+        self._sstv_auto_follow()
+
     def _ptt_on(self, client_id: str, sstv: bool = False) -> Optional[str]:
+        if self._sstv_auto is not None:
+            auto = self._sstv_auto
+            self._sstv_auto_cancel(reset_decoder=True)
+            if auto is not None and self.reflector.current_tg == auto[2]:
+                prev, scan, _tg = auto
+                if prev is not None and prev != self.reflector.current_tg:
+                    self._select(prev, broadcast=False)
+                if scan:
+                    self.scanner.set_enabled(True)
+                    self.scanner.tick(self.reflector.current_tg)
         r = self.reflector
         if (sstv and self.txguard.owner == client_id
                 and getattr(r, "tx_profile", "voice") != "sstv"):
@@ -712,6 +865,15 @@ class Station:
         if self._apply_endpoints(cfg):
             await self.activity.stop()
             await self.activity.start()
+        if not cfg.sstv_auto_rx and self._sstv_auto is not None:
+            auto = self._sstv_auto
+            self._sstv_auto_cancel(reset_decoder=True)
+            prev, scan, _tg = auto
+            if prev is not None and prev != self.reflector.current_tg:
+                self._select(prev, broadcast=False)
+            if scan and not self._sstv_clients:
+                self.scanner.set_enabled(True)
+                self.scanner.tick(self.reflector.current_tg)
         self._broadcast_state()
 
     async def test_connection(self, timeout: float = 10.0) -> Dict[str, str]:

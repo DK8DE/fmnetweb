@@ -110,6 +110,35 @@ def test_analog_receive_without_easypal_view(drm):
     assert r["lastMute"] == ["sstv", False]  # und gibt danach wieder frei
 
 
+MONITOR_JS = r"""
+const h = harness({ mute: true, drm: false, worker: false });
+(0, eval)(@@RX@@);
+h.setState({ tg: 262, talker: null, tx: null,
+             sstv: { tgs: [26599, 265990], activity: { 26599: null, 265990: { call: 'DL1ABC' } } } });
+const pcm = enc('robot36');
+let mutedDuring = false;
+for (let i = 0; i < pcm.length; i += 320) {
+  h.audio(pcm.slice(i, i + 320));
+  if (i === 320 * 400) mutedDuring = h.log.mute.length > 0 && h.log.mute[h.log.mute.length - 1][1] === true;
+}
+h.setState({ tg: 262, talker: null, tx: null,
+             sstv: { tgs: [26599, 265990], activity: { 26599: null, 265990: null } } });
+await new Promise((r) => setTimeout(r, 800));
+const st = h.log.status;
+out({ started: st.some((t) => t.startsWith('Empfang Robot36')),
+      gallery: h.log.gallery, mutedDuring: mutedDuring,
+      lastMute: h.log.mute[h.log.mute.length - 1] });
+"""
+
+
+def test_mute_while_other_tg_selected():
+    r = run_rx(MONITOR_JS.replace("@@DRM@@", "false"), False)
+    assert r["started"]
+    assert r["gallery"] == [{"mode": "robot36", "call": "DL1ABC", "partial": False}]
+    assert r["mutedDuring"]
+    assert r["lastMute"] == ["sstv", False]
+
+
 RESTART_JS = r"""
 const h = harness({ drm: true, worker: true });
 let now = 1e12;

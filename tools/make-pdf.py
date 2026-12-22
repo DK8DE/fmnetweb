@@ -26,7 +26,7 @@ TITLE = "FMNetWeb – Installations- und Bedienungsanleitung"
 AUTHOR = "Frank, DF6AX"
 COPYRIGHT = "Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)"
 # Datum der Ausgabe; fest, damit die PDF-Datei reproduzierbar bleibt.
-ISSUED = "2026-11-20"
+ISSUED = "2026-12-22"
 
 # Zeichen ohne Glyphe in den eingebetteten Schriften durch Text ersetzen.
 REPLACE = {
@@ -161,8 +161,8 @@ def build_html(source: str, version: str) -> str:
     <div class="ver">Version {version}</div>
   </div>
   <div class="who">
-    <b>{author}</b><br>
-    Lamspringe<br>
+    <b>{author}</b> (Lamspringe)<br>
+    <b>Jörg, DK8DE</b><br>
     Webseite: <a href="https://df6ax.de">https://df6ax.de</a><br>
     Projekt-Download: <a href="https://df6ax.de/fmnetweb/">https://df6ax.de/fmnetweb/</a>
     <div class="lic">{copyright}<br>

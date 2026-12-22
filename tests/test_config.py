@@ -259,6 +259,10 @@ def test_aprs_validation_ok():
     assert cfg.aprs_symbol == "\\r"
     assert _ok(aprs_enabled="on", locator="JO62").aprs_enabled is True
     assert _ok(aprs_enabled=False).aprs_enabled is False
+    assert Config().sstv_auto_rx is True
+    assert _ok(sstv_auto_rx=False).sstv_auto_rx is False
+    assert _ok(sstv_auto_rx="on").sstv_auto_rx is True
+    assert _ok().sstv_auto_rx is True
     assert _ok(aprs_symbol="Dr").aprs_symbol == "Dr"
     assert _ok(aprs_callsign="").aprs_callsign == ""
 
@@ -305,9 +309,10 @@ def test_public_dict_contains_new_fields():
                            aprs_enabled=True))
     for k in ("lat", "lon", "locator", "qth", "sysop", "website", "aprs_enabled",
               "aprs_callsign", "aprs_interval_min", "aprs_comment", "aprs_symbol",
-              "aprs_server"):
+              "aprs_server", "sstv_auto_rx"):
         assert k in d, k
     assert d["aprs_enabled"] is True
+    assert d["sstv_auto_rx"] is True
 
 
 # --- Rufzeichen-Schreibweise bleibt unverändert ---------------------------------

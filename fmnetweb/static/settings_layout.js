@@ -8,10 +8,10 @@
     reflektor: 1, reflector: 1,
     sprechgruppen: 1, talkgroups: 1,
     betrieb: 1, operation: 1,
-    ton: 1, audio: 1,
-    'rc-28': 1
+    ton: 1, audio: 1
   };
   const RIGHT = {
+    'rc-28': 1,
     station: 1,
     'station (anzeige im dashboard)': 1,
     'station (shown on the dashboard)': 1,
@@ -43,6 +43,12 @@
     form.dataset.skinLaid = '1';
     document.body.classList.add('skin-settings');
 
+    const sys = document.getElementById('sysmon');
+    if (sys) {
+      sys.classList.add('skin-settings-card', 'skin-settings-wide');
+      if (sys.nextElementSibling !== form) form.parentNode.insertBefore(sys, form);
+    }
+
     const grid = document.createElement('div');
     grid.className = 'skin-settings-grid';
     const left = document.createElement('div');
@@ -67,6 +73,11 @@
       else left.appendChild(box);
     }
 
+    const rcTitle = document.getElementById('rc-title');
+    if (rcTitle && rcTitle.parentNode && rcTitle.parentNode.parentNode === right) {
+      right.appendChild(rcTitle.parentNode);
+    }
+
     const expert = form.querySelector(':scope > details.expert');
     if (expert) form.insertBefore(card([expert], true), document.getElementById('result'));
 
@@ -79,6 +90,18 @@
       if (btn) actions.appendChild(btn);
     }
     form.appendChild(actions);
+
+    const net = document.getElementById('network');
+    if (net) {
+      net.classList.add('skin-settings-card', 'skin-settings-wide');
+      form.insertBefore(net, actions);
+    }
+
+    const sstvClean = document.getElementById('sstv-clean');
+    if (sstvClean) {
+      sstvClean.classList.add('skin-settings-card', 'skin-settings-wide');
+      form.insertBefore(sstvClean, actions);
+    }
 
     const about = document.querySelector('main.wrap > section.about');
     if (about) {

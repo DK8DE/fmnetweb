@@ -424,7 +424,14 @@
 
   function plotSize() {
     const mobile = window.matchMedia('(max-width: 759px)').matches;
-    return mobile ? { scale: 63, wf: 75, row: 2 } : { scale: 74, wf: 124, row: 2 };
+    const size = mobile ? { scale: 63, wf: 75, row: 2 } : { scale: 74, wf: 124, row: 2 };
+    const app = document.querySelector('main.app');
+    if (mobile || !app || !app.classList.contains('tablet-on') || app.classList.contains('sstv-on')) return size;
+    const wrap = document.getElementById('band-wrap');
+    if (!wrap) return size;
+    const wf = Math.round(wrap.clientHeight - size.scale);
+    if (wf > size.wf) size.wf = wf;
+    return size;
   }
 
   function unwrapPttRow() {
@@ -476,7 +483,6 @@
     const scan = document.getElementById('band-scan');
     if (!scan || scan.parentElement !== line) return;
     const scanSeg = line.querySelector('.seg:not(.skin-view-seg)');
-    const viewSeg = line.querySelector('.skin-view-seg');
     const keyBtns = [];
     for (const id of ['k-prev', 'k-fav', ADD_ID, 'k-enter', 'k-next']) {
       const el = document.getElementById(id);
@@ -495,7 +501,6 @@
     if (after) after.insertAdjacentElement('afterend', scan);
     else if (line.firstChild !== scan) line.insertBefore(scan, line.firstChild);
     if (scanSeg) line.appendChild(scanSeg);
-    if (viewSeg) line.appendChild(viewSeg);
     // #k-scan muss im DOM bleiben: app.js greift in render() darauf zu.
     // Entfernen würde SENDEN dauerhaft disabled lassen.
     const keysWrap = document.querySelector('.keys.skin-keys-toolbar');
@@ -573,6 +578,12 @@
     }
     const pttArea = document.querySelector('.ptt-area');
     if (pttArea && pttArea.parentElement !== main) main.appendChild(pttArea);
+    const buddy = document.getElementById('buddy-bar');
+    if (buddy && pttArea) {
+      if (buddy.previousElementSibling !== pttArea) pttArea.insertAdjacentElement('afterend', buddy);
+    } else if (buddy && buddy.parentElement !== main) {
+      main.appendChild(buddy);
+    }
     placeKeysInToolbar();
   }
 
@@ -597,18 +608,23 @@
   }
 
   function relocateViewTabs() {
-    const line = document.querySelector('.band-card.band-wide .band-line:has(#scan-src-mon)');
+    const head = document.getElementById('head');
+    const tablet = document.getElementById('tablet');
     const nav = document.querySelector('nav.tabs');
     const funk = document.getElementById('tab-funk');
     const sstv = document.getElementById('tab-sstv');
-    if (!line || !funk || !sstv) return;
-    let seg = line.querySelector('.skin-view-seg');
+    if (!head || !funk || !sstv) return;
+    let seg = document.querySelector('.skin-view-seg');
     if (!seg) {
       seg = document.createElement('span');
       seg.className = 'seg skin-view-seg';
       seg.setAttribute('role', 'group');
       seg.setAttribute('aria-label', 'Ansicht Funk oder SSTV');
-      line.appendChild(seg);
+    }
+    if (tablet && tablet.parentElement === head) {
+      if (seg.nextElementSibling !== tablet) head.insertBefore(seg, tablet);
+    } else if (seg.parentElement !== head) {
+      head.appendChild(seg);
     }
     if (funk.parentElement !== seg) {
       funk.classList.remove('tab');
@@ -706,6 +722,7 @@
     relocateViewTabs();
     ensureBandScanRow();
     reorderToolbar();
+    ensureBandHeadMeta();
     if (document.getElementById('skin-scale')) return;
 
     const title = card.querySelector('.card-title');
@@ -725,6 +742,7 @@
       title.appendChild(run);
       title.appendChild(count);
       if (zoom) title.appendChild(zoom);
+      ensureBandHeadMeta();
     }
     if (!document.getElementById('skin-band-legend')) {
       const legend = document.createElement('div');
@@ -832,7 +850,7 @@
   }
 
   // Über Relais und HF steht im Netz oft nur das Relaisrufzeichen.
-  // Die Person steht dann im Namen, z. B. "Rocco,DL1XM".
+  // Die Person steht dann im Namen, z. B. "Max,DL1ABC".
   function speakerOf(call, name) {
     const text = String(name || '').toUpperCase();
     const found = text.match(/\b[A-Z]{1,2}[0-9][A-Z]{1,4}(?:-[A-Z0-9]{1,4})?\b/);
@@ -1010,7 +1028,54 @@
       const a = bandActive.size;
       count.textContent = n + ' Sprechgruppen · ' + a + ' aktiv';
     }
+    syncBandHeadWrap();
     paintLegend();
+  }
+
+  function ensureBandHeadMeta() {
+    const title = document.querySelector('.band-card.band-wide .card-title');
+    const count = document.getElementById('skin-band-count');
+    const zoom = document.querySelector('.band-card.band-wide .band-zoom');
+    if (!title || !count) return;
+    let meta = title.querySelector('.skin-band-meta');
+    if (!meta) {
+      meta = document.createElement('span');
+      meta.className = 'skin-band-meta';
+      title.insertBefore(meta, count);
+    }
+    if (count.parentElement !== meta) meta.appendChild(count);
+    if (zoom && zoom.parentElement !== meta) meta.appendChild(zoom);
+    syncBandHeadWrap();
+  }
+
+  function syncBandHeadWrap() {
+    const title = document.querySelector('.band-card.band-wide .card-title');
+    const count = document.getElementById('skin-band-count');
+    const zoom = document.querySelector('.band-card.band-wide .band-zoom');
+    if (!title || !count || !zoom) return;
+    title.classList.remove('skin-band-head-wrap');
+    const wrapped = zoom.getBoundingClientRect().top > count.getBoundingClientRect().top + 2;
+    title.classList.toggle('skin-band-head-wrap', wrapped);
+  }
+
+  const LEGEND_FADE_MS = 1500;
+
+  function legendFadeMs() {
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 0;
+    } catch (e) { /* egal */ }
+    return LEGEND_FADE_MS;
+  }
+
+  function dropLegendText(legend) {
+    for (const node of Array.from(legend.childNodes)) {
+      if (node.nodeType === 3) node.remove();
+    }
+  }
+
+  function showLegendIdle(legend) {
+    if (bandActive.size || legend.querySelector('.skin-band-chip')) return;
+    if (legend.textContent !== 'Gerade spricht niemand') legend.textContent = 'Gerade spricht niemand';
   }
 
   function paintLegend() {
@@ -1018,22 +1083,54 @@
     if (!legend) return;
     const items = Array.from(bandActive.entries());
     const sig = items.map(([tg, info]) => tg + ':' + (info.speaker || '') + ':' + (info.call || '')).join('|');
-    if (legend.dataset.sig === sig) return;
+    const fading = legend.querySelector('.skin-band-chip.is-out');
+    if (legend.dataset.sig === sig && (items.length ? legend.querySelector('.skin-band-chip') : (!fading && legend.textContent))) return;
     legend.dataset.sig = sig;
-    legend.textContent = '';
-    if (!items.length) {
-      legend.textContent = 'Gerade spricht niemand';
-      return;
-    }
+    dropLegendText(legend);
+
+    const fade = legendFadeMs();
+    const keep = new Set();
     for (const [tg, info] of items) {
-      const chip = document.createElement('span');
-      chip.className = 'skin-band-chip';
+      const key = String(tg);
+      keep.add(key);
       const who = info.speaker || speakerOf(info.call, info.name);
-      chip.style.color = callColor(who, 1);
-      chip.textContent = who + ' · TG ' + tg;
+      let chip = legend.querySelector('.skin-band-chip[data-tg="' + key + '"]');
+      const fresh = !chip;
+      if (!chip) {
+        chip = document.createElement('span');
+        chip.className = 'skin-band-chip is-in';
+        chip.dataset.tg = key;
+        legend.appendChild(chip);
+      }
+      if (chip._legendTimer) { clearTimeout(chip._legendTimer); chip._legendTimer = 0; }
+      chip.classList.remove('is-out');
+      chip.textContent = who + '·TG ' + tg;
       chip.title = speakerLabel(info);
-      legend.appendChild(chip);
+      chip.style.color = callColor(who, 1);
+      if (fresh || chip.classList.contains('is-in')) {
+        if (!fade) chip.classList.remove('is-in');
+        else {
+          chip.classList.add('is-in');
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => chip.classList.remove('is-in'));
+          });
+        }
+      }
     }
+
+    for (const chip of Array.from(legend.querySelectorAll('.skin-band-chip'))) {
+      if (keep.has(chip.dataset.tg)) continue;
+      if (!fade) { chip.remove(); continue; }
+      if (chip.classList.contains('is-out')) continue;
+      chip.classList.remove('is-in');
+      chip.classList.add('is-out');
+      chip._legendTimer = setTimeout(() => {
+        chip._legendTimer = 0;
+        if (chip.classList.contains('is-out')) chip.remove();
+        showLegendIdle(legend);
+      }, fade + 40);
+    }
+    if (!items.length) showLegendIdle(legend);
   }
 
   function hideCross() {
@@ -1067,10 +1164,8 @@
     const tip = document.getElementById('skin-band-tip');
     if (!xh || !yh || !tip) return;
     xh.hidden = false;
-    yh.hidden = false;
+    yh.hidden = true;
     xh.style.left = x + 'px';
-    yh.style.top = y + 'px';
-    yh.style.width = bandWidth() + 'px';
     if (!bandHover) { tip.hidden = true; return; }
     const name = bandName(bandHover);
     let text = 'TG ' + bandHover + (name ? ' · ' + name : '');
@@ -1248,7 +1343,7 @@
     seedFromService();
     const band = document.getElementById('band');
     if (band) new MutationObserver(redrawBand).observe(band, { childList: true });
-    window.addEventListener('resize', redrawBand);
+    window.addEventListener('resize', () => { syncBandHeadWrap(); redrawBand(); });
     for (const id of ['band-in', 'band-out', 'band-all']) {
       const b = document.getElementById(id);
       if (b) b.addEventListener('click', () => setTimeout(redrawBand, 0));
@@ -1278,7 +1373,7 @@
       if (F) {
         F.notice(
           'Senden bestätigt sich nicht in der Anzeige. Ton läuft ggf. trotzdem – '
-          + 'Echotest-TG 99837 probieren. Seite einmal neu laden (Strg+F5).'
+          + 'Echotest-TG 9990 probieren. Seite einmal neu laden (Strg+F5).'
         );
         F.releasePtt();
       }
@@ -1300,12 +1395,76 @@
     }
   }
 
+  const LIST_BOXES = '.hist-list, .active-box, .lh-box, #monitor, .buddy-box';
+
+  function syncListOverflow() {
+    document.querySelectorAll(LIST_BOXES).forEach((box) => {
+      const tall = box.scrollHeight > box.clientHeight + 1;
+      const next = tall ? 'auto' : 'clip';
+      if (box.style.overflowY !== next) box.style.overflowY = next;
+    });
+  }
+
+  function setupListPageScroll() {
+    syncListOverflow();
+    const obs = new MutationObserver(syncListOverflow);
+    document.querySelectorAll(LIST_BOXES).forEach((box) => {
+      obs.observe(box, { childList: true, subtree: true, characterData: true });
+    });
+    for (const id of ['hist', 'active-card', 'lh', 'mon', 'buddy-card']) {
+      const card = document.getElementById(id);
+      if (card) card.addEventListener('toggle', syncListOverflow);
+    }
+    window.addEventListener('resize', syncListOverflow);
+    document.addEventListener('wheel', (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const box = e.target instanceof Element ? e.target.closest(LIST_BOXES) : null;
+      if (!box) return;
+      if (box.scrollHeight > box.clientHeight + 1) {
+        const max = box.scrollHeight - box.clientHeight;
+        if (e.deltaY < 0 && box.scrollTop > 0.5) return;
+        if (e.deltaY > 0 && box.scrollTop < max - 0.5) return;
+      }
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      else if (e.deltaMode === 2) dy *= window.innerHeight;
+      if (!dy) return;
+      if (document.documentElement.scrollHeight <= window.innerHeight + 1) return;
+      e.preventDefault();
+      window.scrollBy(0, dy);
+    }, { passive: false });
+  }
+
+  function setupTablet() {
+    const btn = document.getElementById('tablet');
+    const app = document.querySelector('main.app');
+    if (!btn || !app || btn.dataset.tabletDone === '1') return;
+    btn.dataset.tabletDone = '1';
+    const apply = (on) => {
+      app.classList.toggle('tablet-on', on);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const label = on ? t('Normale Ansicht', 'Normal view') : t('Tablet-Ansicht', 'Tablet view');
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      try { localStorage.setItem('fmnw-tablet', on ? '1' : '0'); } catch (e) { /* ohne Speicher */ }
+      window.dispatchEvent(new Event('resize'));
+    };
+    let on = false;
+    try { on = localStorage.getItem('fmnw-tablet') === '1'; } catch (e) { /* ohne Speicher */ }
+    apply(on);
+    btn.addEventListener('click', () => apply(!app.classList.contains('tablet-on')));
+  }
+
   function start() {
     ensureButton();
+    setupTablet();
     setupPttHint();
     placeControlPanel();
     setupPttAudioPrime();
     setupPttStuckGuard();
+    setupListPageScroll();
     startBand();
     const watch = () => {
       const favs = favoritesFromPage();

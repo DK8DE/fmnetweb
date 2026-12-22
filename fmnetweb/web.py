@@ -25,19 +25,28 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from . import config as C
+from . import network as N
+from . import power as P
 from .app import put_bounded
 
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 LICENSE_FILE = Path(__file__).resolve().parent.parent / "LICENSE"
-SKIN_ORDER = ("original", "gruen", "blau", "orange")
+SKIN_DEFAULT = "carbon"
+SKIN_ORDER = ("carbon", "carbongreen", "carbonred", "deepocean", "arctic", "emerald", "violet", "crimson")
 SKIN_META = {
-    "original": {"id": "original", "name": "Original", "name_en": "Original", "layout": False},
-    "gruen": {"id": "gruen", "name": "Grün", "name_en": "Green", "layout": True},
-    "blau": {"id": "blau", "name": "Blau", "name_en": "Blue", "layout": True},
-    "orange": {"id": "orange", "name": "Orange", "name_en": "Orange", "layout": True},
+    "carbon": {"id": "carbon", "name": "Carbon Yellow", "name_en": "Carbon Yellow", "layout": True},
+    "carbongreen": {"id": "carbongreen", "name": "Carbon Green", "name_en": "Carbon Green", "layout": True},
+    "carbonred": {"id": "carbonred", "name": "Carbon Red", "name_en": "Carbon Red", "layout": True},
+    "deepocean": {"id": "deepocean", "name": "Deep Ocean", "name_en": "Deep Ocean", "layout": True},
+    "arctic": {"id": "arctic", "name": "Arctic Petrol", "name_en": "Arctic Petrol", "layout": True},
+    "emerald": {"id": "emerald", "name": "Emerald", "name_en": "Emerald", "layout": True},
+    "violet": {"id": "violet", "name": "Cyber Violet", "name_en": "Cyber Violet", "layout": True},
+    "crimson": {"id": "crimson", "name": "Crimson", "name_en": "Crimson", "layout": True},
 }
+# Frühere Skins auf das nächstliegende verbleibende Thema legen.
+SKIN_ALIAS = {"original": "carbon", "gruen": "emerald", "blau": "deepocean", "orange": "carbon"}
 CUSTOM_TG_NAME_MAX = 40
 # Update (F7): update.sh (root) schreibt den Status; der Dienst legt nur
 # Anforderungsdateien in sein Datenverzeichnis, die systemd-.path-Units auslösen.
@@ -47,6 +56,9 @@ UPDATE_REQ_CHECK = "update-request-check"
 UPDATE_REQ_INSTALL = "update-request-install"
 UPDATE_STATES = ("checking", "current", "available", "updating", "updated", "error")
 UPDATE_STATUS_MAX = 4096
+# Änderungsliste des neuen Pakets (von update.sh geladen), liegt neben dem Status
+UPDATE_CHANGES_NAME = "update-changes.json"
+UPDATE_CHANGES_MAX = 128 * 1024
 # Nicht abgeholte Anforderung gilt danach als hängengeblieben (z. B. systemd hat
 # die .path-Unit gestoppt): nicht mehr als "läuft" melden, Knopf wieder frei.
 UPDATE_REQ_STALE_S = 180
@@ -119,27 +131,25 @@ def custom_tg_save(data_dir: Path, names: dict) -> None:
 def skin_active(data_dir: Path) -> str:
     data = _read_json(Path(data_dir) / "skin.json")
     chosen = str(data.get("id") or "") if isinstance(data, dict) else ""
-    return chosen if chosen in SKIN_META else "original"
+    chosen = SKIN_ALIAS.get(chosen, chosen)
+    return chosen if chosen in SKIN_META else SKIN_DEFAULT
 
 
 def render_page(name: str, data_dir: Path) -> str:
     html = (STATIC_DIR / name).read_text(encoding="utf-8")
     skin = skin_active(data_dir)
-    meta = SKIN_META[skin]
     html = html.replace('<html lang="de">', '<html lang="de" data-skin="%s">' % skin, 1)
-    extra_head = ""
+    extra_head = '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
     extra_body = ""
     if name == "index.html":
-        if meta["layout"]:
-            extra_head += '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
-            extra_body += '<script src="/static/layout.js"></script>\n'
-        else:
-            extra_body += '<script src="/static/extras.js"></script>\n'
+        extra_body = '<script src="/static/layout.js"></script>\n'
     elif name == "settings.html":
-        extra_body += '<script src="/static/settings_skin.js"></script>\n'
-        if meta["layout"]:
-            extra_head += '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
-            extra_body += '<script src="/static/settings_layout.js"></script>\n'
+        extra_body = ('<script src="/static/settings_skin.js"></script>\n'
+                      '<script src="/static/settings_layout.js"></script>\n'
+                      '<script src="/static/settings_system.js"></script>\n'
+                      '<script src="/static/settings_network.js"></script>\n'
+                      '<script src="/static/settings_sstv.js"></script>\n'
+                      '<script src="/static/settings_power.js"></script>\n')
     if extra_head:
         html = html.replace("</head>", extra_head + "</head>", 1)
     if extra_body:
@@ -205,6 +215,36 @@ def _clean_build(v: Any) -> Optional[int]:
     return None
 
 
+def read_update_changes(path: Path, local_build: Optional[int],
+                        remote_build: Optional[int]) -> list:
+    """Änderungen aller Builds nach dem installierten bis zum angebotenen."""
+    if local_build is None or remote_build is None:
+        return []
+    try:
+        with open(str(path), "rb") as fh:
+            data = fh.read(UPDATE_CHANGES_MAX + 1)
+        raw = json.loads(data.decode("utf-8")) if len(data) <= UPDATE_CHANGES_MAX else []
+    except (OSError, ValueError):
+        return []
+    out = []
+    for entry in raw if isinstance(raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        build = _clean_build(entry.get("build"))
+        if build is None or not local_build < build <= remote_build:
+            continue
+        item = {"build": build, "version": _clean_str(entry.get("version"), 32),
+                "date": _clean_str(entry.get("date"), 10)}
+        for lang in ("de", "en"):
+            lines = entry.get(lang)
+            item[lang] = [_clean_str(t, 300) for t in (lines if isinstance(lines, list) else [])
+                          if isinstance(t, str) and t.strip()][:20]
+        if item["de"] or item["en"]:
+            out.append(item)
+    out.sort(key=lambda e: e["build"], reverse=True)
+    return out[:20]
+
+
 def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
                        send_callsign: bool) -> dict:
     """Status von update.sh, geprüft und gekürzt; fehlt er: state "unknown"."""
@@ -245,6 +285,9 @@ def read_update_status(status_path: Path, build_file: Path, data_dir: Path,
         st["state"], st["msg"] = "updating", "Installation angefordert"
     elif _pending(Path(data_dir) / UPDATE_REQ_CHECK) and st["state"] != "updating":
         st["state"], st["msg"] = "checking", "Prüfung angefordert"
+    st["changes"] = read_update_changes(
+        Path(status_path).with_name(UPDATE_CHANGES_NAME), st["local_build"],
+        st["remote_build"]) if st["state"] == "available" else []
     return st
 
 
@@ -362,6 +405,132 @@ def make_app(station: Any, cfg: C.Config, *,
         body["aprs_status"] = station.aprs.status()
         body["version"] = __version__
         return web.json_response(body)
+
+    cpu_prev = {"idle": 0, "total": 0, "at": 0.0}
+
+    def cpu_times() -> tuple[int, int]:
+        # /proc/stat gibt es auf jedem Linux-PC und auf dem Raspberry Pi.
+        with open("/proc/stat", "r", encoding="ascii") as fh:
+            parts = fh.readline().split()
+        nums = [int(x) for x in parts[1:8]]
+        idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
+        return idle, sum(nums)
+
+    def mem_bytes() -> tuple[int, int]:
+        info: dict[str, int] = {}
+        with open("/proc/meminfo", "r", encoding="ascii") as fh:
+            for line in fh:
+                key, rest = line.split(":", 1)
+                info[key] = int(rest.strip().split()[0]) * 1024
+        total = info.get("MemTotal", 0)
+        avail = info.get("MemAvailable")
+        if avail is None:
+            avail = info.get("MemFree", 0) + info.get("Buffers", 0) + info.get("Cached", 0)
+        used = max(0, total - avail)
+        return total, used
+
+    def disk_bytes() -> tuple[int, int]:
+        # Die Systemplatte, auf Linux-PC und Raspberry Pi ohne Zusatzpaket.
+        st = os.statvfs("/")
+        total = st.f_frsize * st.f_blocks
+        used = st.f_frsize * max(0, st.f_blocks - st.f_bfree)
+        return total, used
+
+    def _milli_celsius(path: Path) -> Optional[float]:
+        try:
+            raw = int(path.read_text(encoding="ascii").strip())
+        except (OSError, ValueError):
+            return None
+        # Die meisten Treiber liefern Milligrad, einzelne schon Grad.
+        celsius = raw / 1000.0 if raw > 200 else float(raw)
+        if celsius < -20.0 or celsius > 125.0:
+            return None
+        return round(celsius, 1)
+
+    def cpu_temp() -> Optional[float]:
+        # sysfs gibt es ohne Zusatzpaket auf Linux-PC und Raspberry Pi.
+        zone_types = ("cpu-thermal", "cpu_thermal", "x86_pkg_temp", "soc-thermal")
+        thermal = Path("/sys/class/thermal")
+        if thermal.is_dir():
+            for zone in sorted(thermal.glob("thermal_zone*")):
+                try:
+                    kind = (zone / "type").read_text(encoding="ascii").strip().lower()
+                except OSError:
+                    continue
+                if kind in zone_types or "cpu" in kind or kind.endswith("pkg_temp"):
+                    val = _milli_celsius(zone / "temp")
+                    if val is not None:
+                        return val
+        hwmon_names = ("cpu_thermal", "coretemp", "k10temp", "zenpower")
+        hwmon = Path("/sys/class/hwmon")
+        if hwmon.is_dir():
+            for chip in sorted(hwmon.glob("hwmon*")):
+                try:
+                    name = (chip / "name").read_text(encoding="ascii").strip().lower()
+                except OSError:
+                    continue
+                if name not in hwmon_names:
+                    continue
+                chosen = None
+                for inp in sorted(chip.glob("temp*_input")):
+                    label = ""
+                    try:
+                        label = (chip / inp.name.replace("_input", "_label")).read_text(encoding="ascii").strip().lower()
+                    except OSError:
+                        pass
+                    val = _milli_celsius(inp)
+                    if val is None:
+                        continue
+                    if "package" in label or label in ("tctl", "tdie"):
+                        return val
+                    if chosen is None:
+                        chosen = val
+                if chosen is not None:
+                    return chosen
+        return None
+
+    def cpu_percent(idle: int, total: int) -> float:
+        prev_idle = cpu_prev["idle"]
+        prev_total = cpu_prev["total"]
+        cpu_prev["idle"] = idle
+        cpu_prev["total"] = total
+        cpu_prev["at"] = time.monotonic()
+        dt = total - prev_total
+        if prev_total <= 0 or dt <= 0:
+            return 0.0
+        busy = 1.0 - (idle - prev_idle) / dt
+        return round(max(0.0, min(100.0, busy * 100.0)), 1)
+
+    async def system_get(request: web.Request) -> web.Response:
+        try:
+            idle, total = cpu_times()
+            # Erste Abfrage oder lange Pause: kurz zwei Messpunkte, sonst wäre der Wert ein alter Mittelwert.
+            if cpu_prev["total"] <= 0 or time.monotonic() - cpu_prev["at"] > 8:
+                cpu_prev["idle"] = idle
+                cpu_prev["total"] = total
+                await asyncio.sleep(0.12)
+                idle, total = cpu_times()
+            cpu = cpu_percent(idle, total)
+            mem_total, mem_used = mem_bytes()
+            disk_total, disk_used = disk_bytes()
+        except (OSError, ValueError, IndexError):
+            return web.json_response({"ok": False, "error": "Systemwerte nicht lesbar"}, status=503)
+        mem_percent = round((100.0 * mem_used / mem_total), 1) if mem_total else 0.0
+        disk_percent = round((100.0 * disk_used / disk_total), 1) if disk_total else 0.0
+        temp = cpu_temp()
+        body = {
+            "ok": True,
+            "cpu": cpu,
+            "mem_total": mem_total,
+            "mem_used": mem_used,
+            "mem_percent": mem_percent,
+            "disk_total": disk_total,
+            "disk_used": disk_used,
+            "disk_percent": disk_percent,
+        }
+        if temp is not None:
+            body["cpu_temp"] = temp
+        return web.json_response(body, headers={"Cache-Control": "no-store"})
 
     async def license_get(request: web.Request) -> web.Response:
         try:
@@ -514,6 +683,95 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_get("/license", license_get)
     app.router.add_get("/api/settings", settings_get)
     app.router.add_post("/api/settings", settings_post)
+    app.router.add_get("/api/system", system_get)
+
+    async def network_get(request: web.Request) -> web.Response:
+        try:
+            body = await asyncio.to_thread(N.read_network)
+        except (OSError, TimeoutError):
+            return web.json_response({"ok": False, "error": "Netzwerk nicht lesbar"}, status=503)
+        return web.json_response(body, headers={"Cache-Control": "no-store"})
+
+    async def network_action(request: web.Request, action: str, timeout: float) -> web.Response:
+        if not N.nmcli_available():
+            return web.json_response({"ok": False, "error": "NetworkManager fehlt"}, status=503)
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        payload = dict(data)
+        payload["action"] = action
+        if action == "apply":
+            error = N.validate_apply(payload)
+            if error:
+                return web.json_response({"ok": False, "error": error}, status=400)
+        elif action == "wifi":
+            error = N.validate_wifi(payload)
+            if error:
+                return web.json_response({"ok": False, "error": error}, status=400)
+        request_id = uuid.uuid4().hex
+        payload["id"] = request_id
+        try:
+            N.write_request(station.data_dir, payload)
+        except OSError:
+            return web.json_response({"ok": False, "error": "Netzwerkänderung nicht startbar"}, status=500)
+        status = await asyncio.to_thread(N.wait_status, request_id, timeout)
+        if status.get("state") != "done":
+            return web.json_response(
+                {"ok": False, "error": status.get("error") or "Netzwerkänderung fehlgeschlagen"},
+                status=503)
+        body = {"ok": True, "message": status.get("message") or ""}
+        if "networks" in status:
+            body["networks"] = status["networks"]
+        try:
+            body["network"] = await asyncio.to_thread(N.read_network)
+        except (OSError, TimeoutError):
+            pass
+        return web.json_response(body)
+
+    async def network_apply(request: web.Request) -> web.Response:
+        log.info("Netzwerkeinstellung über die Weboberfläche angefordert")
+        return await network_action(request, "apply", 50)
+
+    async def network_scan(request: web.Request) -> web.Response:
+        return await network_action(request, "scan", 30)
+
+    async def network_wifi(request: web.Request) -> web.Response:
+        log.info("WLAN-Verbindung über die Weboberfläche angefordert")
+        return await network_action(request, "wifi", 55)
+
+    app.router.add_get("/api/network", network_get)
+    app.router.add_post("/api/network", network_apply)
+    app.router.add_post("/api/network/scan", network_scan)
+    app.router.add_post("/api/network/wifi", network_wifi)
+
+    async def power_post(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        error = P.validate_power(data)
+        if error:
+            return web.json_response({"ok": False, "error": error}, status=400)
+        request_id = uuid.uuid4().hex
+        payload = {"id": request_id, "action": str(data.get("action"))}
+        log.info("Herunterfahren oder Neustart über die Weboberfläche angefordert: %s", payload["action"])
+        try:
+            P.write_request(station.data_dir, payload)
+        except OSError:
+            return web.json_response({"ok": False, "error": "Aktion nicht startbar"}, status=500)
+        status = await asyncio.to_thread(P.wait_status, request_id, 8)
+        if status.get("state") != "done":
+            return web.json_response(
+                {"ok": False, "error": status.get("error") or "Aktion fehlgeschlagen"},
+                status=503)
+        return web.json_response({"ok": True, "message": status.get("message") or ""})
+
+    app.router.add_post("/api/power", power_post)
     app.router.add_post("/api/test", api_test)
     app.router.add_get("/api/update", update_get)
     app.router.add_post("/api/update/check", update_check)
@@ -578,6 +836,79 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_post("/api/custom-tg-names", custom_tg_names_post)
     app.router.add_get("/api/skins", skins_get)
     app.router.add_post("/api/skins", skins_post)
+
+    async def sstv_images_get(request: web.Request) -> web.Response:
+        items = []
+        for item in station.sstv_store.list():
+            items.append({k: item.get(k) for k in
+                          ("id", "ts", "call", "mode", "tg", "partial", "sent",
+                           "width", "height", "ext")})
+        return web.json_response({"ok": True, "images": items},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def sstv_image_get(request: web.Request) -> web.StreamResponse:
+        item = station.sstv_store.get(request.match_info.get("image_id", ""))
+        if item is None:
+            raise web.HTTPNotFound(text="Bild nicht gefunden")
+        ext = item.get("ext") or "png"
+        ctype = "image/jpeg" if ext == "jpg" else "image/png"
+        return web.FileResponse(item["path"], headers={
+            "Content-Type": ctype, "Cache-Control": "no-store"})
+
+    async def sstv_image_post(request: web.Request) -> web.Response:
+        if request.content_length is not None and request.content_length > 3_000_000:
+            return web.json_response({"ok": False, "error": "Bild zu groß"}, status=400)
+        data = await request.read()
+        if not data or len(data) > 3_000_000:
+            return web.json_response({"ok": False, "error": "Bild fehlt"}, status=400)
+        q = request.rel_url.query
+        try:
+            tg = int(q.get("tg") or 26599)
+        except ValueError:
+            tg = 26599
+        ext = "jpg" if data[:3] == b"\xff\xd8\xff" else "png"
+        if ext == "png" and data[:8] != b"\x89PNG\r\n\x1a\n":
+            return web.json_response({"ok": False, "error": "Nur PNG oder JPEG"}, status=400)
+        try:
+            item = station.sstv_store.save(
+                data, call=str(q.get("call") or ""), mode=str(q.get("mode") or "sstv"),
+                tg=tg, partial=q.get("partial") == "1", sent=q.get("sent") == "1",
+                ext=ext)
+        except (OSError, ValueError):
+            return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
+        station._broadcast_state()
+        return web.json_response({"ok": True, "image": item})
+
+    async def sstv_image_delete(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        image_id = str((data or {}).get("id") or "") if isinstance(data, dict) else ""
+        if not station.sstv_store.delete(image_id):
+            return web.json_response({"ok": False, "error": "Bild nicht gefunden"}, status=404)
+        return web.json_response({"ok": True})
+
+    async def sstv_images_delete_before(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        raw = (data or {}).get("before") if isinstance(data, dict) else None
+        try:
+            before = float(raw)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "Datum fehlt"}, status=400)
+        if before != before or before <= 0 or before > 4102444800:
+            return web.json_response({"ok": False, "error": "Datum ungültig"}, status=400)
+        deleted = station.sstv_store.delete_before(before)
+        return web.json_response({"ok": True, "deleted": deleted})
+
+    app.router.add_get("/api/sstv-images", sstv_images_get)
+    app.router.add_post("/api/sstv-images", sstv_image_post)
+    app.router.add_post("/api/sstv-images/delete", sstv_image_delete)
+    app.router.add_post("/api/sstv-images/delete-before", sstv_images_delete_before)
+    app.router.add_get("/api/sstv-images/{image_id}", sstv_image_get)
     app.router.add_get("/ws", ws_handler)
     # Browser verlangen für instantiateStreaming application/wasm; nicht jedes System kennt .wasm
     mimetypes.add_type("application/wasm", ".wasm")

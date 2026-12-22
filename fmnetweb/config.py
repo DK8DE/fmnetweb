@@ -53,6 +53,11 @@ class Config:
     scan_hold_s: int = 20
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs
     sstv_capture: bool = False  # Rohmitschnitt des SSTV-Empfangs (nur per Konfigdatei)
+    # Automatisch auf SSTV-TGs wechseln, wenn 2 Minuten nicht selbst gesendet wurde
+    sstv_auto_rx: bool = True
+    # Zweites, nur empfangendes Rufzeichen für SSTV im Hintergrund. Leer = aus.
+    sstv_rx_callsign: str = ""
+    sstv_rx_auth_key: str = ""
     max_tx_s: int = 180
     rx_buffer_ms: int = 120
     locator: str = ""
@@ -436,6 +441,8 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("scan_hold_s", lambda v: _to_int(v, 3, 600, "Scan-Haltezeit"))
     run("scan_net", _truthy)
     run("sstv_capture", _truthy)
+    run("sstv_auto_rx", _truthy)
+    run("sstv_rx_auth_key", lambda v: _to_str(v, 256, "SSTV-Auth-Key"))
     run("max_tx_s", lambda v: _to_int(v, 10, 600, "Maximale Sendedauer"))
     run("rx_buffer_ms", lambda v: _to_int(v, 40, 500, "Empfangspuffer"))
     run("web_port", lambda v: _to_int(v, 1, 65535, "Web-Port"))
@@ -468,6 +475,17 @@ def _build(data: Dict[str, Any], password_hash: str,
             vals["callsign"] = cs
         except ValueError as exc:
             errors["callsign"] = str(exc)
+
+    try:
+        rx_cs = _to_str(get("sstv_rx_callsign"), 64, "SSTV-Rufzeichen")
+        if rx_cs and not _CALLSIGN_RE.match(rx_cs):
+            raise ValueError("Ungültiges SSTV-Rufzeichen (z. B. DL1ABC-S).")
+        if rx_cs and vals.get("callsign") and rx_cs == vals.get("callsign"):
+            raise ValueError("Das SSTV-Rufzeichen muss ein anderes sein als das Funk-Rufzeichen.")
+        vals["sstv_rx_callsign"] = rx_cs
+    except ValueError as exc:
+        errors["sstv_rx_callsign"] = str(exc)
+        vals["sstv_rx_callsign"] = ""
 
     pos_errors = {"lat", "lon", "locator"} & set(errors)
     if not pos_errors:
@@ -553,7 +571,7 @@ def merge_form(cfg: Config, data: Dict[str, Any]) -> Tuple[Optional[Config], Dic
     for key, value in data.items():
         if key not in _FIELDS or key == "web_password_hash":
             continue
-        if key == "auth_key" and (value is None or str(value).strip() == ""):
+        if key in ("auth_key", "sstv_rx_auth_key") and (value is None or str(value).strip() == ""):
             continue
         merged[key] = value
     _drop_stale_derived(cfg, merged)
@@ -610,7 +628,9 @@ def check_password(pw: str, h: str) -> bool:
 def public_dict(cfg: Config) -> Dict[str, Any]:
     d = dataclasses.asdict(cfg)
     d.pop("auth_key", None)
+    d.pop("sstv_rx_auth_key", None)
     d.pop("web_password_hash", None)
     d["auth_key_set"] = bool(cfg.auth_key)
+    d["sstv_rx_auth_key_set"] = bool(cfg.sstv_rx_auth_key)
     d["web_password_set"] = bool(cfg.web_password_hash)
     return d

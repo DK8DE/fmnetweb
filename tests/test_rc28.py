@@ -119,4 +119,7 @@ def test_device_lost_releases_held_buttons():
 def test_index_loads_rc28_before_app():
     page = (ROOT / "fmnetweb/static/index.html").read_text(encoding="utf-8")
     assert page.index("/static/rc28.js") < page.index("/static/app.js")
-    assert 'id="rc"' in page and 'id="rc-connect"' in page
+    # Bedienfeld für den RC-28 steht in den Einstellungen
+    settings = (ROOT / "fmnetweb/static/settings.html").read_text(encoding="utf-8")
+    assert settings.index("/static/rc28.js") < settings.index("/static/settings_devices.js")
+    assert 'id="rc"' in settings and 'id="rc-connect"' in settings

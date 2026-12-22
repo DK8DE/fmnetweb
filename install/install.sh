@@ -27,7 +27,7 @@
 set -euo pipefail
 
 # Wird von make-release.sh mit der Programmversion abgeglichen.
-INSTALLER_VERSION="2.0.0"
+INSTALLER_VERSION="2.1.0"
 
 BASE_URL="${FMNW_BASE_URL:-https://df6ax.de/fmnetweb}"
 BASE_URL="${BASE_URL%/}"
@@ -46,7 +46,10 @@ UPDATE_UNITS=(fmnetweb-update-check.service fmnetweb-update-check.timer
               fmnetweb-update-check.path fmnetweb-update-install.service
               fmnetweb-update-install.path fmnetweb-update-rearm.service)
 UPDATE_ENABLE=(fmnetweb-update-check.service fmnetweb-update-check.timer
-               fmnetweb-update-check.path fmnetweb-update-install.path)
+               fmnetweb-update-check.path fmnetweb-update-install.path
+               fmnetweb-network.path fmnetweb-power.path)
+NETWORK_UNITS=(fmnetweb-network.service fmnetweb-network.path)
+POWER_UNITS=(fmnetweb-power.service fmnetweb-power.path)
 TMPFILES_CONF=/etc/tmpfiles.d/fmnetweb.conf
 UPDATE_LOG=/var/log/fmnetweb-update.log
 RUN_DIR=/run/fmnetweb
@@ -256,19 +259,19 @@ uninstall() {
     fi
     info "Dienst und Update-Prüfung stoppen und entfernen"
     local u
-    for u in "${UPDATE_UNITS[@]}"; do
+    for u in "${UPDATE_UNITS[@]}" "${NETWORK_UNITS[@]}" "${POWER_UNITS[@]}"; do
         systemctl disable --now "$u" >/dev/null 2>&1 || true
     done
     systemctl disable --now "$SVC" >/dev/null 2>&1 || true
     rm -f "$SERVICE_FILE"
-    for u in "${UPDATE_UNITS[@]}"; do
+    for u in "${UPDATE_UNITS[@]}" "${NETWORK_UNITS[@]}" "${POWER_UNITS[@]}"; do
         rm -f "${UNIT_DIR:?}/$u"
         rm -rf "${UNIT_DIR:?}/$u.d"
     done
     rm -f "$TMPFILES_CONF" "$UPDATE_LOG" "$UPDATE_LOG.tmp"
     rm -rf "$RUN_DIR"
     systemctl daemon-reload || true
-    systemctl reset-failed "$SVC" "${UPDATE_UNITS[@]}" >/dev/null 2>&1 || true
+    systemctl reset-failed "$SVC" "${UPDATE_UNITS[@]}" "${NETWORK_UNITS[@]}" "${POWER_UNITS[@]}" >/dev/null 2>&1 || true
     info "Dateien löschen: $APP_DIR $ETC_DIR $DATA_DIR"
     rm -rf "$APP_DIR" "$ETC_DIR" "$DATA_DIR"
     if getent passwd "$SVC_USER" >/dev/null; then
@@ -383,6 +386,15 @@ create_user_and_dirs() {
         fi
     fi
     secure_dir "$DATA_DIR" 750 "$SVC_USER" "$SVC_USER"
+    # Ohne gespeicherten Skin startet eine neue Installation mit Carbon.
+    local skin="$DATA_DIR/skin.json"
+    no_symlink "$skin"
+    if [ ! -e "$skin" ]; then
+        printf '%s\n' '{' '  "id": "carbon"' '}' > "$TMP/skin.json"
+        install -o "$SVC_USER" -g "$SVC_USER" -m 640 "$TMP/skin.json" "$skin"
+    elif [ ! -f "$skin" ]; then
+        die "$skin ist keine normale Datei."
+    fi
 }
 
 install_venv() {
@@ -636,16 +648,19 @@ install_update_tools() {
     fail_point nach_start
     install_file "$APP_DIR/app/install/update.sh" "$APP_DIR/update.sh" 755
     local u
-    for u in "${UPDATE_UNITS[@]}"; do
+    for u in "${UPDATE_UNITS[@]}" "${NETWORK_UNITS[@]}" "${POWER_UNITS[@]}"; do
         install_file "$APP_DIR/app/install/$u" "$UNIT_DIR/$u" 644
     done
+    chmod 755 "$APP_DIR/app/install/fmnetweb-network.py"
+    chmod 755 "$APP_DIR/app/install/fmnetweb-power.py"
     install_file "$APP_DIR/app/install/fmnetweb-tmpfiles.conf" "$TMPFILES_CONF" 644
     systemd-tmpfiles --create "$TMPFILES_CONF" >/dev/null 2>&1 || install -d -m 755 "$RUN_DIR"
     systemctl daemon-reload
     systemctl enable "${UPDATE_ENABLE[@]}" >/dev/null 2>&1 \
         || warn "Update-Prüfung konnte nicht aktiviert werden."
     systemctl restart fmnetweb-update-check.timer fmnetweb-update-check.path \
-        fmnetweb-update-install.path || warn "Update-Units konnten nicht gestartet werden."
+        fmnetweb-update-install.path fmnetweb-network.path fmnetweb-power.path \
+        || warn "Update-Units konnten nicht gestartet werden."
     if [ -z "${FMNW_LOCAL_PACKAGE:-}" ]; then
         # Erste Prüfung gleich im Hintergrund (beim Update per Knopf nicht nötig)
         systemctl start --no-block fmnetweb-update-check.service >/dev/null 2>&1 || true
@@ -653,9 +668,10 @@ install_update_tools() {
 }
 
 finish() {
-    local host ip web_suffix=""
+    local host ip web_suffix="" ips
     host="$(short_host)"
-    ip="$(ipv4_list | head -n1)"
+    mapfile -t ips < <(ipv4_list)
+    ip="${ips[0]:-}"
     [ -n "$ip" ] || ip="<IP>"
     if [ "$WEB_PORT" != "443" ]; then web_suffix=":$WEB_PORT"; fi
     echo

@@ -1,10 +1,21 @@
 # FMNetWeb – FM-Funknetz im Browser
 
-FMNetWeb bringt das [FM-Funknetz](https://fm-funknetz.de) in den Browser: Am Handy, Tablet oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es läuft als kleiner Dienst auf einem Raspberry Pi oder Linux-PC im eigenen Netz. Eine App oder ein Hotspot ist nicht nötig.
+FMNetWeb bringt das [FM-Funknetz](https://fm-funknetz.de) in den Browser: Am Handy, Tablet oder PC mithören, die Sprechgruppe (TG) wählen und selbst senden. Es läuft als kleiner Dienst auf einem Raspberry Pi, Linux-PC oder NAS im eigenen Netz. Eine App oder ein Hotspot ist nicht nötig.
+
+**Einmal installieren, mit allen Geräten nutzen:** Eine einzige Installation genügt. Handy, Tablet und PC öffnen im Heimnetz dieselbe Adresse und sind gleichzeitig verbunden.
 
 Die Verbindung zum Funknetz hält das unveränderte [SvxLink](https://github.com/sm0svx/svxlink) 24.02. FMNetWeb startet es und ist die Bedienoberfläche dazu.
 
 ![Hauptseite am PC: links Display mit TG 262, Historie, TG-Tasten und SENDEN, rechts Scanner, „Jetzt aktiv“, Buddy-Hinweis und „Zuletzt gehört“](docs/img/fmnetweb-pc-funk.png)
+
+## Eine Installation, mehrere Geräte
+
+![Zwei Geräte an derselben Station: links sendet das Handy, rechts zeigt der PC zur selben Zeit „SENDET · anderes Gerät“](docs/img/fmnetweb-mehrere-geraete.png)
+
+- **Eine Station:** Im FM-Funknetz erscheint nur ein Rufzeichen, egal wie viele Geräte verbunden sind
+- **Gemeinsamer Stand:** Sprechgruppe, Favoriten und Suchlauf gelten für alle Geräte
+- **Senden:** Es sendet immer nur ein Gerät, die anderen zeigen so lange „SENDET · anderes Gerät“
+- **Immer bereit:** Die Station bleibt angemeldet, auch wenn kein Browser offen ist
 
 ## Funktionen
 
@@ -26,7 +37,8 @@ Die Verbindung zum Funknetz hält das unveränderte [SvxLink](https://github.com
 
 ## Voraussetzungen
 
-- Raspberry Pi 3, 4 oder 5 oder ein Linux-PC mit Debian oder Ubuntu, etwa 2 GB freier Speicher
+- Raspberry Pi 3, 4 oder 5, ein Linux-PC oder ein NAS mit Debian oder Ubuntu und systemd, etwa 2 GB freier Speicher
+- NAS: direkt nur mit Debian als Unterbau, z. B. OpenMediaVault. Auf Geräten mit eigenem Herstellersystem (z. B. Synology, QNAP) in einer virtuellen Maschine mit Debian, sofern das Modell das unterstützt
 - Amateurfunk-Zulassung und ein eigenes Rufzeichen mit Zusatz, z. B. `DL1ABC-App`
 - Reflektor-Passwort (AUTH_KEY) für das FM-Funknetz, erhältlich über ein Ticket unter ticket.fm-funknetz.de
 
@@ -64,6 +76,11 @@ python -m pytest
 | `fmnetweb/` | Dienst und Weboberfläche |
 | `install/` | Installer, Update und systemd-Units |
 | `tests/`, `tools/` | Tests und Werkzeuge |
+
+## Autoren
+
+- Frank, DF6AX ([df6ax.de](https://df6ax.de))
+- Jörg, DK8DE: Farb-Skins, Favoritenverwaltung und eigene TG-Namen
 
 ## Lizenz
 

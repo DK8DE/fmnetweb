@@ -7,6 +7,7 @@
   const LS_MIC = 'fmnw-mic';
   const LS_SPK = 'fmnw-spk';
   const LS_VOL = 'fmnw-vol';
+  const LS_MIC_VOL = 'fmnw-mic-vol';
   const LS_RC_SENS = 'fmnw-rc28-steps';
   const TXT_NO_SINK = 'Lautsprecher-Auswahl wird von diesem Browser nicht unterstützt – Ausgabe über das Systemgerät.';
 
@@ -14,6 +15,7 @@
   let micCtx = null;
   let micAnalyser = null;
   let micBuf = null;
+  let micGain = null;
 
   function lsGet(k) {
     try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
@@ -66,6 +68,7 @@
       micCtx = null;
     }
     micAnalyser = null;
+    micGain = null;
     const bar = $('mic-test-bar');
     if (bar) bar.style.width = '0';
   }
@@ -84,10 +87,13 @@
     }
     micCtx = new AudioContext();
     const src = micCtx.createMediaStreamSource(micStream);
+    micGain = micCtx.createGain();
+    micGain.gain.value = savedMicVol() / 100;
     micAnalyser = micCtx.createAnalyser();
     micAnalyser.fftSize = 512;
     micBuf = new Float32Array(micAnalyser.fftSize);
-    src.connect(micAnalyser);
+    src.connect(micGain);
+    micGain.connect(micAnalyser);
     if (micCtx.state !== 'running') micCtx.resume().catch(() => {});
     return true;
   }
@@ -109,16 +115,29 @@
     requestAnimationFrame(drawMicTest);
   }
 
-  function setupVolume() {
-    const vol = $('vol');
-    const saved = lsGet(LS_VOL);
-    if (saved !== '' && Number.isFinite(Number(saved))) vol.value = saved;
+  function savedMicVol() {
+    const saved = lsGet(LS_MIC_VOL);
+    if (saved !== '' && Number.isFinite(Number(saved))) return Number(saved);
+    return 100;
+  }
+
+  function bindVolume(inputId, outputId, key, fallback) {
+    const input = $(inputId);
+    const saved = lsGet(key);
+    if (saved !== '' && Number.isFinite(Number(saved))) input.value = saved;
+    else input.value = String(fallback);
     const apply = () => {
-      $('vol-out').textContent = Number(vol.value) + ' %';
-      try { localStorage.setItem(LS_VOL, String(Number(vol.value))); } catch (e) { /* ohne Speicher */ }
+      $(outputId).textContent = Number(input.value) + ' %';
+      try { localStorage.setItem(key, String(Number(input.value))); } catch (e) { /* ohne Speicher */ }
+      if (key === LS_MIC_VOL && micGain) micGain.gain.value = Number(input.value) / 100;
     };
-    vol.addEventListener('input', apply);
+    input.addEventListener('input', apply);
     apply();
+  }
+
+  function setupVolume() {
+    bindVolume('vol', 'vol-out', LS_VOL, 70);
+    bindVolume('mic-vol', 'mic-vol-out', LS_MIC_VOL, 100);
   }
 
   function sinkSupported() {
@@ -190,7 +209,7 @@
     });
   }
 
-  if (!$('vol') || !$('mic-sel')) return;
+  if (!$('vol') || !$('mic-vol') || !$('mic-sel')) return;
   setupVolume();
   setupDevices();
   setupRc28();

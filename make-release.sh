@@ -3,6 +3,7 @@
 #   dist/fmnetweb-update.tar.gz   Programm, Installer, Anleitung, VERSION, BUILD
 #   dist/version.json             {"version": <Build>, "semver": "<Version>",
 #                                  "sha256": "<Prüfsumme>", "file": "fmnetweb-update.tar.gz"}
+#   dist/changes.json             Änderungen je Build („Das ist neu“ vor dem Update)
 #   dist/install.sh               Installer zum Herunterladen
 #   dist/anleitung.html           Anleitung (falls vorhanden)
 #   dist/anleitung.pdf            Anleitung als PDF (falls vorhanden)
@@ -80,8 +81,14 @@ for f in "${CONTENT[@]}"; do
     git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || die "$f ist nicht eingecheckt."
 done
 
+# Änderungsliste („Das ist neu“): für ein echtes Release Pflicht.
+if [ -z "$BUILD_ARG" ] && ! grep -Eq "\"build\": *$BUILD, *\"version\": *\"${VERSION//./\\.}\"" \
+        fmnetweb/static/changes.json; then
+    die "fmnetweb/static/changes.json hat keinen Eintrag für Build $BUILD, Version $VERSION."
+fi
+
 mkdir -p "$DIST"
-rm -f "$TARBALL" "$DIST/version.json" "$DIST/install.sh" "$DIST/anleitung.html" \
+rm -f "$TARBALL" "$DIST/version.json" "$DIST/changes.json" "$DIST/install.sh" "$DIST/anleitung.html" \
     "$DIST/anleitung.pdf" "$DIST/latest.txt" "$DIST"/fmnetweb-[0-9]*.tar.gz
 
 # VERSION und BUILD liegen im Paket neben dem Programm (für update.sh/install.sh).
@@ -104,7 +111,8 @@ printf '{\n  "version": %d,\n  "semver": "%s",\n  "sha256": "%s",\n  "file": "%s
 
 git show HEAD:install/install.sh > "$DIST/install.sh"
 chmod 755 "$DIST/install.sh"
-UPLOAD=("$DIST/install.sh")
+git show HEAD:fmnetweb/static/changes.json > "$DIST/changes.json"
+UPLOAD=("$DIST/install.sh" "$DIST/changes.json")
 if git cat-file -e HEAD:docs/anleitung.html 2>/dev/null; then
     git show HEAD:docs/anleitung.html > "$DIST/anleitung.html"
     UPLOAD+=("$DIST/anleitung.html")
