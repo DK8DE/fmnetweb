@@ -1,0 +1,13 @@
+[Unit]
+Description=FMNetWeb – Netzwerk auf Anforderung der Weboberfläche
+Documentation=https://df6ax.de/fmnetweb/
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/fmnetweb/app/install/fmnetweb-network.py
+TimeoutStartSec=60
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

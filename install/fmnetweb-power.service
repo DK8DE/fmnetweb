@@ -1,0 +1,9 @@
+[Unit]
+Description=FMNetWeb – Linux-PC herunterfahren oder neu starten
+Documentation=https://df6ax.de/fmnetweb/
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/fmnetweb/app/install/fmnetweb-power.py
+TimeoutStartSec=40
+PrivateTmp=yes

@@ -1,0 +1,10 @@
+[Unit]
+Description=FMNetWeb – Netzwerkänderung auf Anforderung der Weboberfläche
+Documentation=https://df6ax.de/fmnetweb/
+
+[Path]
+PathExists=/var/lib/fmnetweb/network-request.json
+Unit=fmnetweb-network.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=FMNetWeb – Herunterfahren auf Anforderung der Weboberfläche
+Documentation=https://df6ax.de/fmnetweb/
+
+[Path]
+PathExists=/var/lib/fmnetweb/power-request.json
+Unit=fmnetweb-power.service
+
+[Install]
+WantedBy=multi-user.target
