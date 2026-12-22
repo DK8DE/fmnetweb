@@ -127,7 +127,7 @@
     'SUCHLAUF AUS': 'SCAN OFF',
     'Ganzes Netz': 'Whole network',
     'SENDEN': 'TRANSMIT',
-    'SENDET': 'TRANSMITTING',
+    'SENDET': 'ON AIR',
     '▶ SENDE ·': '▶ TRANSMITTING ·',
     '▶ SENDET · anderes Gerät': '▶ TRANSMITTING · other device',
     '… warte auf Sendefreigabe': '… waiting for transmit clearance',

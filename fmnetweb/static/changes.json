@@ -1,8 +1,8 @@
 [
   {
-    "build": 32, "version": "2.1.0",
-    "de": ["Englische Oberfläche: zwei noch deutsche Texte übersetzt"],
-    "en": ["English interface: two texts that were still in German are now translated"]
+    "build": 32, "version": "2.1.0", "date": "2026-12-22",
+    "de": ["Englische Oberfläche: zwei noch deutsche Texte übersetzt, Beschriftung des Sendeknopfs passt jetzt auf den Knopf"],
+    "en": ["English interface: two texts that were still in German are now translated, and the label on the transmit button now fits"]
   },
   {
     "build": 31, "version": "2.1.0", "date": "2026-12-22",
