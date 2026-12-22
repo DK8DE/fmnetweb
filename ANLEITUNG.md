@@ -1,6 +1,6 @@
 # FMNetWeb – Anleitung
 
-Version 2.1.0 · Frank, DF6AX (Lamspringe) · Jan, DK8DE  
+Version 2.1.0 · Frank, DF6AX (Lamspringe) · Jörg, DK8DE  
 Webseite: https://df6ax.de · Projekt-Download: https://df6ax.de/fmnetweb/  
 Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) · Lizenz: GPL-2.0-or-later
 
@@ -119,7 +119,7 @@ Die Einstellungen erreichst du über das Zahnrad in der Kopfzeile. Mit "Speicher
 - Skin: „Original“ oder die Farb-Skins „Grün“, „Blau“ und „Orange“. Die Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen.
 
 ![Funkseite am PC mit dem Skin Blau](docs/img/fmnetweb-pc-skin-blau.png)  
-*Funkseite mit dem Skin „Blau“ von Jan, DK8DE.*
+*Funkseite mit dem Skin „Blau“ von Jörg, DK8DE.*
 
 **Experten** (normalerweise nicht ändern): Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: MQTT-Server (offizielles MQTT des FM-Funknetzes für „Jetzt aktiv“, „Zuletzt gehört“ und das Auge, Vorgabe mqtt.fm-funknetz.de:1883) und Dashboard (nur TG-Namen, Vorgabe https://dashboard.fm-funknetz.de). Änderungen wirken sofort nach dem Speichern.
 
@@ -341,7 +341,7 @@ Installierte Systempakete bleiben erhalten.
 
 ## 10. Lizenz und Autor
 
-Autoren von FMNetWeb sind Frank, DF6AX (Lamspringe) und Jan, DK8DE. Webseite: https://df6ax.de, Projekt-Download: https://df6ax.de/fmnetweb/
+Autoren von FMNetWeb sind Frank, DF6AX (Lamspringe) und Jörg, DK8DE. Webseite: https://df6ax.de, Projekt-Download: https://df6ax.de/fmnetweb/
 
 Von Jan stammen die Farb-Skins, die Favoritenverwaltung mit „TG Speicher“ und die eigenen TG-Namen. Vielen Dank!
 

@@ -367,7 +367,7 @@
     'Über FMNetWeb': 'About FMNetWeb',
     'Version': 'Version',
     'Autoren': 'Authors',
-    'Jan, DK8DE (Farb-Skins, Favoriten, eigene TG-Namen)': 'Jan, DK8DE (colour skins, favourites, custom TG names)',
+    'Jörg, DK8DE (Farb-Skins, Favoriten, eigene TG-Namen)': 'Jörg, DK8DE (colour skins, favourites, custom TG names)',
     'Lizenz': 'Licence',
     'Lizenztext': 'Licence text',
     'Download': 'Download',

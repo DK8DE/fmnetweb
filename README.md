@@ -68,7 +68,7 @@ python -m pytest
 ## Autoren
 
 - Frank, DF6AX ([df6ax.de](https://df6ax.de))
-- Jan, DK8DE: Farb-Skins, Favoritenverwaltung und eigene TG-Namen
+- Jörg, DK8DE: Farb-Skins, Favoritenverwaltung und eigene TG-Namen
 
 ## Lizenz
 
