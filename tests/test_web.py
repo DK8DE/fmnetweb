@@ -1587,3 +1587,64 @@ def test_all_pages_load_i18n_and_flags():
         assert 'class="lang-switch"' in html, name
     js = (static / "i18n.js").read_text(encoding="utf-8")
     assert "'Verbunden mit %s': 'Connected to %s'" in js
+
+
+async def test_custom_tg_names_roundtrip(env):
+    await env.login()
+    r = await env.client.get("/api/custom-tg-names", headers=env.auth)
+    assert r.status == 200
+    assert (await r.json()) == {"ok": True, "names": {}}
+    r = await env.client.post("/api/custom-tg-names", headers=env.auth,
+                              json={"tg": 262, "name": "  Heimat  "})
+    assert r.status == 200
+    d = await r.json()
+    assert d["ok"] is True
+    assert d["names"] == {"262": "Heimat"}
+    stored = json.loads((env.data_dir / "custom-tg-names.json").read_text(encoding="utf-8"))
+    assert stored == {"262": "Heimat"}
+    r = await env.client.post("/api/custom-tg-names", headers=env.auth,
+                              json={"tg": 262, "name": ""})
+    assert (await r.json())["names"] == {}
+
+
+async def test_custom_tg_names_rejects_bad_input(env):
+    await env.login()
+    r = await env.client.post("/api/custom-tg-names", headers=env.auth,
+                              json={"tg": 0, "name": "x"})
+    assert r.status == 400
+    r = await env.client.post("/api/custom-tg-names", headers=env.auth,
+                              json={"tg": 20, "name": "x" * 41})
+    assert r.status == 400
+
+
+async def test_skins_default_original_and_switch(env):
+    await env.login()
+    r = await env.client.get("/api/skins", headers=env.auth)
+    assert r.status == 200
+    d = await r.json()
+    assert d["ok"] is True
+    assert d["active"] == "original"
+    assert [s["id"] for s in d["skins"]] == ["original", "gruen", "blau", "orange"]
+    page = await (await env.client.get("/", headers=env.auth)).text()
+    assert 'data-skin="original"' in page
+    assert "/static/extras.js" in page
+    assert "/static/layout.js" not in page
+    r = await env.client.post("/api/skins", headers=env.auth, json={"id": "blau"})
+    assert r.status == 200
+    assert (await r.json())["active"] == "blau"
+    page = await (await env.client.get("/", headers=env.auth)).text()
+    assert 'data-skin="blau"' in page
+    assert "/static/skins/blau/skin.css" in page
+    assert "/static/layout.js" in page
+    settings = await (await env.client.get("/settings", headers=env.auth)).text()
+    assert 'id="skin_id"' in settings
+    assert "/static/settings_layout.js" in settings
+    r = await env.client.post("/api/skins", headers=env.auth, json={"id": "pink"})
+    assert r.status == 400
+
+
+def test_index_keeps_scan_and_sstv_dot():
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    assert 'id="k-scan"' in html
+    assert 'id="sstv-dot"' in html
+    assert 'id="k-fav-add"' in html

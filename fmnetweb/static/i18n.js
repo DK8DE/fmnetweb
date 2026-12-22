@@ -78,6 +78,36 @@
     'Nächste Favoriten-TG': 'Next favourite TG',
     '★ Favoriten': '★ Favourites',
     'Favoriten-TG direkt wählen': 'Choose favourite TG directly',
+    'TG Speicher': 'Save TG',
+    'TG gespeichert': 'TG saved',
+    'Keine TG gewählt': 'No TG selected',
+    'Favorit konnte nicht gespeichert werden.': 'Could not save favourite.',
+    'Entfernen': 'Remove',
+    'kein Name': 'no name',
+    'Name': 'Name',
+    'Ändern': 'Change',
+    'Speichern fehlgeschlagen': 'Save failed',
+    'Name konnte nicht gespeichert werden.': 'Could not save name.',
+    'Oberfläche': 'Appearance',
+    'Skin': 'Skin',
+    'Original ist die Oberfläche des Installers. Die anderen Skins nutzen das eigene Layout.': 'Original is the installer interface. The other skins use the custom layout.',
+    'Skin wird umgeschaltet …': 'Switching skin …',
+    'Skin konnte nicht umgeschaltet werden.': 'Could not switch skin.',
+    'Skins konnten nicht geladen werden.': 'Could not load skins.',
+    'FM-Funknetz · Band': 'FM network · band',
+    'läuft': 'running',
+    'aus': 'off',
+    'Gerade spricht niemand': 'Nobody is talking right now',
+    'Funk': 'Radio',
+    'Höchstens 28 Monitor-TGs erlaubt.': 'At most 28 monitor TGs allowed.',
+    'TG ist kein Favorit.': 'TG is not a favourite.',
+    'Als Monitor-TG überwachen (Sprecher am Reflektor, Suchlauf „Monitor-TGs“)': 'Monitor this TG (talkers on the reflector, scan “Monitor TGs”)',
+    'Aus Favoriten entfernen; Monitor-TG wird ggf. mit entfernt': 'Remove from favourites; also removes the monitor TG if set',
+    'Suchlauf nur für TGs mit Monitor-Häkchen in der Favoritenliste': 'Scan only TGs with the monitor checkbox in the favourite list',
+    'Suchlauf springt auf alle gerade aktiven TGs im FM-Netz (MQTT)': 'Scan jumps to every currently active TG in the FM network (MQTT)',
+    'Suchlauf aktiv – springt auf aktive TGs im ganzen Netz.': 'Scan active – jumps to active TGs across the whole network.',
+    'Suchlauf aktiv – nur Monitor-TGs (Häkchen in ★ Favoriten), nicht nur „Gemerkt“.': 'Scan active – monitor TGs only (checkbox in ★ Favourites), not only saved ones.',
+    'Ansicht Funk oder SSTV': 'Radio or SSTV view',
     'Favoriten (◀ TG ▶):': 'Favourites (◀ TG ▶):',
     'Keine Favoriten eingestellt.': 'No favourites set.',
     'Keine Favoriten eingestellt – unter ⚙ Einstellungen festlegen.': 'No favourites set – choose them under ⚙ Settings.',
@@ -121,6 +151,7 @@
     'Monitor:': 'Monitor:',
     'Monitor: –': 'Monitor: –',
     'Monitor-TGs': 'Monitor TGs',
+    'Empfang auf diese TG stellen': 'Listen on this TG',
     'nicht verbunden': 'not connected',
     'Nicht verbunden': 'Not connected',
     'Verbindung ausgeschaltet': 'Connection switched off',
@@ -144,6 +175,9 @@
     '· eben noch aktiv': '· active a moment ago',
 
     // Ton
+    'Ton': 'Audio',
+    'Lautstärke': 'Volume',
+    'Die Tonwahl gilt im Browser und wirkt auf der Funkseite.': 'The audio choice is stored in this browser and applies on the radio page.',
     '🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)': '🔊 Audio (volume, microphone, speaker)',
     'Lautstärke in Prozent': 'Volume in percent',
     'Mikrofon': 'Microphone',
@@ -157,6 +191,7 @@
     'Lautsprecher-Auswahl wird von diesem Browser nicht unterstützt – Ausgabe über das Systemgerät.': 'This browser does not support choosing the speaker – using the system device.',
 
     // RC-28
+    'RC-28': 'RC-28',
     '🎛 RC-28 Drehgeber': '🎛 RC-28 rotary encoder',
     'RC-28 verbinden': 'Connect RC-28',
     'Drehknopf': 'Rotary knob',
@@ -475,6 +510,20 @@
     'Längengrad fehlt (Breiten- und Längengrad gehören zusammen).': 'Longitude missing (latitude and longitude belong together).',
     'Für APRS wird eine Position benötigt': 'APRS needs a position',
     'APRS-Rufzeichen – bitte angeben (z. B. DL1ABC-10).': 'APRS callsign – please enter one (e.g. DL1ABC-10).',
+    'TG %d speichern': 'Save TG %d',
+    'TG %d ist schon gespeichert': 'TG %d is already saved',
+    'TG %d ist schon in den Favoriten.': 'TG %d is already a favourite.',
+    'TG %d ist jetzt ein Favorit.': 'TG %d is now a favourite.',
+    'TG %d ist jetzt eine Monitor-TG.': 'TG %d is now a monitor TG.',
+    'TG %d wurde aus den Monitor-TGs entfernt.': 'TG %d was removed from the monitor TGs.',
+    'TG %d aus Favoriten entfernt.': 'TG %d removed from favourites.',
+    'TG %d aus Favoriten und Monitor entfernt.': 'TG %d removed from favourites and monitor.',
+    'Name für TG %d': 'Name for TG %d',
+    'Name für TG %d gespeichert.': 'Name for TG %d saved.',
+    'Eigener Name für TG %d entfernt.': 'Custom name for TG %d removed.',
+    'Namen für TG %d eintragen': 'Enter a name for TG %d',
+    'Monitor-TG für TG %d': 'Monitor TG for TG %d',
+    '%d Sprechgruppen · %d aktiv': '%d talkgroups · %d active',
     'Das Web-Passwort muss mindestens %d Zeichen lang sein.': 'The web password must be at least %d characters long.',
     'Das Web-Passwort darf höchstens %d Zeichen lang sein.': 'The web password may be at most %d characters long.',
     'Web-Port und Zertifikats-Port müssen verschieden sein.': 'Web port and certificate port must be different.',
@@ -615,8 +664,8 @@
   }
 
   // --- Flaggen -------------------------------------------------------------
-  const FLAG_DE = '<svg viewBox="0 0 5 3" aria-hidden="true"><path fill="#000" d="M0 0h5v1H0z"/><path fill="#d00" d="M0 1h5v1H0z"/><path fill="#ffce00" d="M0 2h5v1H0z"/></svg>';
-  const FLAG_EN = '<svg viewBox="0 0 60 30" aria-hidden="true"><clipPath id="fmnw-gb"><path d="M0 0v30h60V0z"/></clipPath><g clip-path="url(#fmnw-gb)"><path d="M0 0v30h60V0z" fill="#012169"/><path d="M0 0l60 30m0-30L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30m0-30L0 30" stroke="#C8102E" stroke-width="4"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></g></svg>';
+  const FLAG_DE = '<svg viewBox="0 0 5 3" preserveAspectRatio="none" aria-hidden="true"><path fill="#000" d="M0 0h5v1H0z"/><path fill="#d00" d="M0 1h5v1H0z"/><path fill="#ffce00" d="M0 2h5v1H0z"/></svg>';
+  const FLAG_EN = '<svg viewBox="0 0 60 30" preserveAspectRatio="none" aria-hidden="true"><clipPath id="fmnw-gb"><path d="M0 0v30h60V0z"/></clipPath><g clip-path="url(#fmnw-gb)"><path d="M0 0v30h60V0z" fill="#012169"/><path d="M0 0l60 30m0-30L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30m0-30L0 30" stroke="#C8102E" stroke-width="4"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></g></svg>';
 
   function setLang(l) {
     try { localStorage.setItem(LS, l); } catch (e) { /* egal */ }

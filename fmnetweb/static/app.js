@@ -262,15 +262,26 @@
     sock.onerror = () => { /* onclose folgt */ };
   }
 
+  let localVersion = '';
+  let localBuild = null;
+
+  function paintFooterVersion() {
+    const foot = $('foot-ver');
+    if (!foot || !localVersion) return;
+    foot.textContent = localBuild != null
+      ? localVersion + ' · Build ' + localBuild
+      : localVersion;
+  }
+
   function showVersion() {
     fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d || !d.version) return;
-        $('foot-ver').textContent = String(d.version);
+        localVersion = String(d.version);
+        paintFooterVersion();
         $('d-ver').textContent = 'v' + d.version;
         $('d-ver').title = 'FMNetWeb Version ' + d.version;
-        if (!$('head-ver').textContent) $('head-ver').textContent = 'v' + d.version;
       })
       .catch(() => {});
   }
@@ -283,9 +294,9 @@
       .then((d) => {
         const avail = !!(d && d.state === 'available');
         if (d && d.local) {
-          const hv = 'v' + d.local + (d.local_build != null ? ' · Build ' + d.local_build : '');
-          $('head-ver').textContent = hv;
-          $('head-ver').title = 'FMNetWeb ' + hv.slice(1);
+          localVersion = String(d.local);
+          if (d.local_build != null) localBuild = d.local_build;
+          paintFooterVersion();
         }
         const gear = $('gear');
         $('upd-dot').classList.toggle('hidden', !avail);
@@ -750,13 +761,21 @@
 
   function renderMonitor() {
     const mon = st && Array.isArray(st.monitor) ? st.monitor : [];
-    $('mon-sum').textContent = mon.length ? 'Monitor: ' + mon.join(' · ') : 'Monitor: –';
+    $('mon-sum').textContent = 'Monitor';
     const ul = $('monitor');
     ul.textContent = '';
+    const cur = st ? st.tg : null;
     for (const tg of mon) {
       const li = el('li');
-      li.appendChild(el('span', 'mono', 'TG ' + tg));
-      li.appendChild(el('span', 'grow', tgName(tg)));
+      const b = el('button', 'mon-row');
+      b.type = 'button';
+      b.dataset.tg = String(tg);
+      b.title = 'Empfang auf diese TG stellen';
+      b.setAttribute('aria-label', 'Empfang auf diese TG stellen');
+      b.classList.toggle('on', tg === cur);
+      b.appendChild(el('span', 'mono', 'TG ' + tg));
+      b.appendChild(el('span', 'grow', tgName(tg)));
+      li.appendChild(b);
       ul.appendChild(li);
     }
     const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
@@ -810,7 +829,6 @@
   function animate() {
     const level = (txConfirmed() || txPending()) ? micLevel : rxLevel;
     $('d-meter').style.width = meterPct(level).toFixed(1) + '%';
-    $('mic-test-bar').style.width = meterPct(micTestLevel()).toFixed(1) + '%';
     rxLevel *= 0.88;
     micLevel *= 0.88;
     requestAnimationFrame(animate);
@@ -885,16 +903,13 @@
     devLabelled = labelled;
     const savedMic = lsGet(LS_MIC);
     const savedSpk = lsGet(LS_SPK);
-    fillSelect($('mic-sel'), ins, savedMic, 'Mikrofon');
-    fillSelect($('spk-sel'), outs, savedSpk, 'Lautsprecher');
-    $('dev-perm').classList.toggle('hidden', labelled);
     // Verschwundene Geräte nur nach der Freigabe erkennbar (vorher keine IDs/Namen)
-    if (labelled && savedMic && $('mic-sel').value !== savedMic) {
+    if (labelled && savedMic && !ins.some((d) => d.deviceId === savedMic)) {
       lsSet(LS_MIC, '');
       showNotice('Gespeichertes Mikrofon nicht gefunden – Standard wird verwendet.');
       if (micStream) openMic('').catch(() => showMicError(true));
     }
-    if (labelled && savedSpk && sinkMode && $('spk-sel').value !== savedSpk) {
+    if (labelled && savedSpk && sinkMode && !outs.some((d) => d.deviceId === savedSpk)) {
       lsSet(LS_SPK, '');
       showNotice('Gespeicherter Lautsprecher nicht gefunden – Standard wird verwendet.');
       if (audioStarted) applySink('');
@@ -909,7 +924,6 @@
     } catch (e) {
       if (id) {
         lsSet(LS_SPK, '');
-        $('spk-sel').value = '';
         showNotice('Lautsprecher nicht verfügbar – Standard wird verwendet.');
         return applySink('');
       }
@@ -928,7 +942,6 @@
     } catch (e) {
       if (!id || e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
       lsSet(LS_MIC, '');
-      $('mic-sel').value = '';
       showNotice('Gespeichertes Mikrofon nicht gefunden – Standard wird verwendet.');
       stream = await navigator.mediaDevices.getUserMedia({ audio: base });
     }
@@ -997,7 +1010,7 @@
         updateMute();
         const spk = lsGet(LS_SPK);
         if (spk && sinkMode) await applySink(spk);
-        if ($('ton').open && devLabelled) ensureMic();
+        if (devLabelled) ensureMic();
       } catch (e) {
         showNotice('Ton konnte nicht gestartet werden: ' + (e && e.message ? e.message : e));
       }
@@ -1036,7 +1049,7 @@
 
   // Mikrofon-Test im Ton-Bereich (nur solange er geöffnet ist)
   function micTestLevel() {
-    if (!micAnalyser || !$('ton').open) return 0;
+    if (!micAnalyser) return 0;
     micAnalyser.getFloatTimeDomainData(micBuf);
     let s = 0;
     for (let i = 0; i < micBuf.length; i++) s += micBuf[i] * micBuf[i];
@@ -1045,40 +1058,15 @@
 
   function setupDevices() {
     sinkMode = detectSinkMode();
-    const spk = $('spk-sel');
-    if (!sinkMode) {
-      spk.disabled = true;
-      $('spk-note').textContent = TXT_NO_SINK;
-      $('spk-note').classList.remove('hidden');
-    }
-    $('mic-sel').addEventListener('change', async () => {
-      const id = $('mic-sel').value;
-      lsSet(LS_MIC, id);
-      if (!audioStarted || !micStream) {
-        if ($('ton').open && audioStarted && devLabelled) ensureMic();
-        return;
-      }
-      try {
-        await openMic(id);
-      } catch (e) {
-        showMicError(true);
-      }
-    });
-    spk.addEventListener('change', () => {
-      lsSet(LS_SPK, spk.value);
-      if (audioStarted) applySink(spk.value);
-    });
-    $('dev-perm').addEventListener('click', async () => {
-      if (await ensureMic()) refreshDevices();
-    });
-    // Mikrofon-Test beim Öffnen nur, wenn das Mikrofon schon erlaubt ist;
-    // sonst fragt erst der Knopf „Geräte anzeigen“ nach.
-    $('ton').addEventListener('toggle', () => {
-      if ($('ton').open && audioStarted && devLabelled) ensureMic();
-    });
     if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
       navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
     }
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === 'fmnw-vol' && gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+      if (ev.key === LS_SPK && audioStarted) applySink(lsGet(LS_SPK));
+      if (ev.key === LS_MIC && micStream) openMic(lsGet(LS_MIC)).catch(() => showMicError(true));
+      if (ev.key === LS_RC_SENS && rc) rc.setStepsPerTg(Number(lsGet(LS_RC_SENS) || '30'));
+    });
     refreshDevices();
   }
 
@@ -1278,24 +1266,25 @@
       const b = e.target.closest('button[data-tg]');
       if (b) send({ cmd: 'select_tg', tg: Number(b.dataset.tg) });
     });
-
-    const vol = $('vol');
-    try {
-      const saved = localStorage.getItem('fmnw-vol');
-      if (saved !== null && saved !== '') vol.value = saved;
-    } catch (e) { /* ohne Speicher */ }
-    const applyVol = () => {
-      const v = Number(vol.value);
-      $('vol-out').textContent = v + ' %';
-      if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
-      try { localStorage.setItem('fmnw-vol', String(v)); } catch (e) { /* egal */ }
-    };
-    vol.addEventListener('input', applyVol);
-    applyVol();
+    $('monitor').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tg]');
+      if (!b) return;
+      const tg = Number(b.dataset.tg);
+      if (st && st.tg === tg) return;
+      send({ cmd: 'select_tg', tg: tg });
+    });
 
   }
 
-  function rxGain() { return rxMutes.size ? 0 : Number($('vol').value) / 100; }
+  function savedVol() {
+    try {
+      const saved = localStorage.getItem('fmnw-vol');
+      if (saved !== null && saved !== '' && Number.isFinite(Number(saved))) return Number(saved);
+    } catch (e) { /* ohne Speicher */ }
+    return 70;
+  }
+
+  function rxGain() { return rxMutes.size ? 0 : savedVol() / 100; }
 
   // --- Ton-Freigabe ohne Overlay --------------------------------------------
   // Browser lassen Ton oft erst nach einer Nutzeraktion zu. Die erste Aktion
@@ -1384,33 +1373,14 @@
   }
 
   function rcStatus() {
-    const on = rc && rc.connected();
-    $('rc-status').textContent = on
-      ? 'verbunden'
-      : 'nicht verbunden – Knopf drücken und „Icom RC-28“ auswählen';
-    $('rc-sum').textContent = '🎛 RC-28 Drehgeber' + (on ? ' · verbunden' : '');
-    $('rc-connect').classList.toggle('hidden', !!on);
     rcLeds();
   }
 
   function setupRc28() {
     const api = window.FMNW_RC28;
     if (!api || !api.Rc28.supported()) return;   // z. B. Firefox, Safari, iPhone
-    $('rc').classList.remove('hidden');
     rc = new api.Rc28({ onStep: rcStep, onButton: rcButton, onChange: rcStatus });
-    const sens = $('rc-sens');
-    sens.value = lsGet(LS_RC_SENS) || '30';
-    if (!sens.value) sens.value = '30';
-    rc.setStepsPerTg(Number(sens.value));
-    sens.addEventListener('change', () => {
-      lsSet(LS_RC_SENS, sens.value);
-      rc.setStepsPerTg(Number(sens.value));
-    });
-    $('rc-connect').addEventListener('click', async () => {
-      if (!(await rc.request())) {
-        showNotice('RC-28 nicht verbunden – ist er eingesteckt und von keinem anderen Programm belegt?');
-      }
-    });
+    rc.setStepsPerTg(Number(lsGet(LS_RC_SENS) || '30'));
     navigator.hid.addEventListener('connect', () => rc.autoConnect());
     navigator.hid.addEventListener('disconnect', (e) => rc.lost(e.device));
     window.addEventListener('pagehide', () => rc.setLeds({}));

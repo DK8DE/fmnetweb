@@ -94,25 +94,33 @@ button, input, select { font: inherit; color: inherit; }
 .dot.bad { background: var(--bad); }
 .gear {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-decoration: none;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1;
-  padding: 4px 6px;
+  padding: 4px 8px;
+  border: 1px solid currentColor;
   border-radius: 6px;
+  background: transparent;
+  color: var(--bad);
+  position: relative;
 }
-.gear { position: relative; }
-/* Versionsnummer in der Kopfzeile, links neben dem Ein/Aus-Knopf */
-.head-ver {
-  flex: none; margin-left: auto;
-  font-size: 11px; opacity: .65; white-space: nowrap;
+#link.on + .gear { color: var(--ok); }
+.gear-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20fill%3D%22%23fff%22%20fill-rule%3D%22evenodd%22%20d%3D%22M%2026.47%2C5.32%20Q%2026.16%2C3.80%2027.71%2C3.80%20L%2036.29%2C3.80%20Q%2037.84%2C3.80%2037.53%2C5.32%20L%2036.78%2C8.94%20Q%2036.46%2C10.46%2037.89%2C11.05%20L%2042.65%2C13.02%20Q%2044.08%2C13.61%2044.93%2C12.32%20L%2046.96%2C9.22%20Q%2047.81%2C7.93%2048.91%2C9.02%20L%2054.98%2C15.09%20Q%2056.07%2C16.19%2054.78%2C17.04%20L%2051.68%2C19.07%20Q%2050.39%2C19.92%2050.98%2C21.35%20L%2052.95%2C26.11%20Q%2053.54%2C27.54%2055.06%2C27.22%20L%2058.68%2C26.47%20Q%2060.20%2C26.16%2060.20%2C27.71%20L%2060.20%2C36.29%20Q%2060.20%2C37.84%2058.68%2C37.53%20L%2055.06%2C36.78%20Q%2053.54%2C36.46%2052.95%2C37.89%20L%2050.98%2C42.65%20Q%2050.39%2C44.08%2051.68%2C44.93%20L%2054.78%2C46.96%20Q%2056.07%2C47.81%2054.98%2C48.91%20L%2048.91%2C54.98%20Q%2047.81%2C56.07%2046.96%2C54.78%20L%2044.93%2C51.68%20Q%2044.08%2C50.39%2042.65%2C50.98%20L%2037.89%2C52.95%20Q%2036.46%2C53.54%2036.78%2C55.06%20L%2037.53%2C58.68%20Q%2037.84%2C60.20%2036.29%2C60.20%20L%2027.71%2C60.20%20Q%2026.16%2C60.20%2026.47%2C58.68%20L%2027.22%2C55.06%20Q%2027.54%2C53.54%2026.11%2C52.95%20L%2021.35%2C50.98%20Q%2019.92%2C50.39%2019.07%2C51.68%20L%2017.04%2C54.78%20Q%2016.19%2C56.07%2015.09%2C54.98%20L%209.02%2C48.91%20Q%207.93%2C47.81%209.22%2C46.96%20L%2012.32%2C44.93%20Q%2013.61%2C44.08%2013.02%2C42.65%20L%2011.05%2C37.89%20Q%2010.46%2C36.46%208.94%2C36.78%20L%205.32%2C37.53%20Q%203.80%2C37.84%203.80%2C36.29%20L%203.80%2C27.71%20Q%203.80%2C26.16%205.32%2C26.47%20L%208.94%2C27.22%20Q%2010.46%2C27.54%2011.05%2C26.11%20L%2013.02%2C21.35%20Q%2013.61%2C19.92%2012.32%2C19.07%20L%209.22%2C17.04%20Q%207.93%2C16.19%209.02%2C15.09%20L%2015.09%2C9.02%20Q%2016.19%2C7.93%2017.04%2C9.22%20L%2019.07%2C12.32%20Q%2019.92%2C13.61%2021.35%2C13.02%20L%2026.11%2C11.05%20Q%2027.54%2C10.46%2027.22%2C8.94%20Z%20M%2045.00%2C32.00%20A%2013.00%2C13.00%200%201%200%2019.00%2C32.00%20A%2013.00%2C13.00%200%201%200%2045.00%2C32.00%20Z%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20fill%3D%22%23fff%22%20fill-rule%3D%22evenodd%22%20d%3D%22M%2026.47%2C5.32%20Q%2026.16%2C3.80%2027.71%2C3.80%20L%2036.29%2C3.80%20Q%2037.84%2C3.80%2037.53%2C5.32%20L%2036.78%2C8.94%20Q%2036.46%2C10.46%2037.89%2C11.05%20L%2042.65%2C13.02%20Q%2044.08%2C13.61%2044.93%2C12.32%20L%2046.96%2C9.22%20Q%2047.81%2C7.93%2048.91%2C9.02%20L%2054.98%2C15.09%20Q%2056.07%2C16.19%2054.78%2C17.04%20L%2051.68%2C19.07%20Q%2050.39%2C19.92%2050.98%2C21.35%20L%2052.95%2C26.11%20Q%2053.54%2C27.54%2055.06%2C27.22%20L%2058.68%2C26.47%20Q%2060.20%2C26.16%2060.20%2C27.71%20L%2060.20%2C36.29%20Q%2060.20%2C37.84%2058.68%2C37.53%20L%2055.06%2C36.78%20Q%2053.54%2C36.46%2052.95%2C37.89%20L%2050.98%2C42.65%20Q%2050.39%2C44.08%2051.68%2C44.93%20L%2054.78%2C46.96%20Q%2056.07%2C47.81%2054.98%2C48.91%20L%2048.91%2C54.98%20Q%2047.81%2C56.07%2046.96%2C54.78%20L%2044.93%2C51.68%20Q%2044.08%2C50.39%2042.65%2C50.98%20L%2037.89%2C52.95%20Q%2036.46%2C53.54%2036.78%2C55.06%20L%2037.53%2C58.68%20Q%2037.84%2C60.20%2036.29%2C60.20%20L%2027.71%2C60.20%20Q%2026.16%2C60.20%2026.47%2C58.68%20L%2027.22%2C55.06%20Q%2027.54%2C53.54%2026.11%2C52.95%20L%2021.35%2C50.98%20Q%2019.92%2C50.39%2019.07%2C51.68%20L%2017.04%2C54.78%20Q%2016.19%2C56.07%2015.09%2C54.98%20L%209.02%2C48.91%20Q%207.93%2C47.81%209.22%2C46.96%20L%2012.32%2C44.93%20Q%2013.61%2C44.08%2013.02%2C42.65%20L%2011.05%2C37.89%20Q%2010.46%2C36.46%208.94%2C36.78%20L%205.32%2C37.53%20Q%203.80%2C37.84%203.80%2C36.29%20L%203.80%2C27.71%20Q%203.80%2C26.16%205.32%2C26.47%20L%208.94%2C27.22%20Q%2010.46%2C27.54%2011.05%2C26.11%20L%2013.02%2C21.35%20Q%2013.61%2C19.92%2012.32%2C19.07%20L%209.22%2C17.04%20Q%207.93%2C16.19%209.02%2C15.09%20L%2015.09%2C9.02%20Q%2016.19%2C7.93%2017.04%2C9.22%20L%2019.07%2C12.32%20Q%2019.92%2C13.61%2021.35%2C13.02%20L%2026.11%2C11.05%20Q%2027.54%2C10.46%2027.22%2C8.94%20Z%20M%2045.00%2C32.00%20A%2013.00%2C13.00%200%201%200%2019.00%2C32.00%20A%2013.00%2C13.00%200%201%200%2045.00%2C32.00%20Z%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
 }
-.head-ver:empty { display: none; }
-.head-ver:not(:empty) + .link-btn { margin-left: 0; }
-@media (max-width: 380px) { .head-ver { display: none; } }
+/* Sprachwahl, Trennen und Einstellungen rechts in der Kopfzeile */
+.head .lang-switch { margin-left: auto; }
 /* Ein/Aus der Reflektor-Verbindung, links neben dem Zahnrad */
 .link-btn {
   flex: none;
-  margin-left: auto;
   font-size: 20px;
   line-height: 1;
   padding: 4px 8px;
@@ -126,7 +134,7 @@ button, input, select { font: inherit; color: inherit; }
 .link-btn:disabled { opacity: .4; cursor: default; }
 /* Update verfügbar (F7): Punkt am Zahnrad, absolut – die Kopfzeile bleibt gleich */
 .upd-dot {
-  position: absolute; top: 1px; right: 0;
+  position: absolute; top: 2px; right: 2px;
   width: 9px; height: 9px; border-radius: 50%;
   background: var(--warn);
   box-shadow: 0 0 0 2px var(--head);
@@ -310,6 +318,42 @@ details.more[open] summary { color: var(--text); }
 .plain li:last-child { border-bottom: 0; }
 .plain .mono { font-family: var(--mono); font-size: 13px; flex: none; }
 .plain .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+/* Monitor aufgeklappt: nur die Liste, im gleichen Kasten wie die anderen Listen */
+.app #mon {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 4px 8px;
+}
+.app #mon .mon-title {
+  color: var(--text);
+  font-weight: bold;
+  padding: 4px 0 2px;
+}
+#favs { display: none; }
+#monitor { margin: 2px 0 4px; }
+#monitor li {
+  display: block;
+  border-bottom: 1px solid var(--line);
+  padding: 0;
+}
+#monitor li:last-child { border-bottom: 0; }
+#monitor .grow { color: var(--muted); }
+#monitor .mon-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#monitor .mon-row.on { font-weight: 700; }
 .muted { color: var(--muted); }
 
 /* --- Ton noch gesperrt --- */
@@ -344,7 +388,8 @@ h2.section { font-size: 15px; margin: 18px 0 6px; color: var(--muted); text-tran
 .field { margin-bottom: 12px; }
 .field label { display: block; font-weight: 600; margin-bottom: 3px; }
 .field .help { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: 42px;
   padding: 7px 9px;
@@ -441,8 +486,6 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .app .keys { order: 2; }
 .app .ptt-area { order: 3; }
 .app .active-card { order: 4; }
-.app #ton { order: 5; }
-.app #rc { order: 5; }   /* nach „Ton“, sonst stünde es ganz oben */
 .app #mon { order: 6; }
 .app #lh { order: 7; }
 .app details.more { border-bottom: 0; }
@@ -869,15 +912,151 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .seg .sstv-mini:first-child { border-radius: 7px 0 0 7px; }
 .seg .sstv-mini:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 
-/* Kamera als SSTV-Bildquelle: Livebild an der Stelle der Vorschau */
+/* Kamera als SSTV-Bildquelle: Livebild an der Stelle der Vorschau.
+   .btn ist sonst 100 % breit; zwei Knöpfe nebeneinander würden sonst aus der Karte ragen. */
 #sstv-cam-video { aspect-ratio: 4 / 3; object-fit: cover; }
-#sstv-cam-bar .btn { flex: 0 0 auto; }
+#sstv-cam-bar { flex-wrap: wrap; }
+#sstv-cam-bar .btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+#sstv-cam-bar select:not(.hidden) { flex: 1 1 100%; }
 
-/* Sprachumschalter (Flaggen) */
-.lang-switch { display: inline-flex; gap: 4px; flex: none; align-items: center; }
-.lang-flag { padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 3px; background: none; cursor: pointer;
-  width: 24px; height: 16px; line-height: 0; overflow: hidden; opacity: .45; }
+/* Sprachumschalter (Flaggen): aktiv farbig mit Rahmen, sonst im Design-Ton ausgegraut */
+.lang-switch { display: inline-flex; gap: 6px; flex: none; align-items: center; }
+.lang-flag {
+  position: relative;
+  display: block;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  cursor: pointer;
+  width: 24px;
+  height: 16px;
+  line-height: 0;
+  overflow: hidden;
+  opacity: 1;
+  box-shadow: none;
+  vertical-align: middle;
+}
 .lang-flag svg { width: 100%; height: 100%; display: block; }
-.lang-flag.active { opacity: 1; box-shadow: 0 0 0 2px rgba(59,130,246,.55); }
-.lang-flag:hover { opacity: 1; }
+.lang-flag:not(.active) svg {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.lang-flag:not(.active)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--muted, #8a8a8a);
+  mix-blend-mode: color;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.lang-flag.active {
+  opacity: 1;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text, #d0d0d0) 70%, transparent);
+}
+.lang-flag:not(.active):hover svg { opacity: 0.9; }
 .topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* Favoriten speichern und eigene TG-Namen */
+#k-fav-add { white-space: nowrap; }
+#fav-dialog .fav-list { padding: 4px 8px 10px; }
+.fav-list li.fav-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "main main main"
+    "mon edit rm";
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+  padding: 8px 2px 10px;
+}
+.fav-list li.fav-row { list-style: none; }
+.fav-list li.fav-row > button[data-tg] {
+  grid-area: main;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.fav-list li.fav-row > button[data-tg]:hover { background: var(--row); }
+.fav-list li.fav-row:has(.f-edit-box) > button[data-tg] { display: none; }
+.fav-list .f-name.missing { font-style: italic; }
+.fav-list .f-mon-wrap {
+  grid-area: mon;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.fav-list .f-mon-wrap input.f-mon { width: 18px; height: 18px; margin: 0; cursor: pointer; }
+.fav-list .f-mon-label { font-size: 14px; }
+.fav-list .f-edit { grid-area: edit; }
+.fav-list .f-rm { grid-area: rm; }
+.fav-list li.fav-row:has(.f-edit-box) .f-mon-wrap,
+.fav-list li.fav-row:has(.f-edit-box) .f-edit,
+.fav-list li.fav-row:has(.f-edit-box) .f-rm { display: none; }
+.fav-list .f-edit,
+.fav-list .f-rm,
+.fav-list .f-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--btn);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+}
+.fav-list .f-rm { color: var(--bad); }
+.fav-list .f-edit-box {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 16px;
+}
+.fav-list .f-edit-box .f-tg {
+  flex: 1 1 100%;
+  font-family: var(--mono);
+  font-weight: bold;
+  min-width: 5.5em;
+}
+.fav-list .f-edit-box input {
+  flex: 1 1 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: inherit;
+  padding: 4px 8px;
+  font-size: 16px;
+}

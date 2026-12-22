@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
+// Einstellungsseite der Farb-Skins in Karten anordnen.
+(function () {
+  if (document.body.classList.contains('skin-settings')) return;
+
+  const LEFT = {
+    reflektor: 1, reflector: 1,
+    sprechgruppen: 1, talkgroups: 1,
+    betrieb: 1, operation: 1,
+    ton: 1, audio: 1,
+    'rc-28': 1
+  };
+  const RIGHT = {
+    station: 1,
+    'station (anzeige im dashboard)': 1,
+    'station (shown on the dashboard)': 1,
+    aprs: 1,
+    weboberflaeche: 1,
+    'weboberfläche': 1,
+    'web interface': 1,
+    'oberfläche': 1,
+    oberflaeche: 1,
+    appearance: 1
+  };
+
+  function keyOf(el) {
+    return String(el && el.textContent || '').trim().toLowerCase();
+  }
+
+  function card(nodes, wide) {
+    const box = document.createElement('section');
+    box.className = 'skin-settings-card' + (wide ? ' skin-settings-wide' : '');
+    const anchor = nodes[0];
+    anchor.parentNode.insertBefore(box, anchor);
+    for (const n of nodes) box.appendChild(n);
+    return box;
+  }
+
+  function layout() {
+    const form = document.getElementById('form');
+    if (!form || form.dataset.skinLaid === '1') return;
+    form.dataset.skinLaid = '1';
+    document.body.classList.add('skin-settings');
+
+    const grid = document.createElement('div');
+    grid.className = 'skin-settings-grid';
+    const left = document.createElement('div');
+    left.className = 'skin-settings-col';
+    const right = document.createElement('div');
+    right.className = 'skin-settings-col';
+    grid.appendChild(left);
+    grid.appendChild(right);
+    form.insertBefore(grid, form.firstChild);
+
+    const heads = Array.from(form.querySelectorAll(':scope > h2.section'));
+    for (const head of heads) {
+      const nodes = [head];
+      let next = head.nextElementSibling;
+      while (next && next.tagName !== 'H2' && !next.classList.contains('expert') && next.id !== 'result' && next.id !== 'save') {
+        nodes.push(next);
+        next = next.nextElementSibling;
+      }
+      const box = card(nodes, false);
+      const key = keyOf(head);
+      if (RIGHT[key]) right.appendChild(box);
+      else left.appendChild(box);
+    }
+
+    const expert = form.querySelector(':scope > details.expert');
+    if (expert) form.insertBefore(card([expert], true), document.getElementById('result'));
+
+    const actions = document.createElement('div');
+    actions.className = 'skin-settings-actions';
+    const result = document.getElementById('result');
+    if (result) actions.appendChild(result);
+    for (const id of ['save', 'test', 'echo']) {
+      const btn = document.getElementById(id);
+      if (btn) actions.appendChild(btn);
+    }
+    form.appendChild(actions);
+
+    const about = document.querySelector('main.wrap > section.about');
+    if (about) {
+      const update = document.getElementById('update');
+      if (update) {
+        const updateCard = document.createElement('section');
+        updateCard.className = 'skin-settings-card skin-settings-wide';
+        const title = document.createElement('h2');
+        title.className = 'section';
+        title.textContent = (window.FMNW_LANG === 'en') ? 'Update' : 'Update';
+        updateCard.appendChild(title);
+        updateCard.appendChild(update);
+        about.parentNode.insertBefore(updateCard, about);
+      }
+      about.classList.add('skin-settings-card', 'skin-settings-wide');
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', layout);
+  else layout();
+})();

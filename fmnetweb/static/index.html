@@ -15,10 +15,9 @@
 <main class="wrap app">
   <header id="head" class="head offline">
     <div class="status"><span id="dot" class="dot warn"></span><span id="status" class="status-text">Verbinde …</span><span id="mute" class="mute" title="Ton startet beim ersten Klick" aria-label="Ton startet beim ersten Klick">🔇</span></div>
-    <span id="head-ver" class="head-ver" title="FMNetWeb-Version"></span>
-    <button id="link" class="link-btn on" type="button" aria-pressed="true" title="Verbindung zum Funknetz ausschalten" aria-label="Verbindung zum Funknetz ausschalten">⏻</button>
     <span class="lang-switch" aria-label="Sprache"></span>
-    <a id="gear" class="gear" href="/settings" title="Einstellungen" aria-label="Einstellungen">⚙<span id="upd-dot" class="upd-dot hidden" aria-hidden="true"></span></a>
+    <button id="link" class="link-btn on" type="button" aria-pressed="true" title="Verbindung zum Funknetz ausschalten" aria-label="Verbindung zum Funknetz ausschalten">⏻</button>
+    <a id="gear" class="gear" href="/settings" title="Einstellungen" aria-label="Einstellungen"><span class="gear-icon" aria-hidden="true"></span><span id="upd-dot" class="upd-dot hidden" aria-hidden="true"></span></a>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Ansicht">
@@ -51,6 +50,7 @@
     <div class="keys">
       <button id="k-prev" class="key" type="button" title="Vorherige Favoriten-TG">◀ TG</button>
       <button id="k-fav" class="key" type="button" title="Favoriten-TG direkt wählen">★ Favoriten</button>
+      <button id="k-fav-add" class="key" type="button">TG Speicher</button>
       <button id="k-enter" class="key" type="button">TG eingeben</button>
       <button id="k-scan" class="key" type="button" aria-pressed="false">Suchlauf</button>
       <button id="k-next" class="key" type="button" title="Nächste Favoriten-TG">TG ▶</button>
@@ -62,45 +62,11 @@
       <div id="ptt-count" class="ptt-count"></div>
     </div>
 
-    <details class="more" id="ton">
-      <summary>🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)</summary>
-      <div class="vol">
-        <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Lautstärke in Prozent">
-        <output id="vol-out" for="vol">70 %</output>
-      </div>
-      <div class="dev">
-        <label for="mic-sel">Mikrofon</label>
-        <select id="mic-sel"><option value="">Standard</option></select>
-        <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
-          <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
-        </div>
-      </div>
-      <div class="dev">
-        <label for="spk-sel">Lautsprecher</label>
-        <select id="spk-sel"><option value="">Standard</option></select>
-        <div id="spk-note" class="help hidden"></div>
-      </div>
-      <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
-    </details>
-    <details class="more hidden" id="rc">
-      <summary id="rc-sum">🎛 RC-28 Drehgeber</summary>
-      <div id="rc-status" class="muted">nicht verbunden</div>
-      <div class="dev">
-        <label for="rc-sens">Drehknopf</label>
-        <select id="rc-sens">
-          <option value="15">fein (15 Schritte je TG)</option>
-          <option value="30">mittel (30 Schritte je TG)</option>
-          <option value="60">grob (60 Schritte je TG)</option>
-        </select>
-      </div>
-      <button id="rc-connect" class="btn" type="button">RC-28 verbinden</button>
-      <div class="help">TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf</div>
-    </details>
-    <details class="more" id="mon">
-      <summary id="mon-sum">Monitor</summary>
+    <section class="mon-card" id="mon">
+      <div class="mon-title" id="mon-sum">Monitor</div>
       <ul id="monitor" class="plain"></ul>
       <div class="muted" id="favs"></div>
-    </details>
+    </section>
   </div>
 
   <div class="col col-side">
