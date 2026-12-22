@@ -1,5 +1,10 @@
 [
   {
+    "build": 32, "version": "2.1.0",
+    "de": ["Englische Oberfläche: zwei noch deutsche Texte übersetzt"],
+    "en": ["English interface: two texts that were still in German are now translated"]
+  },
+  {
     "build": 31, "version": "2.1.0", "date": "2026-12-22",
     "de": [
       "Drei neue Farb-Skins: Grün, Blau und Orange, wählbar in den Einstellungen (von Jörg, DK8DE)",
