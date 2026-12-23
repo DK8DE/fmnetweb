@@ -170,8 +170,8 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
 
-![Stationsfenster des Auges mit fünf Stationen auf TG 262, Name, Ort, Locator und Entfernung](docs/img/fmnetweb-handy-stationen.png)  
-*Das Auge zeigt, wer gerade auf deiner TG eingestellt ist.*
+![Stationsfenster des Auges: oben die auf TG 262 eingestellten Stationen, darunter abgesetzt die Mithörer im Monitor](docs/img/fmnetweb-handy-stationen.png)  
+*Das Auge zeigt, wer auf deiner TG eingestellt ist, und darunter, wer sie im Monitor mithört.*
 
 **Icom RC-28 (USB-Drehgeber)**
 

@@ -1669,6 +1669,10 @@ async def test_skins_default_original_and_switch(env):
     assert 'data-skin="original"' in page
     assert "/static/extras.js" in page
     assert "/static/layout.js" not in page
+    # Einstellungen: im Original derselbe Aufbau in Karten wie in den Farb-Skins
+    settings = await (await env.client.get("/settings", headers=env.auth)).text()
+    assert "/static/settings_layout.js" in settings
+    assert "/static/settings_layout.css" in settings and "/skin.css" not in settings
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "blau"})
     assert r.status == 200
     assert (await r.json())["active"] == "blau"

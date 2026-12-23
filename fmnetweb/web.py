@@ -139,10 +139,11 @@ def render_page(name: str, data_dir: Path) -> str:
         else:
             extra_body += '<script src="/static/extras.js"></script>\n'
     elif name == "settings.html":
-        extra_body += '<script src="/static/settings_skin.js"></script>\n'
         if meta["layout"]:
             extra_head += '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
-            extra_body += '<script src="/static/settings_layout.js"></script>\n'
+        extra_head += '<link rel="stylesheet" href="/static/settings_layout.css">\n'
+        extra_body += '<script src="/static/settings_skin.js"></script>\n'
+        extra_body += '<script src="/static/settings_layout.js"></script>\n'
     if extra_head:
         html = html.replace("</head>", extra_head + "</head>", 1)
     if extra_body:

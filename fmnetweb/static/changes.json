@@ -3,11 +3,13 @@
     "build": 33, "version": "2.1.0",
     "de": [
       "Das Auge zeigt jetzt auch auf ruhigen TGs, wer dort eingestellt ist (vorher stand dort oft 0)",
-      "Neu im Fenster des Auges: Stationen, die deine TG im Monitor mithören"
+      "Neu im Fenster des Auges: Stationen, die deine TG im Monitor mithören",
+      "Einstellungen im Skin „Original“ jetzt übersichtlich in Karten wie bei den Farb-Skins"
     ],
     "en": [
       "The eye now shows who is tuned to a TG even when it is quiet (it often showed 0 before)",
-      "New in the eye window: stations listening to your TG via monitor"
+      "New in the eye window: stations listening to your TG via monitor",
+      "Settings in the “Original” skin are now neatly arranged in cards, as in the colour skins"
     ]
   },
   {

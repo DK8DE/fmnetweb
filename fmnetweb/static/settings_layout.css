@@ -1,0 +1,148 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
+/* Einstellungsseite in Karten, für alle Skins (Aufbau: settings_layout.js) */
+
+/* Original: Farben der normalen Oberfläche, hell und dunkel */
+html[data-skin="original"] {
+  --skin-bg: var(--bg);
+  --skin-panel: var(--panel);
+  --skin-btn: var(--panel);
+  --skin-line: var(--line);
+  --skin-hover: var(--btn);
+  --skin-active: #2f6f3e;
+  --skin-accent: var(--ok);
+  --skin-text: var(--text);
+  --skin-muted: var(--muted);
+}
+html[data-skin="original"] body.skin-settings .btn.primary { color: #fff; }
+
+body.skin-settings {
+  background: var(--skin-bg);
+  color: var(--skin-text);
+}
+body.skin-settings .wrap {
+  max-width: 980px;
+  padding: 12px 16px 28px;
+}
+body.skin-settings h1 {
+  margin: 8px 0 12px;
+  color: var(--skin-text);
+}
+body.skin-settings .topline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--skin-panel);
+  color: var(--skin-text);
+  border: 1px solid var(--skin-line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  min-height: 42px;
+  box-sizing: border-box;
+}
+body.skin-settings .back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--skin-line);
+  border-radius: 8px;
+  background: var(--skin-btn);
+  color: var(--skin-text);
+  text-decoration: none;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+body.skin-settings .back:hover {
+  background: var(--skin-hover);
+  border-color: var(--skin-accent);
+  color: var(--skin-text);
+}
+body.skin-settings .skin-settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: start;
+}
+body.skin-settings .skin-settings-card {
+  background: var(--skin-panel);
+  border: 1px solid var(--skin-line);
+  border-radius: 10px;
+  padding: 12px 14px 6px;
+  margin: 0 0 12px;
+  box-sizing: border-box;
+}
+body.skin-settings .skin-settings-card h2.section {
+  margin: 0 0 10px;
+  color: var(--skin-muted);
+}
+body.skin-settings .field { margin-bottom: 10px; }
+body.skin-settings .field label { color: var(--skin-text); }
+body.skin-settings .field .help {
+  color: var(--skin-muted);
+  line-height: 1.35;
+}
+body.skin-settings .field input,
+body.skin-settings .field select,
+body.skin-settings #skin_id {
+  background: var(--skin-btn);
+  color: var(--skin-text);
+  border: 1px solid var(--skin-line);
+  border-radius: 7px;
+}
+body.skin-settings .field input:focus,
+body.skin-settings .field select:focus,
+body.skin-settings #skin_id:focus {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: 1px;
+}
+body.skin-settings .btn {
+  background: var(--skin-btn);
+  color: var(--skin-text);
+  border-color: var(--skin-line);
+}
+html:not([data-skin="original"]) body.skin-settings .btn.primary { color: var(--skin-text); }
+body.skin-settings .btn.primary {
+  background: var(--skin-active);
+  border-color: var(--skin-active);
+}
+body.skin-settings .btn:hover { background: var(--skin-hover); }
+body.skin-settings .btn.primary:hover { background: var(--skin-active); }
+html:not([data-skin="original"]) body.skin-settings .status-line,
+html:not([data-skin="original"]) body.skin-settings .result {
+  background: var(--skin-hover);
+  color: var(--skin-text);
+}
+body.skin-settings details.expert { margin: 0; }
+body.skin-settings details.expert summary { color: var(--skin-text); }
+body.skin-settings .about {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+body.skin-settings .about-facts dt,
+body.skin-settings .about-text.muted,
+body.skin-settings .muted { color: var(--skin-muted); }
+body.skin-settings .skin-settings-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--skin-bg);
+}
+body.skin-settings .skin-settings-actions .result {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+body.skin-settings .skin-settings-actions .btn { margin: 0; }
+@media (max-width: 759px) {
+  body.skin-settings .skin-settings-grid { grid-template-columns: 1fr; }
+  body.skin-settings .skin-settings-actions { grid-template-columns: 1fr; }
+}
