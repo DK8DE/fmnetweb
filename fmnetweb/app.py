@@ -169,7 +169,12 @@ class Station:
     def tick(self) -> None:
         self.txguard.tick()
         self.scanner.tick(self.reflector.current_tg)
-        self.stations.set_tg(self.reflector.current_tg)
+        r = self.reflector
+        scanning = self._scanning()
+        self.stations.set_tg(r.current_tg,
+                             self.cfg.callsign if r.state == CONNECTED else "")
+        self.stations.tick(watching=bool(self._subs),
+                           calm=not (scanning or self.txguard.active))
         key = self._state_key()
         now = self._clock()
         busy = self.txguard.active or self.scanner.holding_tg is not None
@@ -288,8 +293,15 @@ class Station:
 
     def tg_stations(self, tg: Any) -> List[Dict[str, Any]]:
         """Alle Stationen auf ``tg``, nach Entfernung sortiert (ohne Angabe zuletzt)."""
+        return self._station_items(self._tg_calls(tg))
+
+    def tg_listeners(self, tg: Any) -> List[Dict[str, Any]]:
+        """Stationen, die ``tg`` nur im Monitor mithören, ebenso sortiert."""
+        return self._station_items(self.stations.listeners(tg) if tg else [])
+
+    def _station_items(self, calls: List[str]) -> List[Dict[str, Any]]:
         items = []
-        for call in self._tg_calls(tg):
+        for call in calls:
             d = {"call": call, "own": self._is_own(call)}
             d.update(self._station_full(call))
             items.append(d)
@@ -343,7 +355,9 @@ class Station:
             "buddy_switch": list(self.cfg.buddy_switch),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
             "aprs": self.aprs.status(),
-            "tg_count": len(self._tg_calls(tg)),
+            # None: noch keine Daten vom Netz (das Auge zeigt dann keine Zahl)
+            "tg_count": len(self._tg_calls(tg)) if tg and self.stations.known(tg) else None,
+            "tg_listeners": len(self.stations.listeners(tg)) if tg else 0,
             "history": self._history_items(tg),
             "link": self.link_enabled,
             "chat_url": self.cfg.chat_url,
@@ -645,8 +659,11 @@ class Station:
             return None
         if cmd == "tg_stations":
             tg = self.reflector.current_tg
+            self.stations.refresh_soon()
             self._send_to(client_id, {"type": "tg_stations", "tg": tg,
-                                      "items": self.tg_stations(tg)})
+                                      "known": bool(tg) and self.stations.known(tg),
+                                      "items": self.tg_stations(tg),
+                                      "listeners": self.tg_listeners(tg)})
             return None
         if cmd == "scan":
             self.scanner.set_enabled(bool(msg.get("enabled")))

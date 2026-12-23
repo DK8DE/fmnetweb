@@ -26,6 +26,8 @@
   --skin-grad1: rgba(46, 157, 75, 0.28);
   --skin-grad2: rgba(255, 255, 255, 0.08);
   --skin-spectrum: rgba(125, 255, 125, 0.92);
+  --st-here-bg: var(--skin-accent);
+  --st-here-fg: var(--skin-bg);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -53,5 +55,7 @@
     --skin-grad1: rgba(95, 209, 126, 0.28);
     --skin-grad2: rgba(31, 31, 31, 0.08);
     --skin-spectrum: rgba(125, 255, 125, 0.92);
+    --st-here-bg: var(--skin-accent);
+    --st-here-fg: var(--skin-bg);
   }
 }

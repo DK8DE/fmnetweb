@@ -194,15 +194,15 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - Buddys: In der Historie unter dem Display steht neben jeder fremden Station ein ☆. Antippen übernimmt das Rufzeichen in die Buddy-Liste (★), nochmal Antippen entfernt es. Ganz unten zeigt die Buddy-Liste alle markierten Rufzeichen; mit ✕ entfernst du einen Eintrag. Spricht ein Buddy irgendwo im Netz, erscheint unter SENDEN im Steuerungsabschnitt der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. In „Jetzt aktiv“ sind Buddys mit ★ markiert.
 - TG Speicher: übernimmt die gerade eingestellte TG in die Favoriten. Ist sie schon gespeichert, steht dort „TG gespeichert“.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
-- Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Liste kommt vom offiziellen MQTT des FM-Funknetzes und wird laufend aktualisiert.
+- Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Darunter stehen unter „Hören im Monitor mit“ die Stationen, die deine TG nur als Monitor-TG mithören; die Zahl am Auge zählt sie nicht mit. Die Daten kommen vom offiziellen MQTT des FM-Funknetzes. Solange die Oberfläche offen ist, fragt FMNetWeb sie alle 3 Minuten ab, während eines Gesprächs auf deiner TG kommen Änderungen sofort. Direkt nach dem Start steht am Auge kurz „–“, bis die ersten Daten da sind.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
 - Suchlauf: wechselt über die Monitor-TGs oder, mit "Ganzes Netz" im Scanner, über alle aktiven TGs. Auf jeder TG bleibt er die eingestellte Haltezeit, gezählt ab dem Wechsel; danach geht es zur nächsten aktiven TG, sobald auf der aktuellen gerade niemand spricht. Ein laufendes QSO verlängert die Haltezeit nicht.
 - Lautstärke: der Lautsprecher-Knopf neben dem Suchlauf öffnet die Regler für Empfang und Mikrofon. Darunter zeigen zwei Balken den Empfangspegel und den Mikrofonpegel. Das Mikrofon wird dafür nur gemessen, gesendet wird nichts.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
 
-![Stationsfenster des Auges mit fünf Stationen auf TG 262, Name, Ort, Locator und Entfernung](docs/img/fmnetweb-handy-stationen.png)  
-*Das Auge zeigt, wer gerade auf deiner TG eingestellt ist.*
+![Stationsfenster des Auges: oben die auf TG 262 eingestellten Stationen, darunter abgesetzt die Mithörer im Monitor](docs/img/fmnetweb-handy-stationen.png)  
+*Das Auge zeigt, wer auf deiner TG eingestellt ist, und darunter, wer sie im Monitor mithört.*
 
 **Icom RC-28 (USB-Drehgeber)**
 

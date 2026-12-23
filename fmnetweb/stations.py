@@ -9,13 +9,15 @@ Neustart sofort Daten vorhanden sind.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import logging
 import math
 import os
 import time
+from collections import deque
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 
 from .config import locator_to_latlon
 
@@ -121,6 +123,37 @@ PENDING_MAX = 40            # gleichzeitig offene Einzel-Abos
 PENDING_TIMEOUT_S = 30.0    # keine (retained) Antwort: Station unbekannt
 NOTIFY_DELAY_S = 1.0        # Änderungen bündeln
 
+# Belegung aller TGs: kurze Abfrage aller Stationen statt Dauerabo (rund 2 MB je
+# Abfrage statt 190 MB pro Stunde), nur solange jemand die Oberfläche offen hat.
+SWEEP_LISTEN_S = 18.0       # jede Station meldet sich alle 15 s
+SWEEP_EVERY_S = 180.0       # regelmäßige Abfrage (von Beginn zu Beginn)
+SWEEP_MIN_S = 60.0          # TG-Wechsel oder Auge geöffnet: frühestens nach
+SWEEP_WAIT_S = 30.0         # keine Antwort: Abfrage abbrechen
+SWEEP_BATCH = 15            # Nachrichten je Schritt, Audio läuft dazwischen weiter
+SWEEP_STEP_S = 0.02
+ONLINE_S = 60.0             # älterer Zeitstempel als der Rest: abgemeldet
+OCC_MAX_AGE_S = 600.0       # danach gilt die Belegung als unbekannt
+TALK_KEEP_S = 45.0          # activeTG kommt im Gespräch alle 15 s
+
+
+class Seen(NamedTuple):
+    """Letzte Meldung einer Station (nur im Speicher)."""
+    tg: int
+    monitor: FrozenSet[int]
+    time: float             # Zeitstempel des Netzes, nicht die eigene Uhr
+    entry: Entry
+
+
+def _net_time(v: Any) -> Optional[float]:
+    """„2026-12-23 06:51:28“ → Sekunden (nur zum Vergleich untereinander)."""
+    if not isinstance(v, str):
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(v.strip()).replace(tzinfo=None)
+    except ValueError:
+        return None
+    return (t - datetime.datetime(2000, 1, 1)).total_seconds()
+
 
 def parse_mqtt_node(data: Any) -> Optional[Entry]:
     """Wandelt ``/server/state/nodes/<Rufzeichen>`` (offizielles MQTT) um."""
@@ -140,7 +173,10 @@ class StationDirectory:
     Statt alle Stationen zu abonnieren (über 50 Nachrichten pro Sekunde) holt
     das Verzeichnis gezielt, was die Oberfläche braucht:
 
-    * ``/server/state/activeTG/<TG>`` der eingestellten TG: wer dort steht (Auge),
+    * ``/server/state/activeTG/<TG>`` der eingestellten TG: wer dort steht. Das
+      Netz meldet das nur, solange auf der TG gesprochen wird,
+    * alle paar Minuten kurz ``/server/state/nodes/+``: wer auf welcher TG steht
+      und wer sie im Monitor mithört, auch auf ruhigen TGs (siehe ``tick``),
     * ``/server/state/nodes/<Rufzeichen>`` einmalig für Stationen, die angezeigt
       werden. Die Topics sind „retained“: Die Daten kommen sofort, danach wird
       das Abo wieder beendet. Ergebnisse landen im Zwischenspeicher.
@@ -164,6 +200,19 @@ class StationDirectory:
         self._notify: Optional[asyncio.TimerHandle] = None
         self._cache_saved: Optional[float] = None
         self._running = False
+        # Belegung aller TGs
+        self._own = ""
+        self._seen: Dict[str, Seen] = {}
+        self._ref: Optional[float] = None      # Netzzeit der letzten vollen Abfrage
+        self._occ_at: Optional[float] = None   # eigene Uhr: letzte Daten
+        self._talk_at = 0.0                    # eigene Uhr: letzte activeTG-Meldung
+        self._sweeping = False
+        self._sweep_begin: Optional[float] = None
+        self._sweep_first: Optional[float] = None  # erste Antwort dieser Abfrage
+        self._wish = False
+        self._inbox: Deque[Tuple[str, bytes]] = deque()
+        self._drain_timer: Optional[asyncio.TimerHandle] = None
+        self._memo: Dict[int, Tuple[List[str], List[str]]] = {}
 
     # --- Anbindung ------------------------------------------------------
     def attach(self, hub: Any) -> None:
@@ -172,11 +221,18 @@ class StationDirectory:
         hub.add_handler(TOPIC_NODE, self.handle_node)
         hub.add_handler(TOPIC_ACTIVE_TG, self.handle_active_tg)
 
-    def set_tg(self, tg: Any) -> None:
-        """Eingestellte TG: deren Stationsliste abonnieren."""
+    def set_tg(self, tg: Any, own: str = "") -> None:
+        """Eingestellte TG: deren Stationsliste abonnieren. ``own`` ist das eigene
+        Rufzeichen, solange die Station angemeldet ist."""
         tg = tg if isinstance(tg, int) and not isinstance(tg, bool) and tg > 0 else 0
+        if own != self._own:
+            self._own = own
+            self._memo.clear()
         if tg == self._tg:
             return
+        self._end_talk()
+        self._memo.clear()
+        self._wish = True
         if self._hub is not None and self._tg:
             self._hub.unsubscribe(TOPIC_ACTIVE_TG + str(self._tg))
         self._tg, self._tg_calls = tg, []
@@ -194,6 +250,10 @@ class StationDirectory:
                 continue
             ts = self._fetched.get(call)
             if ts is not None and now - ts < NODE_TTL_S:
+                continue
+            seen = self._seen.get(call)
+            if seen is not None:   # kam schon mit der Abfrage aller Stationen
+                self._store(call, seen.entry)
                 continue
             self._queue.append(call)
         self._pump()
@@ -220,16 +280,66 @@ class StationDirectory:
         call = topic[len(TOPIC_NODE):]
         if not call:
             return
-        self._done(call)
-        self._pump()
-        try:
-            e = parse_mqtt_node(payload) if payload else None
-        except ValueError:
-            e = None
-        self._fetched[call] = self._clock()
-        if e is None:
+        if self._sweeping and call not in self._pending:
+            self._inbox.append((call, payload))
+            if self._drain_timer is None:
+                self._schedule_drain()
             return
-        e.pop("tg", None)  # wer auf welcher TG steht, kommt aus activeTG
+        self._handle_node(call, payload)
+
+    def _schedule_drain(self) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._drain()
+            return
+        self._drain_timer = loop.call_later(SWEEP_STEP_S, self._drain)
+
+    def _drain(self) -> None:
+        """Bestand in kleinen Schritten auswerten, damit das Audio nicht stockt."""
+        self._drain_timer = None
+        for _ in range(min(SWEEP_BATCH, len(self._inbox))):
+            self._handle_node(*self._inbox.popleft())
+        if self._inbox:
+            self._schedule_drain()
+
+    def _handle_node(self, call: str, payload: bytes) -> None:
+        wanted = call in self._pending or call in self._nodes
+        if call in self._pending:
+            self._done(call)
+            self._pump()
+        try:
+            data = json.loads(payload.decode("utf-8", errors="replace")) if payload else None
+            e = parse_mqtt_node(data)
+        except ValueError:
+            data = e = None
+        if e is None:
+            if wanted:
+                self._fetched[call] = self._clock()
+            return
+        tg = e.pop("tg", 0)
+        if self._sweeping:
+            self._note(call, tg, data, e)
+        if wanted:
+            self._store(call, e)
+
+    def _note(self, call: str, tg: int, data: Dict[str, Any], e: Entry) -> None:
+        t = _net_time(data.get("time"))
+        if t is None:
+            return
+        now = self._clock()
+        if self._sweep_first is None:
+            self._sweep_first = now
+        self._occ_at = now
+        mon = data.get("monitoredTGs")
+        mon = frozenset(filter(None, map(_tg, mon))) if isinstance(mon, list) else frozenset()
+        old = self._seen.get(call)
+        self._seen[call] = Seen(tg, mon, t, e)
+        if old is None or self._ref is None or (old.tg, old.monitor) != (tg, mon):
+            self._memo.clear()
+
+    def _store(self, call: str, e: Entry) -> None:
+        self._fetched[call] = self._clock()
         if self._nodes.get(call) != e:
             self._nodes[call] = e
             self._lower.setdefault(call.lower(), call)
@@ -244,10 +354,95 @@ class StationDirectory:
         if tg != self._tg or not isinstance(calls, list):
             return
         calls = sorted({c for c in calls if isinstance(c, str) and c})
+        if not calls:
+            self._end_talk()   # Gespräch zu Ende, die Stationen sind noch da
+            return
+        self._talk_at = self._clock()
         if calls != self._tg_calls:
+            self._memo.clear()
             self._tg_calls = calls
             self.want(calls)
             self._changed()
+
+    def _end_talk(self) -> None:
+        """Liste aus activeTG in die Belegung übernehmen."""
+        calls, self._tg_calls = self._tg_calls, []
+        if not calls:
+            return
+        t = self._reference() or 0.0
+        for c in calls:
+            s = self._seen.get(c)
+            self._seen[c] = Seen(self._tg, s.monitor if s else frozenset(), t,
+                                 s.entry if s else {})
+        for c, s in list(self._seen.items()):
+            if s.tg == self._tg and c not in calls:
+                self._seen[c] = s._replace(tg=0)
+        self._occ_at = self._clock()
+        self._memo.clear()
+
+    # --- Abfrage aller Stationen ----------------------------------------
+    def refresh_soon(self) -> None:
+        """Auge geöffnet: Belegung bei nächster Gelegenheit auffrischen."""
+        self._wish = True
+
+    def tick(self, watching: bool, calm: bool = True) -> None:
+        """Regelmäßig aufrufen. ``watching``: jemand hat die Oberfläche offen;
+        ``calm``: weder Senden noch Suchlauf (sonst keine neue Abfrage)."""
+        now = self._clock()
+        if self._tg_calls and now - self._talk_at > TALK_KEEP_S:
+            self._end_talk()
+        if self._sweeping:
+            first = self._sweep_first
+            if not watching:
+                self._sweep_stop()
+                self._sweep_begin = None   # unvollständig: nächstes Mal neu
+            elif first is not None and now - first >= SWEEP_LISTEN_S:
+                self._sweep_stop()
+                self._sweep_done()
+            elif first is None and now - (self._sweep_begin or 0.0) >= SWEEP_WAIT_S:
+                self._sweep_stop()
+            return
+        if not watching or not calm or self._hub is None \
+                or not getattr(self._hub, "connected", True):
+            return
+        age = None if self._sweep_begin is None else now - self._sweep_begin
+        if age is None or age >= SWEEP_EVERY_S or (self._wish and age >= SWEEP_MIN_S):
+            self._sweeping, self._wish = True, False
+            self._sweep_begin, self._sweep_first = now, None
+            self._hub.subscribe(TOPIC_NODE + "+")
+
+    def _sweep_stop(self) -> None:
+        while self._inbox:
+            self._handle_node(*self._inbox.popleft())
+        if self._drain_timer is not None:
+            self._drain_timer.cancel()
+            self._drain_timer = None
+        self._sweeping = False
+        if self._hub is not None:
+            self._hub.unsubscribe(TOPIC_NODE + "+")
+
+    def _sweep_done(self) -> None:
+        """Alle haben sich gemeldet: Wer fehlt, ist abgemeldet."""
+        self._ref = None
+        self._ref = self._reference()
+        if self._ref is not None:
+            self._seen = {c: s for c, s in self._seen.items()
+                          if s.time >= self._ref - ONLINE_S}
+        self._memo.clear()
+
+    def _reference(self) -> Optional[float]:
+        """Aktuelle Netzzeit; einzelne falsch gehende Zeitstempel zählen nicht."""
+        if self._ref is not None:
+            return self._ref
+        times = sorted((s.time for s in self._seen.values()), reverse=True)
+        return times[len(times) // 20] if times else None
+
+    def _online(self) -> Dict[str, Seen]:
+        ref = self._reference()
+        if ref is None or self._occ_at is None \
+                or self._clock() - self._occ_at > OCC_MAX_AGE_S:
+            return {}
+        return {c: s for c, s in self._seen.items() if s.time >= ref - ONLINE_S}
 
     def _changed(self) -> None:
         self._dirty = True
@@ -283,13 +478,36 @@ class StationDirectory:
         if e is None:
             key = self._lower.get(call.lower())
             e = self._nodes.get(key) if key is not None else None
+        if e is None and call in self._seen:
+            e = self._seen[call].entry or None
         return _public(e) if e is not None else None
 
     def on_tg(self, tg: Any) -> List[str]:
         """Rufzeichen aller Stationen, die laut Netz gerade auf ``tg`` stehen."""
-        if isinstance(tg, bool) or not isinstance(tg, int) or tg <= 0 or tg != self._tg:
-            return []
-        return list(self._tg_calls)
+        return list(self._members(tg)[0])
+
+    def listeners(self, tg: Any) -> List[str]:
+        """Rufzeichen der Stationen, die ``tg`` nur im Monitor mithören."""
+        return list(self._members(tg)[1])
+
+    def known(self, tg: Any) -> bool:
+        """Ob die Belegung bekannt ist (sonst zeigt das Auge keine Zahl)."""
+        return bool(tg == self._tg and self._tg_calls) or (
+            self._occ_at is not None and self._clock() - self._occ_at <= OCC_MAX_AGE_S)
+
+    def _members(self, tg: Any) -> Tuple[List[str], List[str]]:
+        if isinstance(tg, bool) or not isinstance(tg, int) or tg <= 0 or not self.known(tg):
+            return [], []
+        if tg not in self._memo:   # wird bei jedem Tick gebraucht
+            online = self._online()
+            here = set(self._tg_calls) if tg == self._tg else set()
+            if not here:
+                here = {c for c, s in online.items() if s.tg == tg}
+            if self._own:
+                (here.add if tg == self._tg else here.discard)(self._own)
+            self._memo[tg] = (sorted(here), sorted(
+                c for c, s in online.items() if tg in s.monitor and c not in here))
+        return self._memo[tg]
 
     def __len__(self) -> int:
         return len(self._nodes)
@@ -354,6 +572,10 @@ class StationDirectory:
         if self._notify is not None:
             self._notify.cancel()
             self._notify = None
+        if self._drain_timer is not None:
+            self._drain_timer.cancel()
+            self._drain_timer = None
+        self._inbox.clear()
         if self._dirty:
             self._dirty = False
             self._save_cache()

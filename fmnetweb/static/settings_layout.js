@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
-// Einstellungsseite der Farb-Skins in Karten anordnen.
+// Einstellungsseite in Karten anordnen (alle Skins).
 (function () {
   if (document.body.classList.contains('skin-settings')) return;
 

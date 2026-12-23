@@ -205,3 +205,168 @@ def test_broken_cache_ignored(tmp_path):
     d = StationDirectory(cache_path=cache)
     d.load_cache()
     assert len(d) == 0
+
+
+# --- Belegung aller TGs aus den Stationsdaten (Auge auf ruhigen TGs) ----------
+
+def node(call: str, tg: int, time: str = "2026-12-23 06:51:28", mon: Any = ()) -> dict:
+    return {"call": call, "sysop": "Op " + call, "tg": tg, "time": time,
+            "monitoredTGs": list(mon)}
+
+
+ALL = S.TOPIC_NODE + "+"
+
+
+def sweep(d: StationDirectory, hub: FakeHub, clock: Clock, *nodes: dict) -> None:
+    """Eine vollständige Abfrage mit diesen Stationen."""
+    d.tick(watching=True)
+    assert ALL in hub.subs
+    for n in nodes:
+        hub.send(S.TOPIC_NODE + n["call"], n)
+    clock.t += S.SWEEP_LISTEN_S + 1
+    d.tick(watching=True)
+    assert ALL not in hub.subs
+
+
+def test_quiet_tg_shows_tuned_stations_without_activetg():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    assert not d.known(31061)          # noch nichts gehört: unbekannt statt 0
+    sweep(d, hub, clock, node("DL1QAA", 31061), node("DL2QBB", 262), node("DL3QCC", 0))
+    assert d.known(31061) and d.on_tg(31061) == ["DL1QAA"]
+    assert d.on_tg(262) == ["DL2QBB"]  # TG-Wechsel: Zahl ist sofort da
+    assert d.lookup("DL1QAA")["name"] == "Op DL1QAA"
+
+
+def test_logged_off_stations_not_counted():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL9QAL", 31061, "2026-12-21 02:11:27", [31061]),
+          node("DL1QAA", 31061))
+    assert d.on_tg(31061) == ["DL1QAA"] and d.listeners(31061) == []
+
+
+def test_listeners_are_monitoring_but_not_tuned():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL1QAA", 31061, mon=[31061]), node("DL2QBB", 262, mon=[31061]),
+          node("DL3QCC", 0, mon=[31061, "kaputt"]), node("DL4QDD", 0, mon=[91]))
+    assert d.on_tg(31061) == ["DL1QAA"]
+    assert d.listeners(31061) == ["DL2QBB", "DL3QCC"]
+
+
+def test_only_queried_while_someone_watches_and_at_intervals():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    d.tick(watching=False)
+    assert ALL not in hub.subs
+    sweep(d, hub, clock, node("DL1QAA", 31061))
+    clock.t += S.SWEEP_EVERY_S - S.SWEEP_LISTEN_S - 5
+    d.tick(watching=True)
+    assert ALL not in hub.subs
+    clock.t += 10
+    d.tick(watching=False)
+    assert ALL not in hub.subs
+    d.tick(watching=True)
+    assert ALL in hub.subs
+    d.tick(watching=False)             # Browser zu: Abfrage sofort beenden
+    assert ALL not in hub.subs
+
+
+def test_tg_change_and_open_eye_refresh_but_not_too_often():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL1QAA", 31061))
+    d.set_tg(262)
+    d.tick(watching=True)
+    assert ALL not in hub.subs         # Daten sind gerade erst gekommen
+    clock.t += S.SWEEP_MIN_S + 1
+    d.tick(watching=True, calm=False)  # Suchlauf oder Senden: nicht jetzt
+    assert ALL not in hub.subs
+    d.refresh_soon()
+    d.tick(watching=True)
+    assert ALL in hub.subs
+
+
+def test_not_started_without_mqtt_connection():
+    d, hub, _ = make()
+    hub.connected = False
+    d.tick(watching=True)
+    assert hub.subs == {}
+
+
+def test_station_leaves_after_next_query():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL1QAA", 31061), node("DL2QBB", 31061))
+    clock.t += S.SWEEP_EVERY_S
+    sweep(d, hub, clock, node("DL1QAA", 31061, "2026-12-23 06:54:28"),
+          node("DL3QCC", 0, "2026-12-23 06:54:28"))
+    assert d.on_tg(31061) == ["DL1QAA"]
+
+
+def test_activetg_wins_while_talking_and_stays_after_end():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL1QAA", 31061), node("DL2QBB", 262))
+    hub.send("/server/state/activeTG/31061", ["DL2QBB"])
+    assert d.on_tg(31061) == ["DL2QBB"]
+    hub.send("/server/state/activeTG/31061", [])   # Gespräch zu Ende: nicht auf 0 springen
+    assert d.on_tg(31061) == ["DL2QBB"] and d.on_tg(262) == []
+
+
+def test_activetg_without_end_message_expires():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL1QAA", 31061))
+    hub.send("/server/state/activeTG/31061", ["DL1QAA", "DL2QBB"])
+    clock.t += S.SWEEP_EVERY_S
+    sweep(d, hub, clock, node("DL1QAA", 31061, "2026-12-23 06:54:28"))
+    assert d.on_tg(31061) == ["DL1QAA"]
+
+
+def test_own_station_follows_own_tg_at_once():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061, "DF6AX-TRX")
+    sweep(d, hub, clock, NODE_DF6AX | {"time": "2026-12-23 06:51:28"})
+    assert d.on_tg(31061) == ["DF6AX-TRX"] and d.listeners(31061) == []
+    d.set_tg(262, "DF6AX-TRX")
+    assert d.on_tg(262) == ["DF6AX-TRX"] and d.on_tg(31061) == []
+
+
+def test_old_data_becomes_unknown():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.set_tg(31061)
+    sweep(d, hub, clock, node("DL1QAA", 31061))
+    clock.t += S.OCC_MAX_AGE_S + 1
+    assert not d.known(31061) and d.on_tg(31061) == []
+
+
+async def test_burst_processed_in_small_steps():
+    d, hub, _ = make()
+    d.set_tg(31061)
+    d.tick(watching=True)
+    for i in range(300):
+        hub.send(S.TOPIC_NODE + "DL%d" % i, node("DL%d" % i, 31061))
+    assert len(d.on_tg(31061)) < 300   # Audio darf nicht auf den Bestand warten
+    await asyncio.sleep(1.5)
+    assert len(d.on_tg(31061)) == 300
+    await d.stop()
+
+
+def test_queried_stations_need_no_single_subscription():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    sweep(d, hub, clock, node("DL1QAA", 31061))
+    d.want(["DL1QAA"])
+    assert hub.subs == {} and d.lookup("DL1QAA")["name"] == "Op DL1QAA"

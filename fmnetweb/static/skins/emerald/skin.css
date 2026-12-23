@@ -25,4 +25,6 @@
   --skin-grad1: rgba(74, 222, 128, 0.28);
   --skin-grad2: rgba(19, 37, 27, 0.08);
   --skin-spectrum: rgba(233, 248, 238, 0.92);
+  --st-here-bg: var(--skin-accent);
+  --st-here-fg: var(--skin-bg);
 }

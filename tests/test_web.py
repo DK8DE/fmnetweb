@@ -203,8 +203,28 @@ class FakeStations:
     def attach(self, hub: Any) -> None:
         self.hub = hub
 
-    def set_tg(self, tg: Any) -> None:
+    def set_tg(self, tg: Any, own: str = "") -> None:
         self.tg = tg
+
+    ticks: List[Any] = []
+
+    def tick(self, watching: bool, calm: bool = True) -> None:
+        self.ticks = [(watching, calm)]
+
+    refreshed = 0
+
+    def refresh_soon(self) -> None:
+        self.refreshed += 1
+
+    is_known = True
+
+    def known(self, tg: Any) -> bool:
+        return self.is_known
+
+    mons: Dict[str, int] = {}
+
+    def listeners(self, tg: int) -> List[str]:
+        return sorted(c for c, t in self.mons.items() if t == tg)
 
     wanted: List[str] = []
 
@@ -880,7 +900,7 @@ PEM = ("-----BEGIN CERTIFICATE-----\n"
 
 async def test_ca_download(tmp_path):
     ca = tmp_path / "ca.crt"
-    ca.write_text(PEM)
+    ca.write_bytes(PEM.encode())
     async with TestClient(TestServer(make_ca_app(ca))) as client:
         r = await client.get("/")
         assert r.status == 200
@@ -1237,6 +1257,23 @@ async def test_tg_count_in_state(env):
     assert env.station.snapshot()["tg_count"] == 0
 
 
+async def test_tg_count_unknown_without_data(env):
+    env.station.stations.is_known = False
+    assert env.station.snapshot()["tg_count"] is None
+
+
+async def test_stations_queried_only_while_browser_open(env):
+    env.station.tick()
+    assert env.station.stations.ticks == [(False, True)]
+    ws = await env.ws()
+    env.station.tick()
+    assert env.station.stations.ticks == [(True, True)]
+    env.station.command("c", {"cmd": "scan", "enabled": True})
+    env.station.tick()
+    assert env.station.stations.ticks == [(True, False)]
+    await ws.close()
+
+
 async def test_tg_stations_sorted_by_distance(env):
     # eigener Standort Lamspringe (JO51ax): DL3AAA 0 km, DF6AX-iOS Berlin, DL7QQ ohne Position
     env.station.cfg.locator = "JO51ax"
@@ -1251,10 +1288,13 @@ async def test_tg_stations_sorted_by_distance(env):
 
 async def test_tg_stations_command_answers_only_asker(env):
     env.station.stations.tgs = {"DL3AAA": 262}
+    env.station.stations.mons = {"DL7QQ": 262}
     ws = await env.ws()
     await ws.send_json({"cmd": "tg_stations"})
     msg = await recv_json(ws, lambda d: d.get("type") == "tg_stations")
     assert msg["tg"] == 262 and [i["call"] for i in msg["items"]] == ["DL3AAA"]
+    assert [i["call"] for i in msg["listeners"]] == ["DL7QQ"] and msg["known"] is True
+    assert env.station.stations.refreshed == 1
     await ws.close()
 
 
@@ -1856,6 +1896,10 @@ async def test_skins_default_standard_and_switch(env):
     assert "/static/skins/standard/skin.css" in page
     assert "/static/extras.js" in page
     assert "/static/layout.js" not in page
+    # Einstellungen: im Skin Standard derselbe Aufbau in Karten wie in den Farb-Skins
+    settings = await (await env.client.get("/settings", headers=env.auth)).text()
+    assert "/static/settings_layout.js" in settings
+    assert "/static/settings_layout.css" in settings
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "arctic"})
     assert r.status == 200
     assert (await r.json())["active"] == "arctic"
@@ -1875,7 +1919,8 @@ async def test_skins_default_standard_and_switch(env):
     assert "/static/layout.js" not in page
     settings = await (await env.client.get("/settings", headers=env.auth)).text()
     assert "/static/settings_skin.js" in settings
-    assert "/static/settings_layout.js" not in settings
+    assert "/static/settings_layout.js" in settings
+    assert "/static/settings_layout.css" in settings
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "pink"})
     assert r.status == 400
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "orange"})
@@ -2027,10 +2072,12 @@ def test_index_keeps_scan_and_sstv_dot():
 
 
 def test_mic_opens_only_for_ptt():
-    """Beim Tonstart darf das Mikrofon nicht geöffnet werden, erst beim Senden."""
+    """Beim Tonstart darf das Mikrofon nicht geöffnet werden, erst beim Senden oder für die Pegelanzeige."""
     js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
-    assert js.count("ensureMic()") == 2  # Definition und pressPtt
+    start = js[js.index("function startAudio"):js.index("function micAvailable")]
+    assert "ensureMic()" not in start
     assert "const ok = await ensureMic();" in js
+    assert "ensureMic();" in js[js.index("function setupVolDialog"):js.index("function savedVol")]
 
 
 def test_skin_layout_names_correct_echo_tg():

@@ -206,13 +206,13 @@ def render_page(name: str, data_dir: Path) -> str:
         extra_body = ('<script src="/static/layout.js"></script>\n' if meta["layout"]
                       else '<script src="/static/extras.js"></script>\n')
     elif name == "settings.html":
-        extra_body = '<script src="/static/settings_skin.js"></script>\n'
-        if meta["layout"]:
-            extra_body += '<script src="/static/settings_layout.js"></script>\n'
-        extra_body += ('<script src="/static/settings_system.js"></script>\n'
-                       '<script src="/static/settings_network.js"></script>\n'
-                       '<script src="/static/settings_sstv.js"></script>\n'
-                       '<script src="/static/settings_power.js"></script>\n')
+        extra_head += '<link rel="stylesheet" href="/static/settings_layout.css">\n'
+        extra_body = ('<script src="/static/settings_skin.js"></script>\n'
+                      '<script src="/static/settings_layout.js"></script>\n'
+                      '<script src="/static/settings_system.js"></script>\n'
+                      '<script src="/static/settings_network.js"></script>\n'
+                      '<script src="/static/settings_sstv.js"></script>\n'
+                      '<script src="/static/settings_power.js"></script>\n')
     if extra_head:
         html = html.replace("</head>", extra_head + "</head>", 1)
     if extra_body:
