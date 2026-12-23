@@ -203,8 +203,28 @@ class FakeStations:
     def attach(self, hub: Any) -> None:
         self.hub = hub
 
-    def set_tg(self, tg: Any) -> None:
+    def set_tg(self, tg: Any, own: str = "") -> None:
         self.tg = tg
+
+    ticks: List[Any] = []
+
+    def tick(self, watching: bool, calm: bool = True) -> None:
+        self.ticks = [(watching, calm)]
+
+    refreshed = 0
+
+    def refresh_soon(self) -> None:
+        self.refreshed += 1
+
+    is_known = True
+
+    def known(self, tg: Any) -> bool:
+        return self.is_known
+
+    mons: Dict[str, int] = {}
+
+    def listeners(self, tg: int) -> List[str]:
+        return sorted(c for c, t in self.mons.items() if t == tg)
 
     wanted: List[str] = []
 
@@ -1230,6 +1250,23 @@ async def test_tg_count_in_state(env):
     assert env.station.snapshot()["tg_count"] == 0
 
 
+async def test_tg_count_unknown_without_data(env):
+    env.station.stations.is_known = False
+    assert env.station.snapshot()["tg_count"] is None
+
+
+async def test_stations_queried_only_while_browser_open(env):
+    env.station.tick()
+    assert env.station.stations.ticks == [(False, True)]
+    ws = await env.ws()
+    env.station.tick()
+    assert env.station.stations.ticks == [(True, True)]
+    env.station.command("c", {"cmd": "scan", "enabled": True})
+    env.station.tick()
+    assert env.station.stations.ticks == [(True, False)]
+    await ws.close()
+
+
 async def test_tg_stations_sorted_by_distance(env):
     # eigener Standort Lamspringe (JO51ax): DL3AAA 0 km, DF6AX-iOS Berlin, DL7QQ ohne Position
     env.station.cfg.locator = "JO51ax"
@@ -1244,10 +1281,13 @@ async def test_tg_stations_sorted_by_distance(env):
 
 async def test_tg_stations_command_answers_only_asker(env):
     env.station.stations.tgs = {"DL3AAA": 262}
+    env.station.stations.mons = {"DL7QQ": 262}
     ws = await env.ws()
     await ws.send_json({"cmd": "tg_stations"})
     msg = await recv_json(ws, lambda d: d.get("type") == "tg_stations")
     assert msg["tg"] == 262 and [i["call"] for i in msg["items"]] == ["DL3AAA"]
+    assert [i["call"] for i in msg["listeners"]] == ["DL7QQ"] and msg["known"] is True
+    assert env.station.stations.refreshed == 1
     await ws.close()
 
 

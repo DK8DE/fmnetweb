@@ -522,7 +522,7 @@
     $('eye').disabled = !tg;
     // Fenster offen: bei geänderter Zahl oder TG neu anfordern
     const dlg = $('st-dialog');
-    const key = tg + ':' + n;
+    const key = tg + ':' + n + ':' + (st ? st.tg_listeners : 0);
     if (dlg.open && eyeCount !== key) send({ cmd: 'tg_stations' });
     eyeCount = key;
   }
@@ -537,7 +537,8 @@
     }
     $('st-title').textContent = 'Stationen auf TG ' + (st && st.tg ? st.tg : '–');
     $('st-list').textContent = '';
-    $('st-empty').classList.add('hidden');
+    $('st-mon').textContent = '';
+    for (const id of ['st-empty', 'st-wait', 'st-mon-title']) $(id).classList.add('hidden');
     if (hover && typeof dlg.show === 'function') {
       const r = $('eye').getBoundingClientRect();
       const w = Math.min(window.innerWidth * 0.94, 420);
@@ -595,7 +596,16 @@
     const nm = tgName(msg.tg);
     $('st-title').textContent = '👁 ' + items.length + ' Station' + (items.length === 1 ? '' : 'en') +
       ' auf TG ' + msg.tg + (nm ? ' ' + nm : '');
-    const ul = $('st-list');
+    if (msg.known === false) $('st-title').textContent = 'Stationen auf TG ' + msg.tg;
+    fillStations($('st-list'), items);
+    $('st-empty').classList.toggle('hidden', items.length > 0 || msg.known === false);
+    $('st-wait').classList.toggle('hidden', msg.known !== false);
+    const mon = Array.isArray(msg.listeners) ? msg.listeners : [];
+    $('st-mon-title').textContent = 'Hören im Monitor mit: ' + mon.length;
+    $('st-mon-title').classList.toggle('hidden', !mon.length);
+    fillStations($('st-mon'), mon);
+  }
+  function fillStations(ul, items) {
     ul.textContent = '';
     for (const it of items) {
       const li = el('li', it.own ? 'own' : '');
@@ -610,7 +620,6 @@
       li.appendChild(el('div', 'st-sub', [it.location, it.locator].filter(Boolean).join(' · ')));
       ul.appendChild(li);
     }
-    $('st-empty').classList.toggle('hidden', items.length > 0);
   }
 
   // --- Historie: letzte 4 Durchgänge auf der eingestellten TG ---------------

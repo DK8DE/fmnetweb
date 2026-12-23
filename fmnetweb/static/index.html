@@ -230,8 +230,13 @@
     <h2 id="st-title">Stationen auf der TG</h2>
     <button id="st-close" class="st-close" type="button" aria-label="Schließen">✕</button>
   </div>
-  <ul id="st-list" class="st-list"></ul>
-  <div id="st-empty" class="empty hidden">Gerade keine Station auf dieser TG.</div>
+  <div class="st-scroll">
+    <ul id="st-list" class="st-list"></ul>
+    <div id="st-empty" class="empty hidden">Gerade keine Station auf dieser TG.</div>
+    <div id="st-wait" class="empty hidden">Stationen werden abgefragt …</div>
+    <h3 id="st-mon-title" class="st-mon-title hidden"></h3>
+    <ul id="st-mon" class="st-list"></ul>
+  </div>
 </dialog>
 
 <script src="/static/rc28.js"></script>

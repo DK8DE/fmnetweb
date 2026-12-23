@@ -641,14 +641,16 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
   position: fixed; margin: 0; right: auto; bottom: auto; z-index: 50;
   box-shadow: 0 6px 24px rgba(0,0,0,.3);
 }
-.st-dialog.hover .st-list { max-height: min(60vh, 460px); }
+.st-dialog.hover .st-scroll { max-height: min(60vh, 460px); }
 .st-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 12px; background: var(--head);
 }
 .st-head h2 { margin: 0; font-size: 16px; }
 .st-close { border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; padding: 2px 6px; }
-.st-list { list-style: none; margin: 0; padding: 0; max-height: min(70vh, 520px); overflow-y: auto; }
+.st-scroll { max-height: min(70vh, 520px); overflow-y: auto; }
+.st-list { list-style: none; margin: 0; padding: 0; }
+.st-mon-title { margin: 0; padding: 8px 12px; font-size: 14px; background: var(--head); }
 .st-list li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px;
   padding: 6px 12px; border-top: 1px solid var(--line);

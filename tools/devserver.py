@@ -135,6 +135,12 @@ class DevStations(StationDirectory):
     def on_tg(self, tg: Any) -> List[str]:
         return sorted(c for c, t in self._dev_tg.items() if t and t == tg)
 
+    def listeners(self, tg: Any) -> List[str]:
+        return sorted(c for c, t in self._dev_tg.items() if not t) if tg else []
+
+    def known(self, tg: Any) -> bool:
+        return True
+
 
 class DevTgNames(TgNames):
     async def refresh(self) -> bool:
