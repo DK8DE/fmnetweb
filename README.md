@@ -49,7 +49,7 @@ wget https://df6ax.de/fmnetweb/install.sh
 sudo bash install.sh
 ```
 
-Der Installer fragt nach Rufzeichen und Reflektor-Passwort, baut SvxLink aus dem Originalcode und richtet den Dienst ein. Auf einem Raspberry Pi dauert das beim ersten Mal etwa 20 bis 40 Minuten. Am Ende zeigt er die Adresse der Oberfläche an.
+Der Installer fragt nach Rufzeichen und Reflektor-Passwort, baut SvxLink aus dem Originalcode und richtet den Dienst ein. Auf einem Raspberry Pi 3, 4 oder 5 dauert das beim ersten Mal etwa 20 bis 40 Minuten, auf einem kleinen Pi mit wenig Arbeitsspeicher auch mehrere Stunden. Am Ende zeigt er die Adresse der Oberfläche an.
 
 > **Wichtig:** Die Oberfläche ist zunächst ohne Passwort erreichbar. Wer sie in deinem Netz öffnen kann, kann unter deinem Rufzeichen senden. Nutzen auch andere dein Netz, setze in den Einstellungen ein Web-Passwort.
 

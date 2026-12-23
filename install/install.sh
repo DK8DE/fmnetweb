@@ -286,11 +286,23 @@ uninstall() {
 
 # --- Installation ------------------------------------------------------------
 
+packages_installed() {
+    local pkg status
+    for pkg in "$@"; do
+        status="$(dpkg-query -W -f='${db:Status-Abbrev}' "$pkg" 2>/dev/null || true)"
+        [[ $status == ii* ]] || return 1
+    done
+}
+
 install_packages() {
-    info "Systempakete installieren: ${APT_PACKAGES[*]}"
     export DEBIAN_FRONTEND=noninteractive
-    apt-get -o DPkg::Lock::Timeout=600 update -q || die "apt-get update fehlgeschlagen. Internetverbindung prüfen."
-    apt-get -o DPkg::Lock::Timeout=600 install -y -q "${APT_PACKAGES[@]}" || die "Systempakete konnten nicht installiert werden."
+    if packages_installed "${APT_PACKAGES[@]}"; then
+        info "Systempakete sind vorhanden"
+    else
+        info "Systempakete installieren: ${APT_PACKAGES[*]}"
+        apt-get -o DPkg::Lock::Timeout=600 update -q || die "apt-get update fehlgeschlagen. Internetverbindung prüfen."
+        apt-get -o DPkg::Lock::Timeout=600 install -y -q "${APT_PACKAGES[@]}" || die "Systempakete konnten nicht installiert werden."
+    fi
     python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' \
         || die "Python 3.9 oder neuer wird benötigt (gefunden: $(python3 -V 2>&1))."
 }
@@ -443,6 +455,7 @@ stage_app() {
 SVXLINK_TAG=24.02
 SVXLINK_BIN=/usr/bin/svxlink
 SVXLINK_FILTER_STRINGS='300-5000|300-3500|HpCh12/-0.05/300|LpCh9/-0.05/5000|LpCh9/-0.05/5500'
+SVXLINK_BUILD_TIME='auf einem Raspberry Pi 3, 4 oder 5 ca. 20–40 Minuten, auf einem kleinen Pi auch mehrere Stunden'
 
 svxlink_has_radio_filters() {
     local bin=$1 dump
@@ -467,9 +480,9 @@ install_svxlink() {
         return 0
     fi
     if [ -x "$SVXLINK_BIN" ] && svxlink_has_radio_filters "$SVXLINK_BIN"; then
-        info "SvxLink $SVXLINK_TAG wird neu gebaut und ersetzt, die festen Sprachfilter entfallen (auf einem Raspberry Pi ca. 20–40 Minuten)"
+        info "SvxLink $SVXLINK_TAG wird neu gebaut und ersetzt, die festen Sprachfilter entfallen ($SVXLINK_BUILD_TIME)"
     else
-        info "SvxLink $SVXLINK_TAG aus dem Quellcode bauen (auf einem Raspberry Pi ca. 20–40 Minuten)"
+        info "SvxLink $SVXLINK_TAG aus dem Quellcode bauen ($SVXLINK_BUILD_TIME)"
     fi
     bash "$APP_DIR/app.new/install/build-svxlink.sh" "$SVXLINK_TAG" \
         || die "SvxLink konnte nicht gebaut werden (Protokoll: /var/log/fmnetweb-svxlink-build.log)."

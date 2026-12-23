@@ -8,22 +8,74 @@
 # gebaut. Nur der Teil svxlink (Node) wird benötigt.
 # Für den UDP-Ton von FMNetWeb entfallen die festen Sprachfilter bei 300 Hz
 # und um 5 kHz. Hochpass und Tiefpass stellt der Browser ein.
+# Ein vorhandener Bau bleibt erhalten. Unveränderte Quellen behalten ihre
+# Zeitstempel, damit ein Update nur die geänderten Dateien neu übersetzt.
 #
 # Aufruf: sudo bash build-svxlink.sh [TAG]   (Standard: 24.02)
 set -euo pipefail
 TAG="${1:-24.02}"
 SRC=/usr/local/src/svxlink
+BUILD="$SRC/src/build"
+STAMP="$SRC/src/.fmnetweb-build.stamp"
 LOG=/var/log/fmnetweb-svxlink-build.log
+BUILD_PACKAGES=(
+  git cmake g++ make pkg-config groff
+  libsigc++-2.0-dev libgsm1-dev libpopt-dev tcl-dev
+  libgcrypt20-dev libssl-dev libspeex-dev libopus-dev
+  libasound2-dev libjsoncpp-dev libcurl4-openssl-dev libgpiod-dev
+)
 exec > >(tee "$LOG") 2>&1
 echo "=== SvxLink $TAG bauen: $(date) ==="
 
+packages_installed() {
+    local pkg status
+    for pkg in "$@"; do
+        status="$(dpkg-query -W -f='${db:Status-Abbrev}' "$pkg" 2>/dev/null || true)"
+        [[ $status == ii* ]] || return 1
+    done
+}
+
+source_files() {
+    find "$SRC/src" -path "$BUILD" -prune -o -type f \( \
+        -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \
+        -o -name 'CMakeLists.txt' -o -name '*.cmake' \
+    \) -print0
+}
+
+write_stamp() {
+    local file hash mtime
+    {
+        echo "# fmnetweb-svxlink-build $TAG"
+        while IFS= read -r -d '' file; do
+            hash="$(sha256sum "$file" | awk '{print $1}')"
+            mtime="$(stat -c %Y "$file")"
+            printf '%s %s %s\n' "$hash" "$mtime" "${file#"$SRC"/}"
+        done < <(source_files)
+    } > "$STAMP"
+}
+
+restore_source_mtimes() {
+    local saved_tag hash mtime rel now
+    [ -f "$STAMP" ] || return 1
+    read -r _ _ saved_tag < "$STAMP" || return 1
+    [ "$saved_tag" = "$TAG" ] || return 1
+    while read -r hash mtime rel; do
+        [ -n "${rel:-}" ] || continue
+        [ -f "$SRC/$rel" ] || continue
+        now="$(sha256sum "$SRC/$rel" | awk '{print $1}')"
+        if [ "$now" = "$hash" ]; then
+            touch -d "@$mtime" "$SRC/$rel"
+        fi
+    done < <(tail -n +2 "$STAMP")
+}
+
 export DEBIAN_FRONTEND=noninteractive
-apt-get -o DPkg::Lock::Timeout=600 update -q
-apt-get -o DPkg::Lock::Timeout=600 install -y -q \
-  git cmake g++ make pkg-config groff \
-  libsigc++-2.0-dev libgsm1-dev libpopt-dev tcl-dev \
-  libgcrypt20-dev libssl-dev libspeex-dev libopus-dev \
-  libasound2-dev libjsoncpp-dev libcurl4-openssl-dev libgpiod-dev
+if packages_installed "${BUILD_PACKAGES[@]}"; then
+    echo "Bau-Pakete sind vorhanden"
+else
+    apt-get -o DPkg::Lock::Timeout=600 update -q
+    apt-get -o DPkg::Lock::Timeout=600 install -y -q "${BUILD_PACKAGES[@]}"
+fi
 
 if [ -d "$SRC/.git" ]; then
   git -C "$SRC" fetch --tags -q
@@ -39,13 +91,28 @@ PATCH="$(cd "$(dirname "$0")" && pwd)/svxlink-nofilter.patch"
 patch -d "$SRC" -p1 --forward < "$PATCH"
 
 LIBDIR="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
-rm -rf "$SRC/src/build" && mkdir -p "$SRC/src/build" && cd "$SRC/src/build"
+INCREMENTAL=0
+if [ -f "$BUILD/CMakeCache.txt" ] && [ -f "$STAMP" ]; then
+    INCREMENTAL=1
+fi
+if [ "$INCREMENTAL" -eq 0 ]; then
+    echo "SvxLink wird vollständig gebaut"
+    rm -rf "$BUILD"
+    mkdir -p "$BUILD"
+else
+    echo "SvxLink wird auf dem vorhandenen Baustand weitergebaut"
+fi
+cd "$BUILD"
 cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
       -DSYSCONF_INSTALL_DIR=/etc -DLOCAL_STATE_DIR=/var \
       -DLIB_INSTALL_DIR="$LIBDIR" -DUSE_QT=OFF -DWITH_SYSTEMD=OFF ..
+if [ "$INCREMENTAL" -eq 1 ]; then
+    restore_source_mtimes || true
+fi
 
 # Pi mit 1 GB RAM: höchstens 2 Compiler gleichzeitig
 JOBS=$(( $(nproc) > 2 ? 2 : $(nproc) ))
+rm -f "$STAMP"
 make -j"$JOBS"
 # make install setzt Eigentümer svxlink für Spool-Verzeichnisse
 getent group svxlink >/dev/null || groupadd --system svxlink
@@ -54,4 +121,5 @@ getent passwd svxlink >/dev/null || useradd --system --gid svxlink --no-create-h
 make install
 ldconfig
 /usr/bin/svxlink --version 2>&1 | head -1 || true
+write_stamp
 echo "=== fertig: $(date) ==="

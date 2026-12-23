@@ -171,8 +171,13 @@ def test_installer_banner_and_license():
     assert "install_svxlink" in script
     assert 'grep -Eq "$SVXLINK_FILTER_STRINGS" <<< "$dump"' in script
     assert "pipefail" in script
+    assert "Systempakete sind vorhanden" in script
+    assert "mehrere Stunden" in script
     build = (ROOT / "install/build-svxlink.sh").read_text(encoding="utf-8")
     assert "svxlink-nofilter.patch" in build
+    assert "Bau-Pakete sind vorhanden" in build
+    assert "vorhandenen Baustand weitergebaut" in build
+    assert "restore_source_mtimes" in build
     assert (ROOT / "install/svxlink-nofilter.patch").is_file()
 
 
