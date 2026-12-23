@@ -249,6 +249,24 @@
     <label><input id="web_password_clear" type="checkbox"> Passwort-Schutz entfernen</label>
   </div>
 
+  <h2 class="section">Audio-API</h2>
+  <div class="field check">
+    <label><input id="api_enabled" type="checkbox"> TCP-Schnittstelle für andere Software einschalten</label>
+    <div class="help">Andere Programme im Netz können dann die TG abfragen und setzen und Ton empfangen oder senden. Beschreibung: docs/AUDIO-API.md.</div>
+    <div class="field-error" data-for="api_enabled"></div>
+  </div>
+  <div class="field">
+    <label for="api_port">API-Port (TCP)</label>
+    <input id="api_port" name="api_port" type="text" inputmode="numeric">
+    <div class="help">Vorgabe 4242. Die Änderung gilt ohne Neustart der Weboberfläche.</div>
+    <div class="field-error" data-for="api_port"></div>
+  </div>
+  <div class="field check">
+    <label><input id="api_require_password" type="checkbox"> API mit dem Web-Passwort schützen</label>
+    <div class="help">Wirkt nur, wenn ein Web-Passwort gesetzt ist. Dann muss die TCP-Verbindung dasselbe Passwort schicken.</div>
+    <div class="field-error" data-for="api_require_password"></div>
+  </div>
+
   <h2 class="section" id="skin_title">Oberfläche</h2>
   <div class="field">
     <label for="skin_id" id="skin_label">Skin</label>

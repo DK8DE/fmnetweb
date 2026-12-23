@@ -77,10 +77,10 @@ main.app > nav.tabs.skin-tabs-moved {
 /* Eigene TG-Namen in der Favoritenliste */
 .fav-list li.fav-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   grid-template-areas:
-    "main main main"
-    "mon edit rm";
+    "main main main main"
+    "mon sw edit rm";
   align-items: center;
   column-gap: 8px;
   row-gap: 6px;
@@ -122,9 +122,27 @@ main.app > nav.tabs.skin-tabs-moved {
   cursor: pointer;
   accent-color: var(--skin-accent);
 }
+.fav-list .f-sw-wrap {
+  grid-area: sw;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.fav-list .f-sw-wrap input.f-sw {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--skin-accent);
+}
+.fav-list .f-sw-label { font-size: 14px; }
 .fav-list .f-edit { grid-area: edit; }
 .fav-list .f-rm { grid-area: rm; }
 .fav-list li.fav-row:has(.f-edit-box) .f-mon-wrap,
+.fav-list li.fav-row:has(.f-edit-box) .f-sw-wrap,
 .fav-list li.fav-row:has(.f-edit-box) .f-edit,
 .fav-list li.fav-row:has(.f-edit-box) .f-rm { display: none; }
 .fav-list .f-edit,
@@ -980,6 +998,7 @@ html, body {
 .app .h-buddy { color: var(--skin-muted); }
 .app .h-buddy:hover { background: var(--skin-hover); }
 .app .h-buddy.on { color: var(--skin-accent); }
+.app .h-buddy.follow { color: var(--skin-accent); }
 
 .app .active-card { padding: 0; overflow: clip; }
 .app .active-card[open] { padding-bottom: 8px; }

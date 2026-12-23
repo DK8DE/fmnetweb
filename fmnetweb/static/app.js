@@ -110,10 +110,30 @@
     }
     return '';
   }
-  function toggleBuddy(call) {
+  function buddySwitchOf(call) {
     const b = buddyOf(call);
-    if (b) send({ cmd: 'buddy_remove', call: b });
-    else send({ cmd: 'buddy_add', call: baseCall(call) });
+    const list = st && Array.isArray(st.buddy_switch) ? st.buddy_switch : [];
+    return !!(b && list.indexOf(b) >= 0);
+  }
+  function buddyLevel(call) {
+    if (!buddyOf(call)) return 0;
+    return buddySwitchOf(call) ? 2 : 1;
+  }
+  function buddyMark(level) {
+    return level === 2 ? '★★' : level === 1 ? '★' : '☆';
+  }
+  function buddyTitle(call, level) {
+    const who = baseCall(call);
+    if (level === 2) return who + ' aus der Buddy-Liste entfernen';
+    if (level === 1) return who + ' sofort folgen, wenn er spricht';
+    return who + ' in die Buddy-Liste übernehmen';
+  }
+  function stepBuddy(call) {
+    const b = buddyOf(call);
+    const level = buddyLevel(call);
+    if (level === 0) send({ cmd: 'buddy_add', call: baseCall(call) });
+    else if (level === 1) send({ cmd: 'buddy_switch', call: b, on: true });
+    else send({ cmd: 'buddy_remove', call: b });
   }
   let buddyListKey = '';
   function renderBuddyList() {
@@ -121,13 +141,24 @@
     const empty = $('buddy-empty');
     if (!box || !empty) return;
     const list = st && Array.isArray(st.buddies) ? st.buddies : [];
-    const key = JSON.stringify(list);
+    const switches = st && Array.isArray(st.buddy_switch) ? st.buddy_switch : [];
+    const key = JSON.stringify([list, switches]);
     if (key === buddyListKey) return;
     buddyListKey = key;
     box.textContent = '';
     for (const call of list) {
       const li = el('li', 'buddy-item');
-      li.appendChild(el('span', 'buddy-star', '★'));
+      const follow = switches.indexOf(call) >= 0;
+      const star = el('button', 'buddy-star' + (follow ? ' follow' : ''), follow ? '★★' : '★');
+      star.type = 'button';
+      star.dataset.call = call;
+      const stitle = follow
+        ? call + ' nur melden, nicht selbst wechseln'
+        : call + ' sofort folgen, wenn er spricht';
+      star.title = stitle;
+      star.setAttribute('aria-label', stitle);
+      star.setAttribute('aria-pressed', follow ? 'true' : 'false');
+      li.appendChild(star);
       li.appendChild(el('span', 'buddy-call', call));
       const rm = el('button', 'buddy-rm', '✕');
       rm.type = 'button';
@@ -148,15 +179,27 @@
     const cur = st ? st.tg : null;
     const hits = [];
     const live = new Set();
+    const seenTg = new Set();
+    const favSwitch = st && Array.isArray(st.favorite_switch) ? st.favorite_switch : [];
     for (const it of activeItems) {
       if (typeof it.tg !== 'number' || !buddyOf(it.call)) continue;
       const k = it.call + '|' + it.tg + '|' + (it.since || 0);
       live.add(k);
       if (it.tg === cur || buddyHidden.has(k)) continue;
-      hits.push({ it: it, k: k });
+      hits.push({ it: it, k: k, fav: false });
+      seenTg.add(it.tg);
+    }
+    for (const it of activeItems) {
+      if (typeof it.tg !== 'number' || favSwitch.indexOf(it.tg) < 0) continue;
+      if (seenTg.has(it.tg)) continue;
+      const k = 'fav|' + it.tg + '|' + (it.call || '') + '|' + (it.since || 0);
+      live.add(k);
+      seenTg.add(it.tg);
+      if (it.tg === cur || buddyHidden.has(k)) continue;
+      hits.push({ it: it, k: k, fav: true });
     }
     for (const k of [...buddyHidden]) if (!live.has(k)) buddyHidden.delete(k);
-    const key = JSON.stringify(hits.map((h) => [h.k, h.it.tg_name || tgName(h.it.tg), h.it.name]));
+    const key = JSON.stringify(hits.map((h) => [h.k, h.fav, h.it.tg_name || tgName(h.it.tg), h.it.name]));
     if (key === buddyKey) return;
     buddyKey = key;
     const bar = $('buddy-bar');
@@ -168,7 +211,7 @@
       go.type = 'button';
       go.dataset.tg = String(it.tg);
       const nm = it.tg_name || tgName(it.tg);
-      go.appendChild(el('span', 'buddy-ic', '★'));
+      go.appendChild(el('span', 'buddy-ic', h.fav ? '★' : buddyMark(buddyLevel(it.call) || 1)));
       const txt = el('span', 'buddy-txt');
       txt.appendChild(el('b', '', it.call));
       txt.appendChild(el('span', 'buddy-sp', ' spricht'));
@@ -519,6 +562,7 @@
     renderLine();
     renderEye();
     renderHistory();
+    renderLastheard();
     renderBuddyBar();
     renderBuddyList();
 
@@ -645,7 +689,7 @@
   function renderHistory() {
     const items = st && Array.isArray(st.history) ? st.history.slice(0, HIST_ROWS) : [];
     const tg = st && st.tg ? st.tg : null;
-    const key = tg + '|' + JSON.stringify(items) + '|' + JSON.stringify(st ? st.buddies : null);
+    const key = tg + '|' + JSON.stringify(items) + '|' + JSON.stringify(st ? [st.buddies, st.buddy_switch] : null);
     if (key === histKey) return;
     histKey = key;
     const histLabel = document.querySelector('#hist-title .hist-title-text');
@@ -678,15 +722,14 @@
       const right = el('span', 'h-right');
       right.appendChild(el('span', 'h-dur', fmtDur(it.duration || 0)));
       if (it.call && !it.own) {
-        const isB = !!buddyOf(it.call);
-        const bb = el('button', 'h-buddy' + (isB ? ' on' : ''), isB ? '★' : '☆');
+        const level = buddyLevel(it.call);
+        const bb = el('button', 'h-buddy' + (level ? ' on' : '') + (level === 2 ? ' follow' : ''), buddyMark(level));
         bb.type = 'button';
         bb.dataset.call = it.call;
-        const t = isB ? baseCall(it.call) + ' aus der Buddy-Liste entfernen'
-          : baseCall(it.call) + ' in die Buddy-Liste übernehmen';
+        const t = buddyTitle(it.call, level);
         bb.title = t;
         bb.setAttribute('aria-label', t);
-        bb.setAttribute('aria-pressed', String(isB));
+        bb.setAttribute('aria-pressed', level ? 'true' : 'false');
         right.appendChild(bb);
       }
       li.appendChild(right);
@@ -764,7 +807,7 @@
       left.appendChild(el('b', '', String(it.tg)));
       const nm = it.tg_name || tgName(it.tg);
       if (nm) left.appendChild(document.createTextNode(' ' + nm));
-      const right = el('span', 'r-right', '◀ ' + (buddyOf(it.call) ? '★ ' : '') + (it.call || '?') + ' · ');
+      const right = el('span', 'r-right', '◀ ' + (buddyLevel(it.call) ? buddyMark(buddyLevel(it.call)) + ' ' : '') + (it.call || '?') + ' · ');
       const t = el('span', 'since', '');
       t.dataset.since = String(it.since || 0);
       right.appendChild(t);
@@ -822,6 +865,17 @@
       const nm = it.tg_name || tgName(it.tg);
       top.appendChild(el('span', 'grow', (it.call || '?') + ' · TG ' + it.tg + (nm ? ' ' + nm : '')));
       top.appendChild(el('span', 'mono', fmtDur(it.duration || 0)));
+      if (it.call) {
+        const level = buddyLevel(it.call);
+        const bb = el('button', 'h-buddy lh-buddy' + (level ? ' on' : '') + (level === 2 ? ' follow' : ''), buddyMark(level));
+        bb.type = 'button';
+        bb.dataset.call = it.call;
+        const t = buddyTitle(it.call, level);
+        bb.title = t;
+        bb.setAttribute('aria-label', t);
+        bb.setAttribute('aria-pressed', level ? 'true' : 'false');
+        top.appendChild(bb);
+      }
       li.appendChild(top);
       const sub = el('div', 'lh-sub');
       fillStation(sub, it);
@@ -1435,9 +1489,18 @@
   setupBuddyBar();
   $('hist-list').addEventListener('click', (e) => {
     const b = e.target.closest('.h-buddy');
-    if (b) toggleBuddy(b.dataset.call);
+    if (b) stepBuddy(b.dataset.call);
+  });
+  $('lastheard').addEventListener('click', (e) => {
+    const b = e.target.closest('.h-buddy');
+    if (b) stepBuddy(b.dataset.call);
   });
   $('buddy-items').addEventListener('click', (e) => {
+    const star = e.target.closest('.buddy-star');
+    if (star && star.dataset.call) {
+      send({ cmd: 'buddy_switch', call: star.dataset.call, on: !buddySwitchOf(star.dataset.call) });
+      return;
+    }
     const b = e.target.closest('.buddy-rm');
     if (b && b.dataset.call) send({ cmd: 'buddy_remove', call: b.dataset.call });
   });

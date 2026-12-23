@@ -806,7 +806,7 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .status-line:empty { display: none; }
 
 /* --- Stationsinfos: Name · Ort · km (F5) ------------------------------- */
-:root { --row-h: 50px; --lh-h: 44px; }
+:root { --row-h: 50px; --lh-h: 48px; }
 /* Display: eigene Zeile unter dem Rufzeichen, feste Höhe auch wenn leer */
 .d-op {
   display: flex; justify-content: center;
@@ -846,7 +846,21 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
   padding: 4px 2px;
   background: var(--panel);
 }
-.buddy-star { flex: none; color: var(--ok); font-size: 15px; line-height: 1; }
+.buddy-star {
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--warn);
+  font-size: 15px;
+  line-height: 28px;
+  cursor: pointer;
+}
+.buddy-star.follow { color: var(--ok); }
+.buddy-star:hover { background: var(--row); }
 .buddy-call { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 13px; }
 .buddy-rm {
   flex: none;
@@ -1291,12 +1305,14 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 /* Historie: Dauer und ☆/★ rechts */
 .h-right { display: inline-flex; align-items: center; gap: 4px; justify-self: end; }
 .h-buddy {
-  width: 28px; height: 28px; padding: 0;
+  min-width: 28px; height: 28px; padding: 0 2px;
   border: 0; border-radius: 50%; background: none;
   color: var(--muted); font-size: 17px; line-height: 28px; cursor: pointer;
 }
 .h-buddy:hover { background: var(--row); }
 .h-buddy.on { color: var(--warn); }
+.h-buddy.follow { color: var(--ok); letter-spacing: -1px; }
+.lh-buddy { flex: none; width: auto; min-width: 24px; height: 22px; font-size: 14px; line-height: 22px; }
 /* Hinweis „Buddy spricht auf TG …“ direkt unter SENDEN (antippen = wechseln) */
 .app .buddy-bar { order: 3; margin: 8px 0 0; }
 .buddy-row:first-child { margin-top: 0; }
@@ -1530,10 +1546,10 @@ html:not([data-skin="original"]) #k-fav-add { white-space: nowrap; }
 #fav-dialog .fav-list { padding: 4px 8px 10px; }
 .fav-list li.fav-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   grid-template-areas:
-    "main main main"
-    "mon edit rm";
+    "main main main main"
+    "mon sw edit rm";
   align-items: center;
   column-gap: 8px;
   row-gap: 6px;
@@ -1571,9 +1587,21 @@ html:not([data-skin="original"]) #k-fav-add { white-space: nowrap; }
 }
 .fav-list .f-mon-wrap input.f-mon { width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .fav-list .f-mon-label { font-size: 14px; }
+.fav-list .f-sw-wrap {
+  grid-area: sw;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.fav-list .f-sw-wrap input.f-sw { width: 18px; height: 18px; margin: 0; cursor: pointer; }
+.fav-list .f-sw-label { font-size: 14px; }
 .fav-list .f-edit { grid-area: edit; }
 .fav-list .f-rm { grid-area: rm; }
 .fav-list li.fav-row:has(.f-edit-box) .f-mon-wrap,
+.fav-list li.fav-row:has(.f-edit-box) .f-sw-wrap,
 .fav-list li.fav-row:has(.f-edit-box) .f-edit,
 .fav-list li.fav-row:has(.f-edit-box) .f-rm { display: none; }
 .fav-list .f-edit,

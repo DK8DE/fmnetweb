@@ -6,6 +6,7 @@
   const MONITOR_MAX = 28;
   let customNames = {};
   let monitorTgs = [];
+  let switchTgs = [];
 
   function currentTg() {
     const el = document.getElementById('d-tg');
@@ -56,6 +57,7 @@
     if (!r.ok) throw new Error('settings');
     const d = await r.json();
     if (Array.isArray(d.monitor_tgs)) monitorTgs = d.monitor_tgs.map(Number);
+    if (Array.isArray(d.favorite_switch_tgs)) switchTgs = d.favorite_switch_tgs.map(Number);
     return Array.isArray(d.favorite_tgs) ? d.favorite_tgs.map(Number) : [];
   }
 
@@ -101,8 +103,15 @@
       mon.splice(mi, 1);
       payload.monitor_tgs = mon;
     }
+    const si = switchTgs.indexOf(tg);
+    if (si >= 0) {
+      const sw = switchTgs.slice();
+      sw.splice(si, 1);
+      payload.favorite_switch_tgs = sw;
+    }
     await postSettings(payload);
     if (payload.monitor_tgs) monitorTgs = payload.monitor_tgs;
+    if (payload.favorite_switch_tgs) switchTgs = payload.favorite_switch_tgs;
     paint(favs);
   }
 
@@ -130,10 +139,28 @@
     for (const li of list.querySelectorAll('li.fav-row')) {
       const main = li.querySelector('button[data-tg]');
       const cb = li.querySelector('.f-mon');
-      if (!main || !cb) continue;
+      const sw = li.querySelector('.f-sw');
+      if (!main) continue;
       const tg = Number(main.dataset.tg);
-      cb.checked = monitorTgs.indexOf(tg) >= 0;
+      if (cb) cb.checked = monitorTgs.indexOf(tg) >= 0;
+      if (sw) sw.checked = switchTgs.indexOf(tg) >= 0;
     }
+  }
+
+  async function setFavoriteSwitch(tg, on) {
+    let list = switchTgs.slice();
+    const i = list.indexOf(tg);
+    if (on) {
+      if (i >= 0) return;
+      list.push(tg);
+      list.sort((a, b) => a - b);
+    } else if (i < 0) {
+      return;
+    } else {
+      list.splice(i, 1);
+    }
+    await postSettings({ favorite_switch_tgs: list });
+    switchTgs = list;
   }
 
   function ensureMonitorCheckbox(li, tg) {
@@ -167,6 +194,43 @@
     const cap = document.createElement('span');
     cap.className = 'f-mon-label';
     cap.textContent = 'Monitor';
+    wrap.appendChild(cap);
+    const edit = li.querySelector('.f-edit');
+    if (edit) li.insertBefore(wrap, edit);
+    else li.appendChild(wrap);
+  }
+
+  function ensureSwitchCheckbox(li, tg) {
+    if (li.querySelector('.f-sw-wrap')) return;
+    const wrap = document.createElement('label');
+    wrap.className = 'f-sw-wrap';
+    wrap.title = t('Bei Aktivität selbst auf diese TG wechseln', 'Switch to this TG when it becomes active');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'f-sw';
+    input.setAttribute('aria-label', t('Sofort wechseln zu TG ', 'Switch immediately to TG ') + tg);
+    input.checked = switchTgs.indexOf(tg) >= 0;
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('change', async (e) => {
+      e.stopPropagation();
+      const want = input.checked;
+      input.disabled = true;
+      try {
+        await setFavoriteSwitch(tg, want);
+        notice(want
+          ? t('TG ' + tg + ' wechselt bei Aktivität sofort.', 'TG ' + tg + ' switches immediately when active.')
+          : t('TG ' + tg + ' wechselt nicht mehr sofort.', 'TG ' + tg + ' no longer switches immediately.'));
+      } catch (err) {
+        input.checked = !want;
+        notice(String(err.message || err));
+      } finally {
+        input.disabled = false;
+      }
+    });
+    wrap.appendChild(input);
+    const cap = document.createElement('span');
+    cap.className = 'f-sw-label';
+    cap.textContent = t('Sofort', 'Auto');
     wrap.appendChild(cap);
     const edit = li.querySelector('.f-edit');
     if (edit) li.insertBefore(wrap, edit);
@@ -378,6 +442,7 @@
       paintFavRow(li);
       const tg = Number(main.dataset.tg);
       ensureMonitorCheckbox(li, tg);
+      ensureSwitchCheckbox(li, tg);
       if (!li.querySelector('.f-edit')) {
         const edit = document.createElement('button');
         edit.type = 'button';
@@ -1494,8 +1559,11 @@
         const s = F.state();
         if (s && Array.isArray(s.monitor)) {
           monitorTgs = s.monitor.map(Number);
-          syncMonChecks();
         }
+        if (s && Array.isArray(s.favorite_switch)) {
+          switchTgs = s.favorite_switch.map(Number);
+        }
+        if (s) syncMonChecks();
       });
     }
     const appRoot = document.querySelector('main.app');

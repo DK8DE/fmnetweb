@@ -15,6 +15,9 @@ def test_defaults_when_missing(tmp_path):
     assert cfg.default_tg == 262
     assert cfg.monitor_tgs == [262]
     assert cfg.favorite_tgs == [262, 20]
+    assert cfg.api_enabled is False
+    assert cfg.api_port == 4242
+    assert cfg.api_require_password is False
 
 
 def test_unknown_keys_ignored(tmp_path):
@@ -49,6 +52,22 @@ def test_validate_ok_keeps_callsign_case_and_parses():
 def test_validate_ports_must_differ():
     cfg, errors = validate({"callsign": "DL1ABC", "web_port": 80, "ca_port": 80})
     assert cfg is None and "web_port" in errors
+    _, errors = validate({"callsign": "DL1ABC", "web_port": 443, "ca_port": 80,
+                          "api_port": 443})
+    assert "api_port" in errors
+    _, errors = validate({"callsign": "DL1ABC", "web_port": 443, "ca_port": 80,
+                          "api_port": 80})
+    assert "api_port" in errors
+
+
+def test_load_old_file_without_api_fields(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text('{"callsign": "DL1ABC", "web_port": 443, "ca_port": 80}',
+                 encoding="utf-8")
+    cfg = load(p)
+    assert cfg.api_enabled is False
+    assert cfg.api_port == 4242
+    assert cfg.api_require_password is False
 
 
 def test_validate_bad_callsign_and_ranges():
@@ -309,10 +328,13 @@ def test_public_dict_contains_new_fields():
                            aprs_enabled=True))
     for k in ("lat", "lon", "locator", "qth", "sysop", "website", "aprs_enabled",
               "aprs_callsign", "aprs_interval_min", "aprs_comment", "aprs_symbol",
-              "aprs_server", "sstv_auto_rx"):
+              "aprs_server", "sstv_auto_rx", "api_enabled", "api_port",
+              "api_require_password"):
         assert k in d, k
     assert d["aprs_enabled"] is True
     assert d["sstv_auto_rx"] is True
+    assert d["api_enabled"] is False
+    assert d["api_port"] == 4242
 
 
 # --- Rufzeichen-Schreibweise bleibt unverändert ---------------------------------
@@ -466,3 +488,30 @@ def test_buddies_validation(tmp_path):
     p = tmp_path / "c.json"
     save(cfg, p)
     assert load(p).buddies == ["DL2XYZ", "DO7XY-APP"]
+    assert load(p).buddy_switch == []
+    assert load(p).favorite_switch_tgs == []
+
+
+def test_switch_lists_subset_and_old_file(tmp_path):
+    cfg, errors = validate({
+        "callsign": "DL1ABC",
+        "buddies": "DL2XYZ, DO7XY",
+        "buddy_switch": "DL2XYZ, DL9ZZZ",
+        "favorite_tgs": [262, 91],
+        "favorite_switch_tgs": [91, 20],
+    })
+    assert not errors
+    assert cfg.buddy_switch == ["DL2XYZ"]
+    assert cfg.favorite_switch_tgs == [91]
+    p = tmp_path / "old.json"
+    p.write_text('{"callsign": "DL1ABC", "buddies": ["DL2XYZ"], "favorite_tgs": [262]}',
+                 encoding="utf-8")
+    old = load(p)
+    assert old.buddies == ["DL2XYZ"]
+    assert old.buddy_switch == []
+    assert old.favorite_tgs == [262]
+    assert old.favorite_switch_tgs == []
+    merged, errors = merge_form(old, {"buddies": "DO7XY"})
+    assert not errors
+    assert merged.buddies == ["DO7XY"]
+    assert merged.buddy_switch == []

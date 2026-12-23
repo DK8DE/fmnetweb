@@ -10,7 +10,7 @@
     'scan_hold_s', 'max_tx_s', 'rx_buffer_ms', 'lat', 'lon', 'locator', 'qth',
     'sysop', 'website', 'aprs_callsign', 'aprs_interval_min', 'aprs_comment',
     'aprs_symbol', 'aprs_server', 'web_port', 'ca_port',
-    'live_server', 'dashboard_url'];
+    'live_server', 'dashboard_url', 'api_port'];
   // Fehlerschlüssel des Dienstes -> Eingabefeld
   const FIELD_OF = { servers: 'server1' };
 
@@ -159,6 +159,8 @@
       for (const k of TEXT) $(k).value = listText(data[k]);
       $('aprs_enabled').checked = !!data.aprs_enabled;
       $('sstv_auto_rx').checked = data.sstv_auto_rx !== false;
+      $('api_enabled').checked = !!data.api_enabled;
+      $('api_require_password').checked = !!data.api_require_password;
       updateAprsPlaceholder();
       showAprsStatus(data.aprs_status);
       $('auth_key').value = '';
@@ -191,6 +193,8 @@
     for (const k of TEXT) data[k] = $(k).value.trim();
     data.aprs_enabled = $('aprs_enabled').checked;
     data.sstv_auto_rx = $('sstv_auto_rx').checked;
+    data.api_enabled = $('api_enabled').checked;
+    data.api_require_password = $('api_require_password').checked;
     const key = $('auth_key').value;
     if (key.trim()) data.auth_key = key;
     if ($('web_password_clear').checked) data.web_password_clear = true;

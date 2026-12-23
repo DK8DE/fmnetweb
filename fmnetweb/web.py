@@ -27,6 +27,7 @@ from . import __version__
 from . import config as C
 from . import network as N
 from . import power as P
+from .api_tcp import ApiTcpServer
 from .app import put_bounded
 
 log = logging.getLogger(__name__)
@@ -561,6 +562,7 @@ def make_app(station: Any, cfg: C.Config, *,
             return web.json_response(
                 {"ok": False, "errors": {"_": "Speichern fehlgeschlagen: %s" % exc}},
                 status=500)
+        await api_tcp.sync()
         body: dict = {"ok": True}
         if new.web_port != running_ports[0]:
             host = request.url.host or "localhost"
@@ -675,7 +677,17 @@ def make_app(station: Any, cfg: C.Config, *,
         for ws in list(sockets):
             await ws.close(message=b"Dienst wird beendet")
 
+    api_tcp = ApiTcpServer(station)
+
+    async def on_startup(app: web.Application) -> None:
+        await api_tcp.sync()
+
+    async def on_cleanup(app: web.Application) -> None:
+        await api_tcp.stop()
+
     app = web.Application(middlewares=[auth_mw])
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
     app.router.add_get("/login", login_get)
     app.router.add_post("/login", login_post)
     app.router.add_get("/", page("index.html"))

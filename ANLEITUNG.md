@@ -125,6 +125,13 @@ Oben auf der Seite zeigt die Systemüberwachung die CPU-Belastung, die CPU-Tempe
 - Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
 - Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
+**Audio-API**
+
+- TCP-Schnittstelle: Standardmäßig aus. Eingeschaltet können andere Programme im Netz die aktuelle TG abfragen und setzen und Ton empfangen oder senden. API und Oberfläche teilen dieselbe Anmeldung und dieselbe TG.
+- API-Port: Vorgabe 4242. Die Änderung gilt ohne Neustart der Weboberfläche.
+- Passwort: Wenn ein Web-Passwort gesetzt ist, kann die API dasselbe Passwort verlangen.
+- Protokoll und Beispiele: [docs/AUDIO-API.md](docs/AUDIO-API.md).
+
 **Oberfläche**
 
 - Skin: „Original“ oder die Farb-Skins „Grün“, „Blau“ und „Orange“. Die Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen.

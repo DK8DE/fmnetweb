@@ -49,7 +49,11 @@ class Config:
     default_tg: int = 262
     monitor_tgs: List[int] = field(default_factory=lambda: [262])
     favorite_tgs: List[int] = field(default_factory=lambda: [262, 20])
+    # Favoriten mit Haken „Sofort“: bei Aktivität selbst dorthin wechseln
+    favorite_switch_tgs: List[int] = field(default_factory=list)
     buddies: List[str] = field(default_factory=list)  # Rufzeichen; Hinweis, wenn sie sprechen
+    # Buddys mit zwei Sternen: bei Aktivität selbst auf deren TG wechseln
+    buddy_switch: List[str] = field(default_factory=list)
     scan_hold_s: int = 20
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs
     sstv_capture: bool = False  # Rohmitschnitt des SSTV-Empfangs (nur per Konfigdatei)
@@ -75,6 +79,11 @@ class Config:
     web_port: int = 443
     ca_port: int = 80
     web_password_hash: str = ""
+    # TCP-Audio-API für andere Software im Netz. Vorgabe aus.
+    api_enabled: bool = False
+    api_port: int = 4242
+    # Wenn gesetzt und ein Web-Passwort existiert, verlangt die API dasselbe Passwort
+    api_require_password: bool = False
     # Rufzeichen bei der Update-Prüfung an df6ax.de mitsenden (update.sh liest es)
     update_send_callsign: bool = True
     # Server des FM-Funknetzes (Experten)
@@ -437,7 +446,9 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("default_tg", lambda v: _to_int(v, 1, _TG_MAX, "Standard-Talkgroup"))
     run("monitor_tgs", _to_monitor_tgs)
     run("favorite_tgs", lambda v: _to_tg_list(v, "Favoriten"))
+    run("favorite_switch_tgs", lambda v: _to_tg_list(v, "Sofort-Favoriten"))
     run("buddies", _to_call_list)
+    run("buddy_switch", _to_call_list)
     run("scan_hold_s", lambda v: _to_int(v, 3, 600, "Scan-Haltezeit"))
     run("scan_net", _truthy)
     run("sstv_capture", _truthy)
@@ -447,6 +458,9 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("rx_buffer_ms", lambda v: _to_int(v, 40, 500, "Empfangspuffer"))
     run("web_port", lambda v: _to_int(v, 1, 65535, "Web-Port"))
     run("ca_port", lambda v: _to_int(v, 1, 65535, "Zertifikats-Port"))
+    run("api_enabled", _truthy)
+    run("api_port", lambda v: _to_int(v, 1, 65535, "API-Port"))
+    run("api_require_password", _truthy)
     run("auth_key", lambda v: _to_str(v, 256, "Auth-Key"))
     run("locator", _to_locator)
     run("lat", lambda v: _to_coord(v, 90, "Breitengrad"))
@@ -508,9 +522,20 @@ def _build(data: Dict[str, Any], password_hash: str,
     if ("web_port" not in errors and "ca_port" not in errors
             and vals["web_port"] == vals["ca_port"]):
         errors["web_port"] = "Web-Port und Zertifikats-Port müssen verschieden sein."
+    if ("api_port" not in errors and "web_port" not in errors
+            and vals["api_port"] == vals["web_port"]):
+        errors["api_port"] = "API-Port und Web-Port müssen verschieden sein."
+    if ("api_port" not in errors and "ca_port" not in errors
+            and vals["api_port"] == vals["ca_port"]):
+        errors["api_port"] = "API-Port und Zertifikats-Port müssen verschieden sein."
 
     if errors:
         return None, errors
+    # Wechsel-Listen sind Teilmengen: entfernte Buddys und Favoriten fallen mit heraus.
+    favs = set(vals["favorite_tgs"])
+    vals["favorite_switch_tgs"] = [t for t in vals["favorite_switch_tgs"] if t in favs]
+    buddies = set(vals["buddies"])
+    vals["buddy_switch"] = [c for c in vals["buddy_switch"] if c in buddies]
     vals["web_password_hash"] = password_hash
     return Config(**vals), {}
 

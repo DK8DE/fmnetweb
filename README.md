@@ -57,7 +57,7 @@ Zum Testen bitte TG 9990 (Echotest) oder TG 20 (Test Area) benutzen, nicht TG 26
 
 ## Anleitung
 
-Einrichtung, Bedienung, Fehlerbehebung und Updates stehen in der **[Anleitung](ANLEITUNG.md)** ([PDF](docs/anleitung.pdf)).
+Einrichtung, Bedienung, Fehlerbehebung und Updates stehen in der **[Anleitung](ANLEITUNG.md)** ([PDF](docs/anleitung.pdf)). Die TCP-Schnittstelle für TG und Audiostream ist in **[docs/AUDIO-API.md](docs/AUDIO-API.md)** beschrieben.
 
 **Datenschutz:** Bei der täglichen Update-Prüfung überträgt FMNetWeb die Softwareversion, eine anonyme Geräte-ID und das Rufzeichen an df6ax.de. Das Rufzeichen lässt sich in den Einstellungen abschalten.
 

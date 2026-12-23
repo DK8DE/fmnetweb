@@ -38,6 +38,8 @@ SSTV_TGS = (26599, 265990)  # SSTV-Bilder nur auf diesen TGs
 assert len(SSTV_TGS) == C.MONITOR_TGS_RESERVED  # zählen zu den 30 Monitor-TGs
 SSTV_AUTO_IDLE_S = 120.0  # nach so langer Pause ohne eigenes Senden darf SSTV die TG holen
 SSTV_AUTO_TAIL_S = 2.0    # nach dem Durchgang kurz auf der SSTV-TG bleiben
+FOLLOW_IDLE_S = 120.0     # auf einer Favoriten-TG erst nach dieser Pause selbst wechseln
+FOLLOW_TAIL_S = 2.0       # nach dem Durchgang kurz auf der Ziel-TG bleiben
 TXT_SSTV_TG = "SSTV nur auf TG 26599 oder 265990"
 TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %s"
 
@@ -112,9 +114,15 @@ class Station:
         self._sstv_auto: Optional[Tuple[Optional[int], bool, int]] = None
         self._sstv_auto_task: Optional[asyncio.Task] = None
         self._last_own_tx: Optional[float] = None  # monotonic: Ende der letzten eigenen Sendung
+        # Automatischer Wechsel zu Zwei-Sterne-Buddy oder Sofort-Favorit
+        self._follow: Optional[Tuple[Optional[int], bool, int]] = None
+        self._follow_task: Optional[asyncio.Task] = None
         # Reflektor-Verbindung (Ein/Aus-Knopf in der Kopfzeile, nur bis zum Neustart)
         self.link_enabled = True
         self._link_lock = asyncio.Lock()
+        # TCP-Audio-API: Empfangszuhörer und gehaltene Streams (SSTV weicht dann)
+        self._api_listeners: List[Callable[[bytes], None]] = []
+        self._api_streams = 0
 
     # --- Lebenszyklus ---------------------------------------------------
     async def start(self) -> None:
@@ -128,6 +136,7 @@ class Station:
                        loop.create_task(self._names_loop())]
 
     async def stop(self) -> None:
+        self._follow_keep()
         tasks, self._tasks = self._tasks, []
         for t in tasks:
             t.cancel()
@@ -326,11 +335,13 @@ class Station:
             "scan": self.scanner.status(),
             "monitor": list(self.cfg.monitor_tgs),
             "favorites": list(self.cfg.favorite_tgs),
+            "favorite_switch": list(self.cfg.favorite_switch_tgs),
             # Namen der Favoriten- und Monitor-TGs (Favoriten-Fenster, Monitor-Liste)
             "tg_names": {str(t): n for t in dict.fromkeys(
                 list(self.cfg.favorite_tgs) + list(self.cfg.monitor_tgs))
                 if (n := self.tgnames.name(t))},
             "buddies": list(self.cfg.buddies),
+            "buddy_switch": list(self.cfg.buddy_switch),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
             "aprs": self.aprs.status(),
             "tg_count": len(self._tg_calls(tg)),
@@ -413,6 +424,7 @@ class Station:
         self._send_all({"type": "active", "items": self._named(items)})
         tgs = [e["tg"] for e in items if isinstance(e, dict) and _is_int(e.get("tg"))]
         self.scanner.set_net_active(tgs, self.reflector.current_tg)
+        self._follow_consider(items)
 
     def _tglist(self) -> Dict[str, Any]:
         """Alle TGs mit Namen für das Band (Scanner-Anzeige)."""
@@ -447,6 +459,11 @@ class Station:
                 if cap_tg in SSTV_TGS:
                     self.sstv_bg.feed(raw, cap_tg, self._talkers.get(cap_tg, ""))
                 self._send_all(raw)
+                for listen in list(self._api_listeners):
+                    try:
+                        listen(raw)
+                    except Exception:
+                        log.exception("Audio-API konnte Empfangston nicht annehmen")
             return
         if name == "talker_start":
             tg = data.get("tg")
@@ -475,6 +492,7 @@ class Station:
                 self._sstv_auto_end(tg)
                 if tg in SSTV_TGS:
                     self._sstv_auto_follow()
+                self._follow_maybe_return(tg)
         elif name == "state":
             if data.get("state") != CONNECTED:
                 self._rx_open.clear()  # Abbruch: kein talker_stop mehr zu erwarten
@@ -518,6 +536,7 @@ class Station:
 
     def _on_tx_stop(self, reason: str) -> None:
         self._last_own_tx = self._clock()
+        self._follow_keep()  # selbst gesprochen: auf der Ziel-TG bleiben
         self.reflector.end_tx()
         self.reflector.set_tx_profile("voice")
         if reason != RELEASED:
@@ -525,9 +544,12 @@ class Station:
         self._broadcast_state()
 
     # --- Befehle --------------------------------------------------------
-    def _select(self, tg: int, broadcast: bool = True) -> None:
+    def _select(self, tg: int, broadcast: bool = True, follow: bool = False) -> None:
         if self._sstv_auto is not None and tg != self._sstv_auto[2]:
             self._sstv_auto_cancel(reset_decoder=True)
+        if (not follow and self._follow is not None
+                and tg != self._follow[2]):
+            self._follow_keep()  # von Hand gewechselt: nicht zurück
         old = self.reflector.current_tg
         tx = self.txguard
         if (tx.owner is not None and tg != old
@@ -581,8 +603,9 @@ class Station:
                 if len(buddies) >= C.BUDDIES_MAX:
                     return "Höchstens %d Buddys." % C.BUDDIES_MAX
                 buddies.append(call)
-            if buddies != self.cfg.buddies:
-                new = dataclasses.replace(self.cfg, buddies=buddies)
+            switches = [b for b in self.cfg.buddy_switch if b in buddies]
+            if buddies != self.cfg.buddies or switches != self.cfg.buddy_switch:
+                new = dataclasses.replace(self.cfg, buddies=buddies, buddy_switch=switches)
                 try:
                     C.save(new, self.cfg_path)
                 except OSError as exc:
@@ -590,6 +613,31 @@ class Station:
                     return "Speichern fehlgeschlagen"
                 self.cfg = new
                 self._broadcast_state()
+                self._follow_consider(self.activity.active())
+            return None
+        if cmd == "buddy_switch":
+            try:
+                call = C.to_buddy(msg.get("call"))
+            except ValueError as exc:
+                return str(exc)
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                return "Ungültige Nachricht"
+            if call not in self.cfg.buddies:
+                return "Rufzeichen ist kein Buddy"
+            switches = [b for b in self.cfg.buddy_switch if b != call]
+            if on:
+                switches.append(call)
+            if switches != self.cfg.buddy_switch:
+                new = dataclasses.replace(self.cfg, buddy_switch=switches)
+                try:
+                    C.save(new, self.cfg_path)
+                except OSError as exc:
+                    log.error("Buddy-Stufe nicht speicherbar: %s", exc)
+                    return "Speichern fehlgeschlagen"
+                self.cfg = new
+                self._broadcast_state()
+                self._follow_consider(self.activity.active())
             return None
         if cmd == "tg_stations":
             tg = self.reflector.current_tg
@@ -711,7 +759,7 @@ class Station:
         und zwischen TG 26599 und 265990. Nach dem Durchgang zurück zur
         vorherigen TG bzw. zum Suchlauf."""
         if (tg not in SSTV_TGS or not self.cfg.sstv_auto_rx
-                or not self._sstv_idle_ok()):
+                or not self._sstv_idle_ok() or self._api_streams):
             return
         if self._sstv_auto is not None:
             if self._sstv_auto[2] == tg:
@@ -783,7 +831,141 @@ class Station:
         self._broadcast_state()
         self._sstv_auto_follow()
 
+    def _follow_keep(self) -> None:
+        """Automatischen Rückweg aufgeben und auf der aktuellen TG bleiben."""
+        task, self._follow_task = self._follow_task, None
+        self._follow = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _follow_idle_ok(self) -> bool:
+        """True, wenn länger als FOLLOW_IDLE_S nicht selbst gesprochen wurde."""
+        if self.txguard.active:
+            return False
+        if self._last_own_tx is None:
+            return True
+        return self._clock() - self._last_own_tx >= FOLLOW_IDLE_S
+
+    def _follow_may_leave(self) -> bool:
+        if self.txguard.active or not self.link_enabled:
+            return False
+        if self._sstv_auto is not None or self._sstv_clients:
+            return False
+        cur = self.reflector.current_tg
+        if cur in self.cfg.favorite_tgs:
+            return self._follow_idle_ok()
+        return True
+
+    @staticmethod
+    def _buddy_entry(call: str, buddies: List[str]) -> str:
+        c = call.upper()
+        base = c.split("-", 1)[0]
+        for b in buddies:
+            if b == c or ("-" not in b and b == base):
+                return b
+        return ""
+
+    def _follow_pick(self, items: List[dict]) -> Optional[Tuple[int, str, str]]:
+        """Ziel-TG, Rufzeichen und Art ('buddy' oder 'fav'), sonst None."""
+        cur = self.reflector.current_tg
+        own = (self.cfg.callsign or "").upper().split("-", 1)[0]
+        buddy_hits: List[Tuple[float, int, str]] = []
+        fav_hits: List[Tuple[float, int, str]] = []
+        switch_tgs = set(self.cfg.favorite_switch_tgs)
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            tg, call = it.get("tg"), it.get("call")
+            if not _is_int(tg) or tg == cur or tg in SSTV_TGS:
+                continue
+            if not isinstance(call, str) or not call:
+                continue
+            if call.upper().split("-", 1)[0] == own:
+                continue
+            ended = self._talk_end.get(tg)
+            since = it.get("since") if _is_num(it.get("since")) else 0.0
+            if ended is not None and since <= ended:
+                continue
+            if self._buddy_entry(call, self.cfg.buddy_switch):
+                buddy_hits.append((since, tg, call))
+            elif tg in switch_tgs:
+                fav_hits.append((since, tg, call))
+        pool = buddy_hits or fav_hits
+        if not pool:
+            return None
+        pool.sort(key=lambda h: h[0])
+        since, tg, call = pool[0]
+        kind = "buddy" if buddy_hits else "fav"
+        return tg, call, kind
+
+    def _follow_busy(self, tg: int) -> bool:
+        if tg in self._talkers:
+            return True
+        return self._active_on(tg) is not None
+
+    def _follow_consider(self, items: List[dict]) -> None:
+        if self._follow is not None:
+            if self._follow_busy(self._follow[2]):
+                return
+            self._follow_maybe_return(self._follow[2])
+            return
+        if not self._follow_may_leave():
+            return
+        pick = self._follow_pick(items)
+        if pick is None:
+            return
+        tg, call, kind = pick
+        prev = self.reflector.current_tg
+        scan = self._scanning()
+        self._follow = (prev, scan, tg)
+        self._select(tg, follow=True)
+        if kind == "buddy":
+            self.notice("%s spricht auf TG %d – gewechselt" % (call, tg))
+        else:
+            self.notice("Auf TG %d spricht %s – gewechselt" % (tg, call))
+
+    def _follow_maybe_return(self, tg: int) -> None:
+        if self._follow is None or self._follow[2] != tg:
+            return
+        if self._follow_busy(tg):
+            return
+        task, self._follow_task = self._follow_task, None
+        if task is not None and not task.done():
+            task.cancel()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._follow_restore()
+            return
+        self._follow_task = loop.create_task(self._follow_restore_later())
+
+    async def _follow_restore_later(self) -> None:
+        try:
+            await asyncio.sleep(FOLLOW_TAIL_S)
+        except asyncio.CancelledError:
+            return
+        self._follow_restore()
+
+    def _follow_restore(self) -> None:
+        follow, self._follow = self._follow, None
+        self._follow_task = None
+        if follow is None:
+            return
+        prev, scan, tg = follow
+        if self._follow_busy(tg):
+            self._follow = follow
+            return
+        if self.reflector.current_tg == tg and prev is not None and prev != tg:
+            self._select(prev, broadcast=False, follow=True)
+        if scan:
+            self.scanner.set_enabled(True)
+            self.scanner.tick(self.reflector.current_tg)
+        self._broadcast_state()
+        self._follow_consider(self.activity.active())
+
     def _ptt_on(self, client_id: str, sstv: bool = False) -> Optional[str]:
+        if self._follow is not None:
+            self._follow_keep()
         if self._sstv_auto is not None:
             auto = self._sstv_auto
             self._sstv_auto_cancel(reset_decoder=True)
@@ -831,6 +1013,67 @@ class Station:
         self.txguard.audio(client_id)
         self.reflector.send_audio(bytes(pcm))
 
+    # --- TCP-Audio-API --------------------------------------------------
+    def api_listen(self, callback: Callable[[bytes], None]) -> None:
+        if callback not in self._api_listeners:
+            self._api_listeners.append(callback)
+
+    def api_unlisten(self, callback: Callable[[bytes], None]) -> None:
+        if callback in self._api_listeners:
+            self._api_listeners.remove(callback)
+
+    def api_status(self) -> Dict[str, Any]:
+        tg = self.reflector.current_tg
+        talker = self._talker()
+        return {
+            "tg": tg,
+            "tg_name": self.tgnames.name(tg) if tg else "",
+            "talker": (talker or {}).get("call") or "",
+            "state": self.reflector.state,
+            "link": self.link_enabled,
+        }
+
+    def api_set_tg(self, tg: Any) -> Optional[str]:
+        if not _is_int(tg) or not 0 <= tg <= TG_MAX:
+            return "Ungültige Talkgroup"
+        self._select(tg)
+        return None
+
+    def api_stream(self, on: bool) -> None:
+        """API-Stream halten: SSTV-Automatik weicht und schaltet nicht um."""
+        if on:
+            self._api_streams += 1
+            self._api_interrupt_sstv()
+        elif self._api_streams:
+            self._api_streams -= 1
+
+    def _api_interrupt_sstv(self) -> None:
+        if self._sstv_auto is None:
+            return
+        auto = self._sstv_auto
+        self._sstv_auto_cancel(reset_decoder=True)
+        if auto is not None and self.reflector.current_tg == auto[2]:
+            prev, scan, _tg = auto
+            if prev is not None and prev != self.reflector.current_tg:
+                self._select(prev, broadcast=False)
+            if scan:
+                self.scanner.set_enabled(True)
+                self.scanner.tick(self.reflector.current_tg)
+        self._broadcast_state()
+
+    def api_ptt(self, owner: str, on: bool) -> Optional[str]:
+        if on:
+            return self._ptt_on(owner)
+        self.txguard.stop(owner)
+        self._broadcast_state()
+        return None
+
+    def api_audio(self, owner: str, pcm: bytes) -> None:
+        self.mic_audio(owner, pcm)
+
+    def api_drop(self, owner: str) -> None:
+        self.txguard.owner_gone(owner)
+
     # --- Konfiguration --------------------------------------------------
     def _apply_endpoints(self, cfg: C.Config) -> bool:
         """Serveradressen an die Dienste; True, wenn NetActivity neu starten muss."""
@@ -865,6 +1108,7 @@ class Station:
         if self._apply_endpoints(cfg):
             await self.activity.stop()
             await self.activity.start()
+        self._follow_consider(self.activity.active())
         if not cfg.sstv_auto_rx and self._sstv_auto is not None:
             auto = self._sstv_auto
             self._sstv_auto_cancel(reset_decoder=True)

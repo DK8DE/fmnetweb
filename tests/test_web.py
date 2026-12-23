@@ -1000,10 +1000,12 @@ async def test_settings_get_contains_new_fields_and_aprs_status(env):
     d = await r.json()
     for k in ("lat", "lon", "website", "aprs_enabled", "aprs_callsign",
               "aprs_interval_min", "aprs_comment", "aprs_symbol", "aprs_server",
-              "sstv_auto_rx"):
+              "sstv_auto_rx", "api_enabled", "api_port", "api_require_password"):
         assert k in d, k
     assert d["aprs_status"] == {"enabled": False, "last_ok_ts": None, "last_error": ""}
     assert d["sstv_auto_rx"] is True
+    assert d["api_enabled"] is False
+    assert d["api_port"] == 4242
 
 
 async def test_settings_aprs_errors_per_field(env):
@@ -1425,6 +1427,96 @@ async def test_ws_buddy_add_and_remove(env):
     await ws.send_json({"cmd": "buddy_remove", "call": "DL7QQ"})
     st = await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
     assert C.load(env.cfg_path).buddies == []
+    await ws.close()
+
+
+def _active(env, items):
+    env.station.activity.items = list(items)
+    env.station.activity.on_change(list(items))
+
+
+async def test_buddy_one_star_does_not_switch(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "select_tg", "tg": 50})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 50)
+    await ws.send_json({"cmd": "buddy_add", "call": "DL7QQ"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == ["DL7QQ"])
+    _active(env, [{"tg": 91, "call": "DL7QQ", "since": 7.0}])
+    await asyncio.sleep(0.05)
+    assert env.refl.current_tg == 50
+    await ws.close()
+
+
+async def test_buddy_two_stars_switch_and_return(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.FOLLOW_TAIL_S", 0.05)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "select_tg", "tg": 50})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 50)
+    await ws.send_json({"cmd": "buddy_add", "call": "DL7QQ"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == ["DL7QQ"])
+    await ws.send_json({"cmd": "buddy_switch", "call": "DL7QQ", "on": True})
+    st = await recv_json(ws, lambda d: is_state(d) and d.get("buddy_switch") == ["DL7QQ"])
+    assert st["tg"] == 50
+    _active(env, [{"tg": 91, "call": "DL7QQ-L", "since": 7.0}])
+    assert await wait_for(lambda: env.refl.current_tg == 91)
+    _active(env, [])
+    assert await wait_for(lambda: env.refl.current_tg == 50)
+    await ws.close()
+
+
+async def test_buddy_switch_waits_on_favorite_after_own_tx(env):
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    assert env.refl.current_tg == 262
+    await ws.send_json({"cmd": "buddy_add", "call": "DL7QQ"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == ["DL7QQ"])
+    await ws.send_json({"cmd": "buddy_switch", "call": "DL7QQ", "on": True})
+    await recv_json(ws, lambda d: is_state(d) and d.get("buddy_switch") == ["DL7QQ"])
+    env.station._last_own_tx = env.station._clock()
+    _active(env, [{"tg": 91, "call": "DL7QQ", "since": 7.0}])
+    await asyncio.sleep(0.05)
+    assert env.refl.current_tg == 262
+    env.clock.t += 121
+    _active(env, [{"tg": 91, "call": "DL7QQ", "since": 8.0}])
+    assert await wait_for(lambda: env.refl.current_tg == 91)
+    await ws.close()
+
+
+async def test_favorite_switch_returns_unless_manual_or_tx(env, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.FOLLOW_TAIL_S", 0.05)
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    r = await env.client.post("/api/settings", json={"favorite_switch_tgs": [91]},
+                              headers=env.auth)
+    assert r.status == 200
+    await ws.send_json({"cmd": "select_tg", "tg": 50})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 50)
+    _active(env, [{"tg": 91, "call": "DL3AAA", "since": 7.0}])
+    assert await wait_for(lambda: env.refl.current_tg == 91)
+    _active(env, [])
+    assert await wait_for(lambda: env.refl.current_tg == 50)
+
+    _active(env, [{"tg": 91, "call": "DL3AAA", "since": 9.0}])
+    assert await wait_for(lambda: env.refl.current_tg == 91)
+    await ws.send_json({"cmd": "select_tg", "tg": 20})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 20)
+    _active(env, [])
+    await asyncio.sleep(0.12)
+    assert env.refl.current_tg == 20
+
+    await ws.send_json({"cmd": "select_tg", "tg": 50})
+    await recv_json(ws, lambda d: is_state(d) and d["tg"] == 50)
+    _active(env, [{"tg": 91, "call": "DL3AAA", "since": 11.0}])
+    assert await wait_for(lambda: env.refl.current_tg == 91)
+    await ws.send_json({"cmd": "ptt", "on": True})
+    await recv_json(ws, lambda d: is_state(d) and d["tx"]["active"])
+    await ws.send_json({"cmd": "ptt", "on": False})
+    await recv_json(ws, lambda d: is_state(d) and not d["tx"]["active"])
+    _active(env, [])
+    await asyncio.sleep(0.12)
+    assert env.refl.current_tg == 91
     await ws.close()
 
 
