@@ -1000,10 +1000,13 @@ async def test_settings_get_contains_new_fields_and_aprs_status(env):
     d = await r.json()
     for k in ("lat", "lon", "website", "aprs_enabled", "aprs_callsign",
               "aprs_interval_min", "aprs_comment", "aprs_symbol", "aprs_server",
-              "sstv_auto_rx", "api_enabled", "api_port", "api_require_password"):
+              "sstv_auto_rx", "sstv_auto_rx_closed", "idle_s", "api_enabled",
+              "api_port", "api_require_password"):
         assert k in d, k
     assert d["aprs_status"] == {"enabled": False, "last_ok_ts": None, "last_error": ""}
     assert d["sstv_auto_rx"] is True
+    assert d["sstv_auto_rx_closed"] is True
+    assert d["idle_s"] == 120
     assert d["api_enabled"] is False
     assert d["api_port"] == 4242
 
@@ -1566,6 +1569,11 @@ def test_settings_has_network():
     for ident in ("network", "net-iface", "net-method", "net-address", "net-gateway", "net-dns1", "net-apply", "net-scan", "net-connect", "net-link"):
         assert 'id="%s"' % ident in html
     assert html.index('class="expert"') < html.index('id="network"')
+    layout = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings_layout.js").read_text(encoding="utf-8")
+    assert layout.index("getElementById('network')") < layout.index("details.expert")
+    assert "getElementById('api_port')" in layout
+    assert layout.index("getElementById('rc-title')") < layout.index("getElementById('api_port')")
+    assert "right.appendChild(apiCard)" in layout
 
 
 def test_settings_has_sstv_cleanup():
@@ -1623,6 +1631,19 @@ async def test_system_api(env):
     assert data["disk_total"] > 0
     assert 0 <= data["disk_used"] <= data["disk_total"]
     assert 0 <= data["disk_percent"] <= 100
+
+
+def test_index_volume_dialog_has_level_meters():
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    dialog = html[html.index('id="vol-dialog"'):html.index('id="tg-dialog"')]
+    assert 'id="vol-rx"' in dialog
+    assert 'id="vol-mic"' in dialog
+    assert dialog.index('id="vol-mic"') < dialog.index('id="vol-rx-meter"') < dialog.index('id="vol-mic-meter"')
+    assert 'aria-label="Empfangspegel"' in dialog
+    assert 'aria-label="Mikrofonpegel"' in dialog
+    app = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
+    assert "paintVolMeters()" in app
+    assert "ensureMic();" in app[app.index("function setupVolDialog"):app.index("function savedVol")]
 
 
 def test_index_has_sstv_gallery_lightbox():
@@ -1787,6 +1808,9 @@ def test_all_pages_load_i18n_and_flags():
     assert "'Verbunden mit %s': 'Connected to %s'" in js
     assert "['de', 'German']" in js
     assert "['en', 'English']" in js
+    assert "data-lang" in js
+    assert "/api/lang" in js
+    assert 'id="sstv_auto_rx_closed"' in settings
 
 
 async def test_custom_tg_names_roundtrip(env):
@@ -1817,21 +1841,21 @@ async def test_custom_tg_names_rejects_bad_input(env):
     assert r.status == 400
 
 
-async def test_skins_default_carbon_and_switch(env):
+async def test_skins_default_standard_and_switch(env):
     await env.login()
     r = await env.client.get("/api/skins", headers=env.auth)
     assert r.status == 200
     d = await r.json()
     assert d["ok"] is True
-    assert d["active"] == "carbon"
+    assert d["active"] == "standard"
     assert [s["id"] for s in d["skins"]] == [
-        "carbon", "carbongreen", "carbonred", "deepocean", "arctic", "emerald", "violet", "crimson"]
-    assert [s["name"] for s in d["skins"][:3]] == ["Carbon Yellow", "Carbon Green", "Carbon Red"]
+        "standard", "carbon", "carbongreen", "carbonred", "deepocean", "arctic", "emerald", "violet", "crimson"]
+    assert [s["name"] for s in d["skins"][:3]] == ["Standard", "Carbon Yellow", "Carbon Green"]
     page = await (await env.client.get("/", headers=env.auth)).text()
-    assert 'data-skin="carbon"' in page
-    assert "/static/skins/carbon/skin.css" in page
-    assert "/static/layout.js" in page
-    assert "/static/extras.js" not in page
+    assert 'data-skin="standard"' in page
+    assert "/static/skins/standard/skin.css" in page
+    assert "/static/extras.js" in page
+    assert "/static/layout.js" not in page
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "arctic"})
     assert r.status == 200
     assert (await r.json())["active"] == "arctic"
@@ -1842,12 +1866,115 @@ async def test_skins_default_carbon_and_switch(env):
     settings = await (await env.client.get("/settings", headers=env.auth)).text()
     assert 'id="skin_id"' in settings
     assert "/static/settings_layout.js" in settings
+    r = await env.client.post("/api/skins", headers=env.auth, json={"id": "standard"})
+    assert r.status == 200
+    page = await (await env.client.get("/", headers=env.auth)).text()
+    assert 'data-skin="standard"' in page
+    assert "/static/skins/standard/skin.css" in page
+    assert "/static/extras.js" in page
+    assert "/static/layout.js" not in page
+    settings = await (await env.client.get("/settings", headers=env.auth)).text()
+    assert "/static/settings_skin.js" in settings
+    assert "/static/settings_layout.js" not in settings
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "pink"})
     assert r.status == 400
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "orange"})
     assert r.status == 400
     r = await env.client.post("/api/skins", headers=env.auth, json={"id": "original"})
     assert r.status == 400
+
+
+def test_skin_css_keeps_only_colors():
+    static = Path(__file__).resolve().parent.parent / "fmnetweb" / "static"
+    style = (static / "style.css").read_text(encoding="utf-8")
+    assert 'html[data-skin]:not([data-skin="standard"]) .ptt {' in style
+    assert 'html[data-skin]:not([data-skin="standard"]) .band-card.band-wide .skin-ctrl-toolbar #k-scan.skin-k-scan-hidden' in style
+    assert "html[data-skin] .ptt {" not in style
+    skins = static / "skins"
+    bodies = []
+    for skin_css in sorted(skins.glob("*/skin.css")):
+        text = skin_css.read_text(encoding="utf-8")
+        assert ":root {" in text, skin_css.parent.name
+        assert ".ptt" not in text, skin_css.parent.name
+        assert "skin-settings" not in text, skin_css.parent.name
+        bodies.append(skin_css.parent.name)
+    assert bodies == [
+        "arctic", "carbon", "carbongreen", "carbonred",
+        "crimson", "deepocean", "emerald", "standard", "violet"]
+    carbon = (skins / "carbon" / "skin.css").read_text(encoding="utf-8")
+    deep = (skins / "deepocean" / "skin.css").read_text(encoding="utf-8")
+    assert "--skin-accent: #FACC15;" in carbon
+    assert "--skin-accent: #38BDF8;" in deep
+    red = (skins / "carbonred" / "skin.css").read_text(encoding="utf-8")
+    assert "--sstv-rx-bg: #F0B429;" in red
+
+
+async def test_audio_processing_defaults_on_and_saved(env):
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings.html").read_text(encoding="utf-8")
+    for ident in ("mic-echo", "mic-ns", "mic-agc", "audio-shared", "hp-hz", "lp-hz"):
+        assert 'id="%s"' % ident in html
+    assert 'id="mic-echo" type="checkbox" checked' in html
+    assert 'id="mic-ns" type="checkbox" checked' in html
+    assert 'id="mic-agc" type="checkbox" checked' in html
+    assert "/static/audio_prefs.js" in html
+    index = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    assert index.index("/static/audio_prefs.js") < index.index("/static/app.js")
+    await env.login()
+    r = await env.client.get("/api/audio", headers=env.auth)
+    assert r.status == 200
+    assert (await r.json()) == {
+        "ok": True, "shared": False,
+        "echoCancellation": True, "noiseSuppression": True, "autoGainControl": True,
+        "highpassHz": 80, "lowpassHz": 7000,
+    }
+    r = await env.client.post("/api/audio", headers=env.auth, json={
+        "shared": True, "echoCancellation": False,
+        "noiseSuppression": True, "autoGainControl": False,
+        "highpassHz": 60, "lowpassHz": 6500,
+    })
+    assert r.status == 200
+    stored = json.loads((env.data_dir / "audio.json").read_text(encoding="utf-8"))
+    assert stored["shared"] is True and stored["echoCancellation"] is False
+    assert stored["highpassHz"] == 60 and stored["lowpassHz"] == 6500
+    r = await env.client.get("/api/audio", headers=env.auth)
+    body = await r.json()
+    assert body["shared"] is True and body["autoGainControl"] is False
+    assert body["highpassHz"] == 60 and body["lowpassHz"] == 6500
+    r = await env.client.post("/api/audio", headers=env.auth, json={
+        "shared": True, "echoCancellation": False,
+        "noiseSuppression": True, "autoGainControl": False,
+        "highpassHz": 500, "lowpassHz": 6500,
+    })
+    assert r.status == 400
+    r = await env.client.post("/api/audio", headers=env.auth, json={
+        "shared": True, "echoCancellation": "nein",
+        "noiseSuppression": True, "autoGainControl": True,
+    })
+    assert r.status == 400
+    r = await env.client.get("/api/audio")
+    assert r.status == 401
+
+
+async def test_lang_saved_for_every_browser(env):
+    await env.login()
+    r = await env.client.get("/api/lang", headers=env.auth)
+    assert r.status == 200
+    assert (await r.json()) == {"ok": True, "lang": ""}
+    page = await (await env.client.get("/", headers=env.auth)).text()
+    assert "data-lang=" not in page
+    r = await env.client.post("/api/lang", headers=env.auth, json={"lang": "en"})
+    assert r.status == 200
+    assert (await r.json()) == {"ok": True, "lang": "en"}
+    page = await (await env.client.get("/", headers=env.auth)).text()
+    assert 'lang="en"' in page and 'data-lang="en"' in page
+    settings = await (await env.client.get("/settings", headers=env.auth)).text()
+    assert 'data-lang="en"' in settings
+    login = await (await env.client.get("/login")).text()
+    assert 'data-lang="en"' in login
+    r = await env.client.post("/api/lang", headers=env.auth, json={"lang": "fr"})
+    assert r.status == 400
+    r = await env.client.get("/api/lang")
+    assert r.status == 401
 
 
 async def test_sstv_images_roundtrip_and_delete(env):

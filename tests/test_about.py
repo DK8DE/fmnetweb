@@ -166,6 +166,14 @@ def test_installer_banner_and_license():
     assert m and m.group(1) == fmnetweb.__version__
     assert "FMNetWeb-Installer $INSTALLER_VERSION – Frank, DF6AX – https://df6ax.de" in script
     assert "GNU General Public License" in script
+    assert "svxlink_has_radio_filters" in script
+    assert "300-5000" in script
+    assert "install_svxlink" in script
+    assert 'grep -Eq "$SVXLINK_FILTER_STRINGS" <<< "$dump"' in script
+    assert "pipefail" in script
+    build = (ROOT / "install/build-svxlink.sh").read_text(encoding="utf-8")
+    assert "svxlink-nofilter.patch" in build
+    assert (ROOT / "install/svxlink-nofilter.patch").is_file()
 
 
 def test_manual_author_and_license_chapter():

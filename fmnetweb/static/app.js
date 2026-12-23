@@ -499,19 +499,28 @@
       head.classList.add('offline');
       dot.className = 'dot warn';
       status.textContent = 'Keine Verbindung zum Dienst – neuer Versuch …';
+      status.title = '';
     } else {
       head.classList.remove('offline');
       const s = st ? st.state : '';
       const call = st && st.callsign ? st.callsign : '';
       if (s === 'verbunden') {
         dot.className = 'dot ok';
-        status.textContent = 'verbunden' + (call ? ' · ' + call : '');
+        // Die grüne LED zeigt die Verbindung, sichtbar bleibt nur das Rufzeichen.
+        status.textContent = call;
+        status.title = 'verbunden' + (call ? ' · ' + call : '');
       } else if (s === 'verbinde') {
         dot.className = 'dot warn';
         status.textContent = (st && st.status_text) || 'Verbinde …';
+        status.title = '';
+      } else if (s === 'getrennt') {
+        dot.className = 'dot bad';
+        status.textContent = 'Getrennt';
+        status.title = '';
       } else {
         dot.className = 'dot bad';
-        status.textContent = (st && st.status_text) || 'getrennt';
+        status.textContent = (st && st.status_text) || 'Getrennt';
+        status.title = '';
       }
       head.title = st && st.server ? 'Server: ' + st.server : '';
     }
@@ -526,7 +535,8 @@
     lb.setAttribute('aria-label', lt);
     if (wsOpen && !linkOn) {
       dot.className = 'dot bad';
-      status.textContent = 'Verbindung ausgeschaltet';
+      status.textContent = 'Getrennt';
+      status.title = 'Verbindung ausgeschaltet';
     }
 
     // Display
@@ -802,6 +812,7 @@
       const b = el('button', 'row' + (it.tg === cur ? ' own' : ''));
       b.type = 'button';
       b.dataset.tg = String(it.tg);
+      b.title = 'Antippen = wechseln';
       const top = el('span', 'r-top');
       const left = el('span', 'r-left');
       left.appendChild(el('b', '', String(it.tg)));
@@ -910,9 +921,34 @@
     const db = 20 * Math.log10(rms);
     return Math.max(0, Math.min(100, (db + 50) * 2));
   }
+  let volMicLevel = 0;
+  function sampleMicLevel() {
+    if (!micAnalyser || !micBuf || !micStream) return 0;
+    micAnalyser.getFloatTimeDomainData(micBuf);
+    let sum = 0;
+    for (let i = 0; i < micBuf.length; i++) sum += micBuf[i] * micBuf[i];
+    return Math.sqrt(sum / micBuf.length);
+  }
+  function paintVolMeter(barId, rms) {
+    const bar = $(barId);
+    if (!bar) return;
+    const pct = meterPct(rms);
+    bar.style.width = pct.toFixed(1) + '%';
+    const meter = bar.parentElement;
+    if (meter) meter.setAttribute('aria-valuenow', String(Math.round(pct)));
+  }
+  function paintVolMeters() {
+    const dlg = $('vol-dialog');
+    if (!dlg || !dlg.open) return;
+    paintVolMeter('vol-rx-meter', rxLevel);
+    volMicLevel = Math.max(volMicLevel, sampleMicLevel());
+    paintVolMeter('vol-mic-meter', volMicLevel);
+    volMicLevel *= 0.88;
+  }
   function animate() {
     const level = (txConfirmed() || txPending()) ? micLevel : rxLevel;
     $('d-meter').style.width = meterPct(level).toFixed(1) + '%';
+    paintVolMeters();
     rxLevel *= 0.88;
     micLevel *= 0.88;
     requestAnimationFrame(animate);
@@ -1016,9 +1052,39 @@
     }
   }
 
+  let micPrefs = { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+                   highpassHz: 80, lowpassHz: 7000 };
+
+  async function loadMicPrefs() {
+    if (window.FMNW_AUDIO) return window.FMNW_AUDIO.effective();
+    return { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+             highpassHz: 80, lowpassHz: 7000 };
+  }
+
+  function applyToneFilter(prefs) {
+    const p = window.FMNW_AUDIO ? window.FMNW_AUDIO.normalize(prefs || {}) : {
+      highpassHz: 80, lowpassHz: 7000,
+    };
+    const msg = { type: 'filter', highpass: p.highpassHz, lowpass: p.lowpassHz };
+    if (txNode) txNode.port.postMessage(msg);
+    if (rxNode) rxNode.port.postMessage(msg);
+  }
+
+  function micFlagsSame(a, b) {
+    return !!a.echoCancellation === !!b.echoCancellation
+      && !!a.noiseSuppression === !!b.noiseSuppression
+      && !!a.autoGainControl === !!b.autoGainControl;
+  }
+
   // Öffnet das Mikrofon (id '' = Standard) und ersetzt die bisherige Quelle.
   async function openMic(id) {
-    const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    const prefs = await loadMicPrefs();
+    micPrefs = prefs;
+    const base = {
+      echoCancellation: prefs.echoCancellation !== false,
+      noiseSuppression: prefs.noiseSuppression !== false,
+      autoGainControl: prefs.autoGainControl !== false,
+    };
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -1044,6 +1110,7 @@
       micAnalyser.fftSize = 1024;
       micBuf = new Float32Array(micAnalyser.fftSize);
       txNode = node;
+      applyToneFilter(prefs);
     }
     if (micSource) micSource.disconnect();
     if (micStream) micStream.getTracks().forEach((t) => t.stop());
@@ -1093,6 +1160,7 @@
         rxNode.connect(gain);
         rxBufferMs = null;
         configureRx();
+        applyToneFilter(await loadMicPrefs());
         // Nicht auf resume() warten: ohne Nutzeraktion bleibt es ggf. offen,
         // bis der erste Klick/Tastendruck den Ton freigibt (unlockAudio).
         ctx.resume().catch(() => {});
@@ -1113,7 +1181,6 @@
   }
 
   function ensureMic() {
-    if (txNode && micStream) return Promise.resolve(true);
     if (!micAvailable()) {
       showMicError(true);
       return Promise.resolve(false);
@@ -1123,6 +1190,12 @@
       try {
         await startAudio();
         if (!audioStarted) return false;
+        const prefs = await loadMicPrefs();
+        applyToneFilter(prefs);
+        if (txNode && micStream && (!window.FMNW_AUDIO || micFlagsSame(prefs, micPrefs))) {
+          micPrefs = prefs;
+          return true;
+        }
         await openMic(lsGet(LS_MIC));
         refreshDevices();
         return true;
@@ -1146,6 +1219,12 @@
       if (ev.key === 'fmnw-mic-vol' && micGain && ctx) micGain.gain.setTargetAtTime(micGainValue(), ctx.currentTime, 0.02);
       if (ev.key === LS_SPK && audioStarted) applySink(lsGet(LS_SPK));
       if (ev.key === LS_MIC && micStream) openMic(lsGet(LS_MIC)).catch(() => showMicError(true));
+      if (window.FMNW_AUDIO && micStream && (ev.key === 'fmnw-echo' || ev.key === 'fmnw-ns' || ev.key === 'fmnw-agc')) {
+        openMic(lsGet(LS_MIC)).catch(() => showMicError(true));
+      }
+      if (window.FMNW_AUDIO && (ev.key === 'fmnw-hp' || ev.key === 'fmnw-lp')) {
+        loadMicPrefs().then((prefs) => { micPrefs = prefs; applyToneFilter(prefs); }).catch(() => {});
+      }
       if (ev.key === LS_RC_SENS && rc) rc.setStepsPerTg(Number(lsGet(LS_RC_SENS) || '30'));
     });
     refreshDevices();
@@ -1326,6 +1405,7 @@
     $('k-next').addEventListener('click', () => send({ cmd: 'tg_step', dir: 1 }));
     $('k-scan').addEventListener('click', () =>
       send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) }));
+    setupVolDialog();
     $('k-enter').addEventListener('click', openTgDialog);
     $('eye').addEventListener('click', () => { clearTimeout(hoverOpenT); openStations(false); });
     setupEyeHover();
@@ -1355,6 +1435,61 @@
       send({ cmd: 'select_tg', tg: tg });
     });
 
+  }
+
+  function readVolPct(key, fallback) {
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved !== null && saved !== '' && Number.isFinite(Number(saved))) {
+        return Math.max(0, Math.min(200, Number(saved)));
+      }
+    } catch (e) { /* ohne Speicher */ }
+    return fallback;
+  }
+
+  function paintVolDialog() {
+    const rx = $('vol-rx');
+    const mic = $('vol-mic');
+    if (!rx || !mic) return;
+    const rxPct = readVolPct('fmnw-vol', 70);
+    const micPct = readVolPct('fmnw-mic-vol', 100);
+    rx.value = String(rxPct);
+    mic.value = String(micPct);
+    $('vol-rx-out').textContent = rxPct + ' %';
+    $('vol-mic-out').textContent = micPct + ' %';
+  }
+
+  function applyVolSlider(kind, raw) {
+    const pct = Math.max(0, Math.min(200, Number(raw)));
+    const key = kind === 'mic' ? 'fmnw-mic-vol' : 'fmnw-vol';
+    try { localStorage.setItem(key, String(pct)); } catch (e) { /* ohne Speicher */ }
+    if (kind === 'mic') {
+      if (micGain && ctx) micGain.gain.setTargetAtTime(micGainValue(), ctx.currentTime, 0.02);
+      if ($('vol-mic-out')) $('vol-mic-out').textContent = pct + ' %';
+    } else {
+      if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+      if ($('vol-rx-out')) $('vol-rx-out').textContent = pct + ' %';
+    }
+  }
+
+  function setupVolDialog() {
+    const btn = $('k-vol');
+    const dlg = $('vol-dialog');
+    if (!btn || !dlg) return;
+    btn.addEventListener('click', () => {
+      paintVolDialog();
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+      // Mikrofon nur für die Pegelanzeige, gesendet wird dabei nichts.
+      ensureMic();
+    });
+    $('vol-close').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    $('vol-rx').addEventListener('input', () => applyVolSlider('rx', $('vol-rx').value));
+    $('vol-mic').addEventListener('input', () => applyVolSlider('mic', $('vol-mic').value));
+    window.addEventListener('storage', (ev) => {
+      if (dlg.open && (ev.key === 'fmnw-vol' || ev.key === 'fmnw-mic-vol')) paintVolDialog();
+    });
   }
 
   function savedVol() {

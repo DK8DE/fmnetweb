@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
-"""Anbindung an das FM-Funknetz über das originale SvxLink.
+"""Anbindung an das FM-Funknetz über SvxLink.
 
-FMNetWeb spricht das Reflektor-Protokoll nicht selbst. Ein unverändertes
-SvxLink (ReflectorLogic) hält die Verbindung, meldet sich an, sendet NodeInfo
+FMNetWeb spricht das Reflektor-Protokoll nicht selbst. SvxLink
+(ReflectorLogic) hält die Verbindung, meldet sich an, sendet NodeInfo
 (mit der echten Kennung ``sw=SvxLink``) und kodiert/dekodiert Opus. FMNetWeb
 startet SvxLink als Kindprozess und ist nur Bedienoberfläche und Tonbrücke:
 
@@ -143,6 +143,10 @@ MUTE_FIRST_TX_REM=0
 NODE_INFO_FILE={paths.node_info}
 EVENT_HANDLER={paths.events}
 DEFAULT_LANG=en_US
+OPUS_ENC_BITRATE={cfg.opus_bitrate}
+OPUS_ENC_VBR=1
+OPUS_ENC_COMPLEXITY=10
+OPUS_ENC_FRAME_SIZE=20
 
 [Rx1]
 TYPE=Local

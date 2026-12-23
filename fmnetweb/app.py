@@ -36,15 +36,14 @@ CONNECTED = "verbunden"
 RELEASED = "losgelassen"
 SSTV_TGS = (26599, 265990)  # SSTV-Bilder nur auf diesen TGs
 assert len(SSTV_TGS) == C.MONITOR_TGS_RESERVED  # zählen zu den 30 Monitor-TGs
-SSTV_AUTO_IDLE_S = 120.0  # nach so langer Pause ohne eigenes Senden darf SSTV die TG holen
 SSTV_AUTO_TAIL_S = 2.0    # nach dem Durchgang kurz auf der SSTV-TG bleiben
-FOLLOW_IDLE_S = 120.0     # auf einer Favoriten-TG erst nach dieser Pause selbst wechseln
 FOLLOW_TAIL_S = 2.0       # nach dem Durchgang kurz auf der Ziel-TG bleiben
 TXT_SSTV_TG = "SSTV nur auf TG 26599 oder 265990"
 TXT_SSTV_BUSY = "Senden nicht möglich: auf TG %d spricht gerade %s"
 
 # Änderungen an diesen Feldern erfordern eine neue Reflektor-Anmeldung.
-_REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg")
+_REFLECTOR_FIELDS = ("servers", "port", "callsign", "auth_key", "default_tg",
+                     "opus_bitrate")
 # Stationsinfos: NodeInfo (SvxLink liest sie beim Start neu ein).
 _INFO_FIELDS = ("locator", "lat", "lon", "qth", "sysop", "website")
 # Eigene Position: Entfernungen in den Listen neu berechnen.
@@ -374,7 +373,10 @@ class Station:
 
     # --- Verteilung -----------------------------------------------------
     def subscribe(self, q: asyncio.Queue, client_id: Optional[str] = None) -> None:
+        first = not self._subs
         self._subs[q] = client_id
+        if first:
+            self._sstv_auto_recheck()
         put_bounded(q, dict(self.snapshot(client_id), type="state"))
         put_bounded(q, {"type": "active", "items": self._named(self.activity.active())})
         put_bounded(q, {"type": "lastheard", "items": self._named(self.activity.lastheard())})
@@ -388,6 +390,8 @@ class Station:
     def client_gone(self, client_id: str) -> None:
         self.txguard.owner_gone(client_id)
         self._sstv_leave(client_id)
+        if not self._subs:
+            self._sstv_auto_recheck()
 
     def _send_all(self, msg: Any) -> None:
         for q in list(self._subs):
@@ -744,13 +748,36 @@ class Station:
         if reset_decoder:
             self.sstv_bg.reset()
 
+    def _idle_s(self) -> float:
+        return float(self.cfg.idle_s)
+
     def _sstv_idle_ok(self) -> bool:
-        """True, wenn länger als SSTV_AUTO_IDLE_S nicht selbst gesprochen wurde."""
+        """True, wenn länger als die eingestellte Wartezeit nicht selbst gesprochen wurde."""
         if self.txguard.active:
             return False
         if self._last_own_tx is None:
             return True
-        return self._clock() - self._last_own_tx >= SSTV_AUTO_IDLE_S
+        return self._clock() - self._last_own_tx >= self._idle_s()
+
+    def _sstv_auto_allowed(self) -> bool:
+        """Automatischer SSTV-Empfang je nachdem, ob gerade ein Browser verbunden ist."""
+        if self._subs:
+            return bool(self.cfg.sstv_auto_rx)
+        return bool(self.cfg.sstv_auto_rx_closed)
+
+    def _sstv_auto_recheck(self) -> None:
+        """Laufenden Auto-Empfang beenden, wenn der Schalter für den aktuellen Fall aus ist."""
+        if self._sstv_auto is None or self._sstv_auto_allowed():
+            return
+        auto = self._sstv_auto
+        self._sstv_auto_cancel(reset_decoder=True)
+        prev, scan, _tg = auto
+        if prev is not None and prev != self.reflector.current_tg:
+            self._select(prev, broadcast=False)
+        if scan and not self._sstv_clients:
+            self.scanner.set_enabled(True)
+            self.scanner.tick(self.reflector.current_tg)
+        self._broadcast_state()
 
     def _sstv_auto_begin(self, tg: int) -> None:
         """SSTV-Bild über dieselbe Anmeldung holen.
@@ -758,7 +785,7 @@ class Station:
         Nur wenn länger nicht selbst gesprochen wurde. Auch in der SSTV-Ansicht
         und zwischen TG 26599 und 265990. Nach dem Durchgang zurück zur
         vorherigen TG bzw. zum Suchlauf."""
-        if (tg not in SSTV_TGS or not self.cfg.sstv_auto_rx
+        if (tg not in SSTV_TGS or not self._sstv_auto_allowed()
                 or not self._sstv_idle_ok() or self._api_streams):
             return
         if self._sstv_auto is not None:
@@ -839,12 +866,12 @@ class Station:
             task.cancel()
 
     def _follow_idle_ok(self) -> bool:
-        """True, wenn länger als FOLLOW_IDLE_S nicht selbst gesprochen wurde."""
+        """True, wenn länger als die eingestellte Wartezeit nicht selbst gesprochen wurde."""
         if self.txguard.active:
             return False
         if self._last_own_tx is None:
             return True
-        return self._clock() - self._last_own_tx >= FOLLOW_IDLE_S
+        return self._clock() - self._last_own_tx >= self._idle_s()
 
     def _follow_may_leave(self) -> bool:
         if self.txguard.active or not self.link_enabled:
@@ -1109,7 +1136,7 @@ class Station:
             await self.activity.stop()
             await self.activity.start()
         self._follow_consider(self.activity.active())
-        if not cfg.sstv_auto_rx and self._sstv_auto is not None:
+        if not self._sstv_auto_allowed() and self._sstv_auto is not None:
             auto = self._sstv_auto
             self._sstv_auto_cancel(reset_decoder=True)
             prev, scan, _tg = auto

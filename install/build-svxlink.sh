@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
 #
-# Baut SvxLink (unveränderter Originalcode von github.com/sm0svx/svxlink) für
-# FMNetWeb. Raspberry Pi OS bookworm liefert nur 19.09 ohne Talkgroups und
+# Baut SvxLink von github.com/sm0svx/svxlink für FMNetWeb.
+# Raspberry Pi OS bookworm liefert nur 19.09 ohne Talkgroups und
 # NodeInfo, deshalb wird die im FM-Funknetz übliche Version aus dem Quellcode
 # gebaut. Nur der Teil svxlink (Node) wird benötigt.
+# Für den UDP-Ton von FMNetWeb entfallen die festen Sprachfilter bei 300 Hz
+# und um 5 kHz. Hochpass und Tiefpass stellt der Browser ein.
 #
 # Aufruf: sudo bash build-svxlink.sh [TAG]   (Standard: 24.02)
 set -euo pipefail
@@ -30,7 +32,11 @@ else
   git clone -q https://github.com/sm0svx/svxlink.git "$SRC"
 fi
 git -C "$SRC" checkout -q "$TAG"
+git -C "$SRC" reset --hard -q "$TAG"
 echo "Quelle: $(git -C "$SRC" describe --tags)"
+PATCH="$(cd "$(dirname "$0")" && pwd)/svxlink-nofilter.patch"
+[ -f "$PATCH" ] || { echo "Patch fehlt: $PATCH"; exit 1; }
+patch -d "$SRC" -p1 --forward < "$PATCH"
 
 LIBDIR="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 rm -rf "$SRC/src/build" && mkdir -p "$SRC/src/build" && cd "$SRC/src/build"

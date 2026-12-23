@@ -553,7 +553,7 @@
       const el = document.getElementById(id);
       if (el) keyBtns.push(el);
     }
-    // Reihenfolge: ◀ TG · Favoriten · TG Speicher · TG eingeben · TG ▶ · Suchlauf · Monitor-TGs
+    // Reihenfolge: ◀ TG · Favoriten · TG Speicher · TG eingeben · TG ▶ · Suchlauf · Lautstärke · Monitor-TGs
     let after = null;
     for (const b of keyBtns) {
       if (!after) {
@@ -565,6 +565,8 @@
     }
     if (after) after.insertAdjacentElement('afterend', scan);
     else if (line.firstChild !== scan) line.insertBefore(scan, line.firstChild);
+    const volBtn = document.getElementById('k-vol');
+    if (volBtn) scan.insertAdjacentElement('afterend', volBtn);
     if (scanSeg) line.appendChild(scanSeg);
     // #k-scan muss im DOM bleiben: app.js greift in render() darauf zu.
     // Entfernen würde SENDEN dauerhaft disabled lassen.
@@ -1484,6 +1486,16 @@
     document.addEventListener('wheel', (e) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const fav = document.getElementById('fav-dialog');
+      if (fav && fav.open && e.target instanceof Element && fav.contains(e.target)) {
+        const list = document.getElementById('fav-list');
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 16;
+        else if (e.deltaMode === 2) dy *= (list ? list.clientHeight : window.innerHeight);
+        e.preventDefault();
+        if (list && dy) list.scrollTop += dy;
+        return;
+      }
       const box = e.target instanceof Element ? e.target.closest(LIST_BOXES) : null;
       if (!box) return;
       if (box.scrollHeight > box.clientHeight + 1) {

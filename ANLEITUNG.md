@@ -15,7 +15,7 @@ Die Weboberfläche läuft in deinem eigenen Netz (WLAN/LAN).
 ![Zwei Geräte an derselben Station: links sendet das Handy, rechts zeigt der PC zur selben Zeit „SENDET · anderes Gerät“](docs/img/fmnetweb-mehrere-geraete.png)  
 *Zwei Geräte, eine Station: Das Handy sendet, der PC zeigt es im selben Moment an (Beispieldaten).*
 
-**So arbeitet FMNetWeb:** Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink (Version 24.02). FMNetWeb startet es selbst und ist die Bedienoberfläche dazu. Im Netz erscheint deine Station deshalb ehrlich als „SvxLink“; FMNetWeb nennt sich in den Stationsinfos nur zusätzlich als Oberfläche. Gesendet wird ausschließlich, solange du SENDEN gedrückt hältst (kein VOX). „Jetzt aktiv“, „Zuletzt gehört“ und das Auge kommen vom offiziellen MQTT des FM-Funknetzes.
+**So arbeitet FMNetWeb:** Die Verbindung zum FM-Funknetz hält SvxLink (Version 24.02). Für den Ton vom Browser sind die festen Filter bei 300 Hz und um 5 kHz entfernt; Hochpass und Tiefpass stellt der Browser ein. FMNetWeb startet es selbst und ist die Bedienoberfläche dazu. Im Netz erscheint deine Station deshalb ehrlich als „SvxLink“; FMNetWeb nennt sich in den Stationsinfos nur zusätzlich als Oberfläche. Gesendet wird ausschließlich, solange du SENDEN gedrückt hältst (kein VOX). „Jetzt aktiv“, „Zuletzt gehört“ und das Auge kommen vom offiziellen MQTT des FM-Funknetzes.
 
 ## 2. Voraussetzungen
 
@@ -51,7 +51,7 @@ Der Installer fragt nur zwei Dinge:
 
 **Rufzeichen genau so eingeben, wie es beim FM-Funknetz registriert ist – inklusive Zusatz und Groß-/Kleinschreibung (z. B. DF6AX-iOS ist nicht dasselbe wie DF6AX-IOS).**
 
-Danach installiert er alle nötigen Pakete, baut SvxLink 24.02 aus dem Originalcode (github.com/sm0svx/svxlink), richtet den Dienst ein und startet ihn. SvxLink wird gebaut, weil die Paketquellen oft nur eine zu alte Version ohne Talkgroups enthalten. Die erste Installation dauert deshalb auf einem Linux-PC etwa 20 bis 40 Minuten; das Protokoll des Baus steht in `/var/log/fmnetweb-svxlink-build.log`. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
+Danach installiert er alle nötigen Pakete, baut SvxLink 24.02 aus dem Quellcode (github.com/sm0svx/svxlink) und entfernt dabei die festen Sprachfilter, richtet den Dienst ein und startet ihn. SvxLink wird gebaut, weil die Paketquellen oft nur eine zu alte Version ohne Talkgroups enthalten. Die erste Installation dauert deshalb auf einem Linux-PC etwa 20 bis 40 Minuten; das Protokoll des Baus steht in `/var/log/fmnetweb-svxlink-build.log`. Am Ende zeigt er die Adresse an, unter der du die Oberfläche öffnest. Ein Web-Passwort wird nicht abgefragt: Die Oberfläche öffnet ohne Anmeldung. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
 
 ## 5. Erster Aufruf
 
@@ -96,13 +96,19 @@ Oben auf der Seite zeigt die Systemüberwachung die CPU-Belastung, die CPU-Tempe
 - Suchlauf-Haltezeit (s): wie lange der Suchlauf auf einer TG mit Aktivität bleibt.
 - Max. Sendezeit (s): danach wird eine Sendung automatisch beendet.
 - Empfangspuffer (ms): größer = stabilerer Ton, aber mehr Verzögerung.
-- Automatischen SSTV-Empfang aktivieren: Standardmäßig an. Nach 2 Minuten ohne eigene Sendung wechselt FMNetWeb selbst auf die SSTV-TG, auf der gerade ein Bild kommt, holt es und kehrt danach zurück. Ausgeschaltet bleibst du auf der gewählten TG; der rote Punkt am SSTV-Reiter und der Hinweis zum Umschalten bleiben.
+- Automatischer SSTV-Empfang bei offener Seite: Standardmäßig an. Gilt, solange die Funkseite in einem Browser offen ist. Nach der Wartezeit ohne eigene Sendung wechselt FMNetWeb selbst auf die SSTV-TG, auf der gerade ein Bild kommt, holt es und kehrt danach zurück. Ausgeschaltet bleibt die Station auf der gewählten TG; der SSTV-Reiter und der Hinweis zum Umschalten bleiben.
+- Automatischer SSTV-Empfang bei geschlossener Seite: Standardmäßig an. Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Ausgeschaltet bleibt die Station auf der gewählten TG.
+- Wartezeit nach eigener Sendung (s): Vorgabe 120, also 2 Minuten. So lange bleibt FMNetWeb nach der eigenen letzten Sendung auf der gewählten TG. Danach dürfen der automatische SSTV-Empfang und das Folgen von Buddys und Favoriten-TGs umschalten. 0 schaltet sofort um. Auf einer TG, die kein Favorit ist, folgt FMNetWeb einem Buddy oder einer Favoriten-TG sofort.
 
 **Ton**
 
+- Sende-Bitrate: 20, 32, 48 oder 64 kbit/s, Vorgabe 64. Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden. "Speichern" übernimmt die Wahl und startet die Verbindung kurz neu.
 - Lautstärke: Lautstärke des Empfangs.
 - Mikrofon und Lautsprecher: Auswahl der Geräte. Erst nach "Geräte anzeigen (Mikrofon erlauben)" erscheinen die Gerätenamen. Der Balken „Test“ zeigt den Mikrofonpegel, gesendet wird dabei nichts. Ist das Mikrofon schon erlaubt, ist es zum Test aktiv, solange die Einstellungsseite offen ist. Die Wahl des Lautsprechers geht nicht in jedem Browser (nicht auf iPhone und in Firefox).
-- Diese Angaben gelten nur für den Browser, in dem du sie einstellst, und wirken ohne "Speichern".
+- Echounterdrückung, Rauschunterdrückung und automatische Aussteuerung: Vorgabe ist an. Falls der Ton zu schmal wirkt, können die Audiobearbeitungen deaktiviert werden.
+- Hochpass und Tiefpass: Vorgabe 80 Hz und 7000 Hz. Der Hochpass lässt die Tiefen der Stimme durch und hält Rumpeln zurück. Der Tiefpass begrenzt die Höhen. Beide gelten für Senden und Empfang und wirken ohne "Speichern".
+- „Für alle Browser dieser Station“: eingeschaltet gelten die drei Bearbeitungen und die beiden Filter für jeden Browser. Ausgeschaltet gelten sie nur in dem Browser, in dem du sie einstellst. Lautstärke, Mikrofon und Lautsprecher bleiben immer bei diesem Browser.
+- Lautstärke, Mikrofon, Lautsprecher, die drei Bearbeitungen und die beiden Filter wirken ohne "Speichern". Die Sende-Bitrate gilt erst nach "Speichern".
 
 **RC-28:** nur in Chrome, Edge, Opera und Vivaldi am PC, siehe „Icom RC-28“ im Kapitel Bedienung.
 
@@ -134,14 +140,15 @@ Oben auf der Seite zeigt die Systemüberwachung die CPU-Belastung, die CPU-Tempe
 
 **Oberfläche**
 
-- Skin: „Original“ oder die Farb-Skins „Grün“, „Blau“ und „Orange“. Die Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen.
+- Skin: Eine neue Installation startet mit „Standard“, der ursprünglichen Oberfläche. Die anderen Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen. Eine schon gewählte Oberfläche bleibt beim Update erhalten.
+- Sprache: Deutsch oder Englisch. Die Wahl wirkt sofort und gilt für alle Browser dieser Station.
 
 ![Funkseite am PC mit dem Skin Blau](docs/img/fmnetweb-pc-skin-blau.png)  
 *Funkseite mit dem Skin „Blau“ von Jörg, DK8DE.*
 
-**Experten** (normalerweise nicht ändern): Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: MQTT-Server (offizielles MQTT des FM-Funknetzes für „Jetzt aktiv“, „Zuletzt gehört“ und das Auge, Vorgabe mqtt.fm-funknetz.de:1883) und Dashboard (nur TG-Namen, Vorgabe https://dashboard.fm-funknetz.de). Änderungen wirken sofort nach dem Speichern.
+**Netzwerk** steht unter den übrigen Einstellungen. Dort stellst du für eine Schnittstelle DHCP oder eine feste IP-Adresse mit Präfix, Gateway und DNS ein. „Netzwerk übernehmen“ schreibt das auf den Linux-PC. Die feste Adresse bleibt nach einem Neustart erhalten. Eine neue Adresse trennt die Seite; danach die neue IP öffnen. Ist ein WLAN vorhanden, steht dort, mit welchem Netz die Verbindung besteht. „WLAN suchen“ zeigt die Netze, und mit Name und Passwort verbindet „WLAN verbinden“. Das braucht NetworkManager. LAN und WLAN können gleichzeitig aktiv sein: die Seite bleibt über das LAN erreichbar, das Internet kann über ein anderes WLAN-Netz laufen.
 
-**Netzwerk** steht unter den Experten. Dort stellst du für eine Schnittstelle DHCP oder eine feste IP-Adresse mit Präfix, Gateway und DNS ein. „Netzwerk übernehmen“ schreibt das auf den Linux-PC. Die feste Adresse bleibt nach einem Neustart erhalten. Eine neue Adresse trennt die Seite; danach die neue IP öffnen. Ist ein WLAN vorhanden, steht dort, mit welchem Netz die Verbindung besteht. „WLAN suchen“ zeigt die Netze, und mit Name und Passwort verbindet „WLAN verbinden“. Das braucht NetworkManager. LAN und WLAN können gleichzeitig aktiv sein: die Seite bleibt über das LAN erreichbar, das Internet kann über ein anderes WLAN-Netz laufen.
+**Experten** steht unter dem Netzwerk und ist normalerweise nicht zu ändern: Zertifikats-Port, APRS-Server und die Server des FM-Funknetzes: MQTT-Server (offizielles MQTT des FM-Funknetzes für „Jetzt aktiv“, „Zuletzt gehört“ und das Auge, Vorgabe mqtt.fm-funknetz.de:1883) und Dashboard (nur TG-Namen, Vorgabe https://dashboard.fm-funknetz.de). Änderungen wirken sofort nach dem Speichern.
 
 **SSTV-Galerie:** Darunter wählst du ein Datum und drückst „Ältere Bilder löschen“. FMNetWeb löscht dann auf dem Linux-PC alle SSTV-Bilder, die vor diesem Tag empfangen oder gesendet wurden. Bilder vom gewählten Tag bleiben. Vor dem Löschen fragt die Seite nach und nennt die Anzahl.
 
@@ -190,6 +197,7 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Stationen, die die TG nur mithören, zählen nicht mit. Die Liste kommt vom offiziellen MQTT des FM-Funknetzes und wird laufend aktualisiert.
 - Historie unter dem Display: zählt nur Durchgänge, die du auf deiner eingestellten TG gehört hast, nicht im Suchlauf. Jede TG hat ihre eigene Historie; nach einem Neustart des Dienstes ist sie leer.
 - Suchlauf: wechselt über die Monitor-TGs oder, mit "Ganzes Netz" im Scanner, über alle aktiven TGs. Auf jeder TG bleibt er die eingestellte Haltezeit, gezählt ab dem Wechsel; danach geht es zur nächsten aktiven TG, sobald auf der aktuellen gerade niemand spricht. Ein laufendes QSO verlängert die Haltezeit nicht.
+- Lautstärke: der Lautsprecher-Knopf neben dem Suchlauf öffnet die Regler für Empfang und Mikrofon. Darunter zeigen zwei Balken den Empfangspegel und den Mikrofonpegel. Das Mikrofon wird dafür nur gemessen, gesendet wird nichts.
 - SENDEN: gedrückt halten und sprechen, loslassen beendet die Sendung. Beim ersten Mal fragt der Browser nach dem Mikrofon.
 - Am PC: Leertaste gedrückt halten wie SENDEN (nicht, solange du in ein Textfeld tippst).
 
@@ -224,7 +232,7 @@ sudo udevadm control --reload-rules
 Oben gibt es zwei Reiter: "📻 Funk" und "📷 SSTV". SSTV läuft auf den beiden SSTV-TGs 26599 und 265990.
 
 - Beim Öffnen von "📷 SSTV" wechselt FMNetWeb auf die gewählte SSTV-TG (beim ersten Mal 26599) und hält den Suchlauf an. Gehst du zurück auf "📻 Funk", kehrt es zur vorherigen TG zurück, und ein vorher laufender Suchlauf startet wieder. Das gilt auch, wenn du die Seite schließt.
-- Zwei TGs: Oben in der Empfangskarte schaltest du zwischen TG 26599 und TG 265990 um. Die gewählte TG gilt für Empfang und Senden. Ist der automatische SSTV-Empfang eingeschaltet (Einstellungen, Vorgabe) und du hast länger als 2 Minuten nicht selbst gesendet, wechselt FMNetWeb selbst auf die andere SSTV-TG, holt das Bild und kehrt danach zur gewählten TG zurück. Das gilt auch, wenn du gerade nicht in der SSTV-Ansicht bist. Hast du kürzlich selbst gesendet oder ist der automatische Empfang ausgeschaltet, erscheint stattdessen ein Hinweis mit einem Knopf zum Umschalten.
+- Zwei TGs: Oben in der Empfangskarte schaltest du zwischen TG 26599 und TG 265990 um. Die gewählte TG gilt für Empfang und Senden. Ist der automatische SSTV-Empfang eingeschaltet (Einstellungen, Vorgabe) und du hast länger als die eingestellte Wartezeit nicht selbst gesendet, wechselt FMNetWeb selbst auf die andere SSTV-TG, holt das Bild und kehrt danach zur gewählten TG zurück. Das gilt auch, wenn du gerade nicht in der SSTV-Ansicht bist. Hast du kürzlich selbst gesendet oder ist der automatische Empfang ausgeschaltet, erscheint stattdessen ein Hinweis mit einem Knopf zum Umschalten.
 - Ein roter, pulsierender Punkt am Reiter "📷 SSTV" zeigt, dass gerade jemand auf einer der beiden SSTV-TGs sendet, auch wenn du auf einer anderen TG bist. Fährst du mit der Maus darüber, steht dort das Rufzeichen. In "Jetzt aktiv" erscheinen die SSTV-TGs nicht.
 - Empfang: Sendet jemand auf der gewählten TG ein Bild, baut es sich links (am Handy oben) Zeile für Zeile auf. Bist du gerade in der Funk-Ansicht auf einer SSTV-TG, erscheint ein Hinweis; antippen öffnet die SSTV-Ansicht. Den Modus erkennt FMNetWeb selbst am VIS-Vorspann (bei MP mit 16-Bit-VIS), du musst nichts einstellen. Zum Antworten stellt sich die Modusauswahl beim Senden automatisch auf den empfangenen Modus um (nicht während du selbst sendest und nicht, wenn der Modus für deine maximale Sendezeit zu lang ist). Schaltest du mitten in ein Bild hinein, wird der Rest trotzdem an der richtigen Stelle aufgebaut; der verpasste obere Teil bleibt schwarz. Das klappt für alle Modi, auch beim zweiten Bild im selben Durchgang und wenn der Sender mitten im Bild den Modus wechselt; ist die Lage unbekannt, wird der Rest am Ende unten ins Bild gesetzt. Gehen durch Paketverlust einzelne Zeilen verloren, werden die Lücken im Bild ausgebessert. Sendet jemand einen Modus, den FMNetWeb nicht kann, steht unter dem Bild z. B. "Modus nicht unterstützt: Martin M3 (VIS 32)".
 - "SSTV-Töne stumm" (unter dem Empfangsbild): schaltet den Lautsprecher nur ab, solange ein SSTV-Signal läuft, vom VIS-Vorspann bis zum Bildende. Das gilt auch, wenn die SSTV-TGs gerade nur mitgehört werden, weil eine andere TG gewählt ist. Sprache auf den SSTV-TGs bleibt hörbar, das Bild wird trotzdem empfangen. Die Einstellung gilt für dieses Gerät und bleibt gespeichert.
@@ -349,7 +357,7 @@ Dienst neu starten: `sudo systemctl restart fmnetweb`
 
 **Update installieren:** Ist eine neue Version da, zeigt die Hauptseite einen kleinen Punkt am Zahnrad. Unter **Einstellungen → Über FMNetWeb** steht dann „Update verfügbar: …“. Ein Klick auf **Update installieren** zeigt zuerst, was neu ist. Nach der Bestätigung wird das Paket geladen, seine Prüfsumme geprüft und das Update installiert. Der Dienst startet dabei neu, laufende Verbindungen werden kurz getrennt; danach lädt die Seite von selbst neu. Die Änderungen der installierten Version stehen jederzeit unter **Was ist neu?** (klappt nach einem Update einmal von selbst auf). Mit **Nach Update suchen** lässt sich jederzeit sofort prüfen.
 
-Beim ersten Update auf Version 2 wird SvxLink einmal gebaut (auf einem Linux-PC 20 bis 40 Minuten); so lange läuft die alte Version weiter. Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in `/var/log/fmnetweb-update.log`.
+Beim ersten Update auf Version 2 wird SvxLink einmal gebaut (auf einem Linux-PC 20 bis 40 Minuten); so lange läuft die alte Version weiter. Enthält das installierte SvxLink noch die alten Sprachfilter bei 300 Hz und um 5 kHz, baut das Update SvxLink neu und ersetzt die bisherige Programmdatei. Ist die Fassung ohne diese Filter schon vorhanden, entfällt der Bau. Programm und Server-Zertifikat werden erneuert, deine Einstellungen und das Zertifikat der Zertifikats-Stelle bleiben erhalten (iPhones müssen das Profil nicht neu laden). Schlägt ein Update fehl (z. B. falsche Prüfsumme), läuft die alte Version weiter und die Seite zeigt den Fehler. Einzelheiten stehen in `/var/log/fmnetweb-update.log`.
 
 **Was übertragen wird:** Bei der Update-Prüfung übermittelt FMNetWeb an df6ax.de die Softwareversion, eine anonyme Geräte-ID (ein Prüfwert, aus dem sich das Gerät nicht ablesen lässt) und – sofern nicht abgeschaltet – das Rufzeichen. Das dient nur der Übersicht, wie viele Installationen welche Version nutzen. Das Rufzeichen lässt sich unter **Einstellungen → Über FMNetWeb** mit „Rufzeichen bei der Update-Prüfung mitsenden“ abschalten.
 
@@ -382,4 +390,4 @@ Den vollständigen Lizenztext enthalten die Datei LICENSE im Programmpaket und d
 
 **Amateurfunk-Hinweis:** Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.
 
-Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink von Tobias Blomberg, SM0SVX (https://github.com/sm0svx/svxlink, GPL). FMNetWeb startet es als eigenen Prozess.
+Die Verbindung zum FM-Funknetz hält SvxLink von Tobias Blomberg, SM0SVX (https://github.com/sm0svx/svxlink, GPL). FMNetWeb startet es als eigenen Prozess. Für den Browser-Ton sind die festen Sprachfilter entfernt.

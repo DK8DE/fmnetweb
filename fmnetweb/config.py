@@ -57,13 +57,19 @@ class Config:
     scan_hold_s: int = 20
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs
     sstv_capture: bool = False  # Rohmitschnitt des SSTV-Empfangs (nur per Konfigdatei)
-    # Automatisch auf SSTV-TGs wechseln, wenn 2 Minuten nicht selbst gesendet wurde
+    # Automatisch auf SSTV-TGs wechseln, solange die Funkseite in einem Browser offen ist
     sstv_auto_rx: bool = True
+    # Dasselbe, wenn kein Browser verbunden ist und nur der Linux-PC läuft
+    sstv_auto_rx_closed: bool = True
+    # Pause nach der eigenen letzten Sendung, bevor SSTV, Buddy oder Favorit umschalten
+    idle_s: int = 120
     # Zweites, nur empfangendes Rufzeichen für SSTV im Hintergrund. Leer = aus.
     sstv_rx_callsign: str = ""
     sstv_rx_auth_key: str = ""
     max_tx_s: int = 180
     rx_buffer_ms: int = 120
+    # Sende-Bitrate von SvxLink in bit/s. Fehlt der Wert, gilt 64000.
+    opus_bitrate: int = 64000
     locator: str = ""
     lat: str = ""
     lon: str = ""
@@ -151,6 +157,9 @@ def _from_file(raw: Dict[str, Any], path: Path) -> Config:
         log.warning("Konfiguration %s: %d überwachte Talkgroups, erlaubt sind %d – "
                     "die ersten %d bleiben.", path, len(mon), MONITOR_TGS_MAX, MONITOR_TGS_MAX)
         data["monitor_tgs"] = mon[:MONITOR_TGS_MAX]
+    # Alte Datei ohne den zweiten Schalter: die bisherige Wahl gilt für beide Fälle.
+    if "sstv_auto_rx_closed" not in raw and "sstv_auto_rx" in raw:
+        data["sstv_auto_rx_closed"] = raw["sstv_auto_rx"]
     defaults = Config()
     for _ in range(len(_FIELDS) + 1):
         try:
@@ -212,6 +221,16 @@ def _to_int(value: Any, lo: int, hi: int, label: str) -> int:
         raise ValueError("%s muss eine ganze Zahl sein." % label)
     if not lo <= n <= hi:
         raise ValueError("%s muss zwischen %d und %d liegen." % (label, lo, hi))
+    return n
+
+
+OPUS_BITRATES = (20000, 32000, 48000, 64000)
+
+
+def _to_opus_bitrate(value: Any) -> int:
+    n = _to_int(value, 20000, 64000, "Sende-Bitrate")
+    if n not in OPUS_BITRATES:
+        raise ValueError("Sende-Bitrate muss 20000, 32000, 48000 oder 64000 sein.")
     return n
 
 
@@ -453,9 +472,12 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("scan_net", _truthy)
     run("sstv_capture", _truthy)
     run("sstv_auto_rx", _truthy)
+    run("sstv_auto_rx_closed", _truthy)
+    run("idle_s", lambda v: _to_int(v, 0, 3600, "Wartezeit"))
     run("sstv_rx_auth_key", lambda v: _to_str(v, 256, "SSTV-Auth-Key"))
     run("max_tx_s", lambda v: _to_int(v, 10, 600, "Maximale Sendedauer"))
     run("rx_buffer_ms", lambda v: _to_int(v, 40, 500, "Empfangspuffer"))
+    run("opus_bitrate", _to_opus_bitrate)
     run("web_port", lambda v: _to_int(v, 1, 65535, "Web-Port"))
     run("ca_port", lambda v: _to_int(v, 1, 65535, "Zertifikats-Port"))
     run("api_enabled", _truthy)

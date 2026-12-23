@@ -19,7 +19,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional
 
 from aiohttp import WSMsgType, web
 
@@ -34,9 +34,10 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 LICENSE_FILE = Path(__file__).resolve().parent.parent / "LICENSE"
-SKIN_DEFAULT = "carbon"
-SKIN_ORDER = ("carbon", "carbongreen", "carbonred", "deepocean", "arctic", "emerald", "violet", "crimson")
+SKIN_DEFAULT = "standard"
+SKIN_ORDER = ("standard", "carbon", "carbongreen", "carbonred", "deepocean", "arctic", "emerald", "violet", "crimson")
 SKIN_META = {
+    "standard": {"id": "standard", "name": "Standard", "name_en": "Standard", "layout": False},
     "carbon": {"id": "carbon", "name": "Carbon Yellow", "name_en": "Carbon Yellow", "layout": True},
     "carbongreen": {"id": "carbongreen", "name": "Carbon Green", "name_en": "Carbon Green", "layout": True},
     "carbonred": {"id": "carbonred", "name": "Carbon Red", "name_en": "Carbon Red", "layout": True},
@@ -46,8 +47,8 @@ SKIN_META = {
     "violet": {"id": "violet", "name": "Cyber Violet", "name_en": "Cyber Violet", "layout": True},
     "crimson": {"id": "crimson", "name": "Crimson", "name_en": "Crimson", "layout": True},
 }
-# Frühere Skins auf das nächstliegende verbleibende Thema legen.
-SKIN_ALIAS = {"original": "carbon", "gruen": "emerald", "blau": "deepocean", "orange": "carbon"}
+# Frühere Farbnamen auf das nächstliegende verbleibende Thema legen.
+SKIN_ALIAS = {"gruen": "emerald", "blau": "deepocean", "orange": "carbon"}
 CUSTOM_TG_NAME_MAX = 40
 # Update (F7): update.sh (root) schreibt den Status; der Dienst legt nur
 # Anforderungsdateien in sein Datenverzeichnis, die systemd-.path-Units auslösen.
@@ -129,6 +130,63 @@ def custom_tg_save(data_dir: Path, names: dict) -> None:
     _write_json(Path(data_dir) / "custom-tg-names.json", names)
 
 
+AUDIO_FLAGS = ("echoCancellation", "noiseSuppression", "autoGainControl")
+AUDIO_HP_DEFAULT = 80
+AUDIO_LP_DEFAULT = 7000
+AUDIO_HP_MIN, AUDIO_HP_MAX = 40, 400
+AUDIO_LP_MIN, AUDIO_LP_MAX = 2500, 7500
+
+
+def _audio_hz(value: Any, default: int, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        hz = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, hz))
+
+
+def audio_prefs(data_dir: Path) -> Dict[str, Any]:
+    """Mikrofonbearbeitung. Fehlt die Datei oder ein Wert, ist die Bearbeitung an."""
+    out: Dict[str, Any] = {"shared": False}
+    for name in AUDIO_FLAGS:
+        out[name] = True
+    out["highpassHz"] = AUDIO_HP_DEFAULT
+    out["lowpassHz"] = AUDIO_LP_DEFAULT
+    data = _read_json(Path(data_dir) / "audio.json")
+    if not isinstance(data, dict):
+        return out
+    out["shared"] = data.get("shared") is True
+    for name in AUDIO_FLAGS:
+        if data.get(name) is False:
+            out[name] = False
+        elif data.get(name) is True:
+            out[name] = True
+    out["highpassHz"] = _audio_hz(data.get("highpassHz"), AUDIO_HP_DEFAULT,
+                                  AUDIO_HP_MIN, AUDIO_HP_MAX)
+    out["lowpassHz"] = _audio_hz(data.get("lowpassHz"), AUDIO_LP_DEFAULT,
+                                 AUDIO_LP_MIN, AUDIO_LP_MAX)
+    if out["highpassHz"] >= out["lowpassHz"]:
+        out["highpassHz"] = AUDIO_HP_DEFAULT
+        out["lowpassHz"] = AUDIO_LP_DEFAULT
+    return out
+
+
+def lang_active(data_dir: Path) -> str:
+    data = _read_json(Path(data_dir) / "lang.json")
+    chosen = str(data.get("lang") or "").strip().lower() if isinstance(data, dict) else ""
+    return chosen if chosen in ("de", "en") else ""
+
+
+def _with_lang(page: str, data_dir: Path) -> str:
+    lang = lang_active(data_dir)
+    if not lang:
+        return page
+    return page.replace('<html lang="de"',
+                        '<html lang="%s" data-lang="%s"' % (lang, lang), 1)
+
+
 def skin_active(data_dir: Path) -> str:
     data = _read_json(Path(data_dir) / "skin.json")
     chosen = str(data.get("id") or "") if isinstance(data, dict) else ""
@@ -139,18 +197,22 @@ def skin_active(data_dir: Path) -> str:
 def render_page(name: str, data_dir: Path) -> str:
     html = (STATIC_DIR / name).read_text(encoding="utf-8")
     skin = skin_active(data_dir)
+    meta = SKIN_META[skin]
     html = html.replace('<html lang="de">', '<html lang="de" data-skin="%s">' % skin, 1)
+    html = _with_lang(html, data_dir)
     extra_head = '<link rel="stylesheet" href="/static/skins/%s/skin.css">\n' % skin
     extra_body = ""
     if name == "index.html":
-        extra_body = '<script src="/static/layout.js"></script>\n'
+        extra_body = ('<script src="/static/layout.js"></script>\n' if meta["layout"]
+                      else '<script src="/static/extras.js"></script>\n')
     elif name == "settings.html":
-        extra_body = ('<script src="/static/settings_skin.js"></script>\n'
-                      '<script src="/static/settings_layout.js"></script>\n'
-                      '<script src="/static/settings_system.js"></script>\n'
-                      '<script src="/static/settings_network.js"></script>\n'
-                      '<script src="/static/settings_sstv.js"></script>\n'
-                      '<script src="/static/settings_power.js"></script>\n')
+        extra_body = '<script src="/static/settings_skin.js"></script>\n'
+        if meta["layout"]:
+            extra_body += '<script src="/static/settings_layout.js"></script>\n'
+        extra_body += ('<script src="/static/settings_system.js"></script>\n'
+                       '<script src="/static/settings_network.js"></script>\n'
+                       '<script src="/static/settings_sstv.js"></script>\n'
+                       '<script src="/static/settings_power.js"></script>\n')
     if extra_head:
         html = html.replace("</head>", extra_head + "</head>", 1)
     if extra_body:
@@ -189,8 +251,11 @@ def _default_restart() -> None:
     os.execv(sys.executable, [sys.executable, "-m", "fmnetweb"] + sys.argv[1:])
 
 
-def _render_login(error: str, status: int = 200) -> web.Response:
+def _render_login(error: str, status: int = 200,
+                  data_dir: Optional[Path] = None) -> web.Response:
     page = (STATIC_DIR / "login.html").read_text(encoding="utf-8")
+    if data_dir is not None:
+        page = _with_lang(page, data_dir)
     err = '<p class="error">%s</p>' % html.escape(error) if error else ""
     return web.Response(text=page.replace("{{error}}", err),
                         content_type="text/html", status=status)
@@ -364,7 +429,7 @@ def make_app(station: Any, cfg: C.Config, *,
     async def login_get(request: web.Request) -> web.Response:
         if not protected():
             raise web.HTTPFound("/")
-        return _render_login("")
+        return _render_login("", data_dir=station.data_dir)
 
     async def login_post(request: web.Request) -> web.StreamResponse:
         form = await request.post()
@@ -389,7 +454,8 @@ def make_app(station: Any, cfg: C.Config, *,
                 next_allowed[0] = 0.0
         if not ok:
             log.warning("Fehlgeschlagene Anmeldung von %s", request.remote)
-            return _render_login(TXT_WRONG_PASSWORD, status=401)
+            return _render_login(TXT_WRONG_PASSWORD, status=401,
+                                 data_dir=station.data_dir)
         resp = web.HTTPFound("/")
         set_cookie(resp, pw_hash)
         raise resp
@@ -844,10 +910,74 @@ def make_app(station: Any, cfg: C.Config, *,
             return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
         return web.json_response({"ok": True, "active": skin_id, "applied": skin_id})
 
+    async def lang_get(request: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "lang": lang_active(station.data_dir)},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def lang_post(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        lang = str(data.get("lang") or "").strip().lower()
+        if lang not in ("de", "en"):
+            return web.json_response({"ok": False, "error": "Unbekannte Sprache"}, status=400)
+        try:
+            _write_json(station.data_dir / "lang.json", {"lang": lang})
+        except OSError:
+            return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
+        return web.json_response({"ok": True, "lang": lang})
+
+    async def audio_get(request: web.Request) -> web.Response:
+        body = {"ok": True}
+        body.update(audio_prefs(station.data_dir))
+        return web.json_response(body, headers={"Cache-Control": "no-store"})
+
+    async def audio_post(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("shared"), bool):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        saved = {"shared": data["shared"]}
+        for name in AUDIO_FLAGS:
+            if not isinstance(data.get(name), bool):
+                return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+            saved[name] = data[name]
+        current = audio_prefs(station.data_dir)
+        hp = data["highpassHz"] if "highpassHz" in data else current["highpassHz"]
+        lp = data["lowpassHz"] if "lowpassHz" in data else current["lowpassHz"]
+        if isinstance(hp, bool) or isinstance(lp, bool):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        try:
+            hp = int(hp)
+            lp = int(lp)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        if not (AUDIO_HP_MIN <= hp <= AUDIO_HP_MAX and AUDIO_LP_MIN <= lp <= AUDIO_LP_MAX
+                and hp < lp):
+            return web.json_response({"ok": False, "error": "Ungültige Anfrage"}, status=400)
+        saved["highpassHz"] = hp
+        saved["lowpassHz"] = lp
+        try:
+            _write_json(station.data_dir / "audio.json", saved)
+        except OSError:
+            return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
+        body = {"ok": True}
+        body.update(saved)
+        return web.json_response(body)
+
     app.router.add_get("/api/custom-tg-names", custom_tg_names_get)
     app.router.add_post("/api/custom-tg-names", custom_tg_names_post)
     app.router.add_get("/api/skins", skins_get)
     app.router.add_post("/api/skins", skins_post)
+    app.router.add_get("/api/lang", lang_get)
+    app.router.add_post("/api/lang", lang_post)
+    app.router.add_get("/api/audio", audio_get)
+    app.router.add_post("/api/audio", audio_post)
 
     async def sstv_images_get(request: web.Request) -> web.Response:
         items = []

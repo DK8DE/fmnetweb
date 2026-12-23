@@ -45,7 +45,7 @@
     if (on) window.scrollTo(0, 0);
   }
 
-  // Roter Punkt am Reiter, solange jemand auf einer der SSTV-TGs sendet (nicht bei eigener Sendung)
+  // SSTV-Knopf einfärben, solange jemand auf einer der SSTV-TGs sendet (nicht bei eigener Sendung)
   function activityOf(s) {
     const act = s && s.sstv && s.sstv.activity ? s.sstv.activity : null;
     if (act) return act;
@@ -64,6 +64,7 @@
     const on = list.length > 0;
     $('sstv-dot').classList.toggle('hidden', !on);
     const tab = $('tab-sstv');
+    tab.classList.toggle('sstv-rx', on);
     tab.title = on ? 'Betrieb auf ' + list.join(', ') : '';
     if (on) tab.setAttribute('aria-label', 'SSTV – Betrieb auf ' + list.join(', '));
     else tab.removeAttribute('aria-label');

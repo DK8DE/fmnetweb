@@ -112,12 +112,34 @@
     <div class="field-error" data-for="rx_buffer_ms"></div>
   </div>
   <div class="field check">
-    <label><input id="sstv_auto_rx" type="checkbox" checked> Automatischen SSTV-Empfang aktivieren</label>
-    <div class="help">Nach 2 Minuten ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibst du auf der gewählten TG; der rote Punkt und der Hinweis zum Umschalten bleiben.</div>
+    <label><input id="sstv_auto_rx" type="checkbox" checked> Automatischer SSTV-Empfang bei offener Seite</label>
+    <div class="help">Gilt, solange die Funkseite in einem Browser offen ist. Nach der Wartezeit ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibt die Station auf der gewählten TG; der SSTV-Reiter und der Hinweis zum Umschalten bleiben.</div>
     <div class="field-error" data-for="sstv_auto_rx"></div>
   </div>
+  <div class="field check">
+    <label><input id="sstv_auto_rx_closed" type="checkbox" checked> Automatischer SSTV-Empfang bei geschlossener Seite</label>
+    <div class="help">Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Ausgeschaltet bleibt die Station auf der gewählten TG.</div>
+    <div class="field-error" data-for="sstv_auto_rx_closed"></div>
+  </div>
+  <div class="field">
+    <label for="idle_s">Wartezeit nach eigener Sendung (s)</label>
+    <input id="idle_s" name="idle_s" type="text" inputmode="numeric">
+    <div class="help">Vorgabe 120, also 2 Minuten. So lange bleibt FMNetWeb nach der eigenen letzten Sendung auf der gewählten TG. Danach dürfen automatischer SSTV-Empfang sowie Buddy- und Favoritenwechsel umschalten. 0 schaltet sofort um.</div>
+    <div class="field-error" data-for="idle_s"></div>
+  </div>
 
-  <h2 class="section">Ton</h2>
+  <h2 class="section" id="ton">Ton</h2>
+  <div class="field">
+    <label for="opus_bitrate">Sende-Bitrate</label>
+    <select id="opus_bitrate" name="opus_bitrate">
+      <option value="20000">20 kbit/s</option>
+      <option value="32000">32 kbit/s</option>
+      <option value="48000">48 kbit/s</option>
+      <option value="64000">64 kbit/s</option>
+    </select>
+    <div class="help">Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden.</div>
+    <div class="field-error" data-for="opus_bitrate"></div>
+  </div>
   <div class="field">
     <label for="mic-sel">Mikrofon</label>
     <select id="mic-sel"><option value="">Standard</option></select>
@@ -128,10 +150,40 @@
       <input id="mic-vol" type="range" min="0" max="200" step="5" value="100" aria-label="Mikrofon-Lautstärke in Prozent">
       <output id="mic-vol-out" for="mic-vol">100 %</output>
     </div>
-    <div class="help">Wie laut die eigene Stimme gesendet wird. 100 % ist unverändert.</div>
     <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
       <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
     </div>
+  </div>
+  <div class="field check">
+    <label><input id="mic-echo" type="checkbox" checked> Echounterdrückung</label>
+  </div>
+  <div class="field check">
+    <label><input id="mic-ns" type="checkbox" checked> Rauschunterdrückung</label>
+  </div>
+  <div class="field check">
+    <label><input id="mic-agc" type="checkbox" checked> Automatische Aussteuerung</label>
+    <div class="help">Falls der Ton zu schmal wirkt, können die Audiobearbeitungen deaktiviert werden.</div>
+  </div>
+  <div class="field">
+    <label for="hp-hz">Hochpass (Hz)</label>
+    <div class="vol">
+      <input id="hp-hz" type="range" min="40" max="400" step="10" value="80" aria-label="Hochpass in Hertz">
+      <output id="hp-hz-out" for="hp-hz">80 Hz</output>
+    </div>
+    <div class="help">Schneidet tiefe Anteile unter dieser Frequenz. Vorgabe 80 Hz, damit die Stimme ihre Tiefen behält und Rumpeln wegbleibt.</div>
+  </div>
+  <div class="field">
+    <label for="lp-hz">Tiefpass (Hz)</label>
+    <div class="vol">
+      <input id="lp-hz" type="range" min="2500" max="7500" step="100" value="7000" aria-label="Tiefpass in Hertz">
+      <output id="lp-hz-out" for="lp-hz">7000 Hz</output>
+    </div>
+    <div class="help">Schneidet hohe Anteile über dieser Frequenz. Vorgabe 7000 Hz. Die Abtastrate bleibt 16 kHz.</div>
+  </div>
+  <div class="field check">
+    <label><input id="audio-shared" type="checkbox"> Für alle Browser dieser Station</label>
+    <div class="help">Gilt für die drei Bearbeitungen und die beiden Filter. Lautstärke, Mikrofon und Lautsprecher bleiben bei diesem Browser.</div>
+    <div class="help" id="audio-proc-status" role="status"></div>
   </div>
   <div class="field">
     <label for="spk-sel">Lautsprecher</label>
@@ -144,7 +196,6 @@
       <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Ausgabe-Lautstärke in Prozent">
       <output id="vol-out" for="vol">70 %</output>
     </div>
-    <div class="help">Wie laut der Empfangston aus dem Lautsprecher kommt.</div>
   </div>
   <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
 
@@ -271,13 +322,13 @@
   <div class="field">
     <label for="skin_id" id="skin_label">Skin</label>
     <select id="skin_id" style="width:100%;min-height:42px;border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:6px 8px"></select>
-    <div class="help" id="skin_help">Carbon Yellow ist die Standardoberfläche. Hier lässt sich ein anderer Skin wählen.</div>
+    <div class="help" id="skin_help">Standard ist die ursprüngliche Oberfläche. Die anderen Skins haben ein eigenes Layout.</div>
     <div id="skin_status" class="help" role="status"></div>
   </div>
   <div class="field">
     <label for="lang_btn" id="lang_label">Sprache</label>
     <div class="lang-pick" id="lang-pick" translate="no"></div>
-    <div class="help" id="lang_help">Die Sprache gilt für diesen Browser.</div>
+    <div class="help" id="lang_help">Die Sprache gilt für alle Browser dieser Station.</div>
   </div>
 
   <details class="expert">
@@ -406,7 +457,7 @@
   </div>
   <p class="about-text">FMNetWeb ist freie Software. Sie darf frei kopiert, weitergegeben und verändert werden – nach den Bedingungen der GNU General Public License Version 2 oder (nach Wahl) einer späteren Version. Wer eine veränderte Fassung weitergibt, muss sie ebenfalls unter dieser Lizenz und mit Quelltext weitergeben. Die Software wird ohne jede Gewährleistung bereitgestellt.</p>
   <p class="about-text"><strong>Amateurfunk-Hinweis:</strong> Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.</p>
-  <p class="about-text muted">Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink (GPL).</p>
+  <p class="about-text muted">Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). Die Verbindung zum FM-Funknetz hält SvxLink (GPL).</p>
 </section>
 </main>
 
@@ -435,6 +486,7 @@
 </dialog>
 <script src="/static/settings.js"></script>
 <script src="/static/rc28.js"></script>
+<script src="/static/audio_prefs.js"></script>
 <script src="/static/settings_devices.js"></script>
 </body>
 </html>

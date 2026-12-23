@@ -4,7 +4,7 @@ FMNetWeb bringt das [FM-Funknetz](https://fm-funknetz.de) in den Browser: Am Han
 
 **Einmal installieren, mit allen Geräten nutzen:** Eine einzige Installation genügt. Handy, Tablet und PC öffnen im Heimnetz dieselbe Adresse und sind gleichzeitig verbunden.
 
-Die Verbindung zum Funknetz hält das unveränderte [SvxLink](https://github.com/sm0svx/svxlink) 24.02. FMNetWeb startet es und ist die Bedienoberfläche dazu.
+Die Verbindung zum Funknetz hält [SvxLink](https://github.com/sm0svx/svxlink) 24.02. Für den Browser-Ton sind die festen Sprachfilter entfernt. FMNetWeb startet es und ist die Bedienoberfläche dazu.
 
 ![Hauptseite am PC: links Display mit TG 262, Historie, TG-Tasten und SENDEN, rechts Scanner, „Jetzt aktiv“, Buddy-Hinweis und „Zuletzt gehört“](docs/img/fmnetweb-pc-funk.png)
 

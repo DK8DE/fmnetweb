@@ -18,6 +18,8 @@ def test_defaults_when_missing(tmp_path):
     assert cfg.api_enabled is False
     assert cfg.api_port == 4242
     assert cfg.api_require_password is False
+    assert cfg.idle_s == 120
+    assert cfg.opus_bitrate == 64000
 
 
 def test_unknown_keys_ignored(tmp_path):
@@ -39,6 +41,22 @@ def test_validate_rejects_bad_values():
     cfg, errors = validate({"callsign": "", "default_tg": "abc", "web_port": "70000", "rx_buffer_ms": "5"})
     assert cfg is None
     assert set(errors) == {"callsign", "default_tg", "web_port", "rx_buffer_ms"}
+
+
+def test_opus_bitrate_default_and_steps():
+    cfg, errors = validate({"callsign": "DL1ABC"})
+    assert errors == {}
+    assert cfg.opus_bitrate == 64000
+    for rate in (20000, 32000, 48000, 64000, "32000"):
+        cfg, errors = validate({"callsign": "DL1ABC", "opus_bitrate": rate})
+        assert errors == {}
+        assert cfg.opus_bitrate == int(rate)
+    cfg, errors = validate({"callsign": "DL1ABC", "opus_bitrate": 24000})
+    assert cfg is None
+    assert "opus_bitrate" in errors
+    cfg, errors = validate({"callsign": "DL1ABC", "opus_bitrate": 16000})
+    assert cfg is None
+    assert "opus_bitrate" in errors
 
 
 def test_validate_ok_keeps_callsign_case_and_parses():
@@ -68,6 +86,14 @@ def test_load_old_file_without_api_fields(tmp_path):
     assert cfg.api_enabled is False
     assert cfg.api_port == 4242
     assert cfg.api_require_password is False
+    assert cfg.idle_s == 120
+
+
+def test_idle_s_range():
+    assert _ok(idle_s=0).idle_s == 0
+    assert _ok(idle_s="30").idle_s == 30
+    _, errors = validate({"callsign": "DL1ABC", "idle_s": 3601})
+    assert "idle_s" in errors
 
 
 def test_validate_bad_callsign_and_ranges():
@@ -279,9 +305,12 @@ def test_aprs_validation_ok():
     assert _ok(aprs_enabled="on", locator="JO62").aprs_enabled is True
     assert _ok(aprs_enabled=False).aprs_enabled is False
     assert Config().sstv_auto_rx is True
+    assert Config().sstv_auto_rx_closed is True
     assert _ok(sstv_auto_rx=False).sstv_auto_rx is False
+    assert _ok(sstv_auto_rx_closed=False).sstv_auto_rx_closed is False
     assert _ok(sstv_auto_rx="on").sstv_auto_rx is True
     assert _ok().sstv_auto_rx is True
+    assert _ok().sstv_auto_rx_closed is True
     assert _ok(aprs_symbol="Dr").aprs_symbol == "Dr"
     assert _ok(aprs_callsign="").aprs_callsign == ""
 
@@ -328,11 +357,14 @@ def test_public_dict_contains_new_fields():
                            aprs_enabled=True))
     for k in ("lat", "lon", "locator", "qth", "sysop", "website", "aprs_enabled",
               "aprs_callsign", "aprs_interval_min", "aprs_comment", "aprs_symbol",
-              "aprs_server", "sstv_auto_rx", "api_enabled", "api_port",
-              "api_require_password"):
+              "aprs_server", "sstv_auto_rx", "sstv_auto_rx_closed", "idle_s",
+              "api_enabled", "api_port", "api_require_password", "opus_bitrate"):
         assert k in d, k
+    assert d["opus_bitrate"] == 64000
     assert d["aprs_enabled"] is True
     assert d["sstv_auto_rx"] is True
+    assert d["sstv_auto_rx_closed"] is True
+    assert d["idle_s"] == 120
     assert d["api_enabled"] is False
     assert d["api_port"] == 4242
 
@@ -451,6 +483,19 @@ def test_server_addresses_defaults():
     assert cfg.dashboard_url == "https://dashboard.fm-funknetz.de"
     assert not hasattr(cfg, "status_urls")
     assert cfg.chat_url == "https://chat.fm-funknetz.de/"
+
+
+def test_old_sstv_auto_rx_sets_closed_switch(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text('{"callsign": "DL1ABC", "sstv_auto_rx": false}', encoding="utf-8")
+    cfg = load(p)
+    assert cfg.sstv_auto_rx is False
+    assert cfg.sstv_auto_rx_closed is False
+    p.write_text('{"callsign": "DL1ABC", "sstv_auto_rx": true, "sstv_auto_rx_closed": false}',
+                 encoding="utf-8")
+    cfg = load(p)
+    assert cfg.sstv_auto_rx is True
+    assert cfg.sstv_auto_rx_closed is False
 
 
 def test_old_live_server_migrated_on_load(tmp_path):

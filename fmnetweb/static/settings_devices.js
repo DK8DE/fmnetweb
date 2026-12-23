@@ -16,6 +16,7 @@
   let micAnalyser = null;
   let micBuf = null;
   let micGain = null;
+  let micFilters = null;
 
   function lsGet(k) {
     try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
@@ -69,6 +70,7 @@
     }
     micAnalyser = null;
     micGain = null;
+    micFilters = null;
     const bar = $('mic-test-bar');
     if (bar) bar.style.width = '0';
   }
@@ -77,7 +79,15 @@
     stopMicTest();
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return false;
     const id = lsGet(LS_MIC);
-    const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    const prefs = window.FMNW_AUDIO ? await window.FMNW_AUDIO.effective() : {
+      echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+      highpassHz: 80, lowpassHz: 7000,
+    };
+    const base = {
+      echoCancellation: prefs.echoCancellation !== false,
+      noiseSuppression: prefs.noiseSuppression !== false,
+      autoGainControl: prefs.autoGainControl !== false,
+    };
     try {
       micStream = await navigator.mediaDevices.getUserMedia({
         audio: id ? Object.assign({ deviceId: { exact: id } }, base) : base,
@@ -93,7 +103,30 @@
     micAnalyser.fftSize = 512;
     micBuf = new Float32Array(micAnalyser.fftSize);
     src.connect(micGain);
-    micGain.connect(micAnalyser);
+    micFilters = [];
+    let node = micGain;
+    const qs = [0.541196100146197, 1.3065629648763766];
+    const hp = Number(prefs.highpassHz) || 80;
+    const lp = Number(prefs.lowpassHz) || 7000;
+    for (const q of qs) {
+      const f = micCtx.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.value = hp;
+      f.Q.value = q;
+      node.connect(f);
+      node = f;
+      micFilters.push(f);
+    }
+    for (const q of qs) {
+      const f = micCtx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = lp;
+      f.Q.value = q;
+      node.connect(f);
+      node = f;
+      micFilters.push(f);
+    }
+    node.connect(micAnalyser);
     if (micCtx.state !== 'running') micCtx.resume().catch(() => {});
     return true;
   }
@@ -209,8 +242,103 @@
     });
   }
 
+  function paintHz() {
+    if ($('hp-hz') && $('hp-hz-out')) $('hp-hz-out').textContent = $('hp-hz').value + ' Hz';
+    if ($('lp-hz') && $('lp-hz-out')) $('lp-hz-out').textContent = $('lp-hz').value + ' Hz';
+  }
+
+  function applyMicFilters(hp, lp) {
+    if (!micFilters) return;
+    for (const f of micFilters) {
+      f.frequency.value = f.type === 'highpass' ? hp : lp;
+    }
+  }
+
+  function paintAudioProc(prefs, shared) {
+    const p = window.FMNW_AUDIO ? window.FMNW_AUDIO.normalize(prefs) : prefs;
+    if ($('mic-echo')) $('mic-echo').checked = p.echoCancellation !== false;
+    if ($('mic-ns')) $('mic-ns').checked = p.noiseSuppression !== false;
+    if ($('mic-agc')) $('mic-agc').checked = p.autoGainControl !== false;
+    if ($('hp-hz')) $('hp-hz').value = String(p.highpassHz || 80);
+    if ($('lp-hz')) $('lp-hz').value = String(p.lowpassHz || 7000);
+    paintHz();
+    if ($('audio-shared')) $('audio-shared').checked = !!shared;
+  }
+
+  function readAudioProc() {
+    const raw = {
+      echoCancellation: !$('mic-echo') || $('mic-echo').checked,
+      noiseSuppression: !$('mic-ns') || $('mic-ns').checked,
+      autoGainControl: !$('mic-agc') || $('mic-agc').checked,
+      highpassHz: $('hp-hz') ? Number($('hp-hz').value) : 80,
+      lowpassHz: $('lp-hz') ? Number($('lp-hz').value) : 7000,
+    };
+    return window.FMNW_AUDIO ? window.FMNW_AUDIO.normalize(raw) : raw;
+  }
+
+  function audioProcStatus(text) {
+    const el = $('audio-proc-status');
+    if (el) el.textContent = text || '';
+  }
+
+  async function setupAudioProc() {
+    const api = window.FMNW_AUDIO;
+    if (!api || !$('mic-echo') || !$('mic-ns') || !$('mic-agc') || !$('audio-shared')
+        || !$('hp-hz') || !$('lp-hz')) return;
+    let shared = false;
+    let prefs = api.readLocal();
+    try {
+      const remote = await api.fetchRemote();
+      shared = remote.shared;
+      if (shared) {
+        prefs = remote.prefs;
+        api.writeLocal(prefs);
+      }
+    } catch (e) {
+      audioProcStatus('Die Stationswerte konnten nicht gelesen werden.');
+    }
+    paintAudioProc(prefs, shared);
+
+    async function applyChange(restartMic) {
+      const next = readAudioProc();
+      paintAudioProc(next, $('audio-shared').checked);
+      const wantShared = $('audio-shared').checked;
+      api.writeLocal(next);
+      applyMicFilters(next.highpassHz, next.lowpassHz);
+      audioProcStatus('');
+      try {
+        if (wantShared) {
+          await api.saveRemote(true, next);
+          shared = true;
+        } else if (shared) {
+          await api.saveRemote(false, next);
+          shared = false;
+        }
+      } catch (e) {
+        $('audio-shared').checked = shared;
+        audioProcStatus('Die Audioeinstellung konnte nicht gespeichert werden.');
+        return;
+      }
+      if (restartMic && micStream) await startMicTest();
+    }
+
+    for (const id of ['mic-echo', 'mic-ns', 'mic-agc', 'audio-shared']) {
+      $(id).addEventListener('change', () => { applyChange(true); });
+    }
+    for (const id of ['hp-hz', 'lp-hz']) {
+      $(id).addEventListener('input', () => {
+        const next = readAudioProc();
+        paintHz();
+        api.writeLocal(next);
+        applyMicFilters(next.highpassHz, next.lowpassHz);
+      });
+      $(id).addEventListener('change', () => { applyChange(false); });
+    }
+  }
+
   if (!$('vol') || !$('mic-vol') || !$('mic-sel')) return;
   setupVolume();
   setupDevices();
+  setupAudioProc();
   setupRc28();
 })();

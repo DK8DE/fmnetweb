@@ -386,11 +386,11 @@ create_user_and_dirs() {
         fi
     fi
     secure_dir "$DATA_DIR" 750 "$SVC_USER" "$SVC_USER"
-    # Ohne gespeicherten Skin startet eine neue Installation mit Carbon.
+    # Ohne gespeicherten Skin startet eine neue Installation mit Standard.
     local skin="$DATA_DIR/skin.json"
     no_symlink "$skin"
     if [ ! -e "$skin" ]; then
-        printf '%s\n' '{' '  "id": "carbon"' '}' > "$TMP/skin.json"
+        printf '%s\n' '{' '  "id": "standard"' '}' > "$TMP/skin.json"
         install -o "$SVC_USER" -g "$SVC_USER" -m 640 "$TMP/skin.json" "$skin"
     elif [ ! -f "$skin" ]; then
         die "$skin ist keine normale Datei."
@@ -436,15 +436,46 @@ stage_app() {
 
 # SvxLink hält die Verbindung zum FM-Funknetz (FMNetWeb ist nur die Oberfläche).
 # Die Distributionen liefern zu alte Versionen ohne Talkgroups/NodeInfo, darum
-# wird das originale SvxLink in der Version SVXLINK_TAG aus dem Quellcode gebaut.
+# wird SvxLink in der Version SVXLINK_TAG aus dem Quellcode gebaut.
+# Die festen Sprachfilter bei 300 Hz und um 5 kHz entfallen dabei.
+# Ein Update baut SvxLink neu und ersetzt die installierte Datei, solange
+# diese Filter noch in der Programmdatei stehen.
 SVXLINK_TAG=24.02
+SVXLINK_BIN=/usr/bin/svxlink
+SVXLINK_FILTER_STRINGS='300-5000|300-3500|HpCh12/-0.05/300|LpCh9/-0.05/5000|LpCh9/-0.05/5500'
+
+svxlink_has_radio_filters() {
+    local bin=$1 dump
+    [ -x "$bin" ] || return 0
+    dump="$(strings "$bin" 2>/dev/null)" || return 0
+    # Here-String, kein Pipe: install.sh läuft mit pipefail, und grep -q
+    # beendet sich beim ersten Treffer.
+    grep -Eq "$SVXLINK_FILTER_STRINGS" <<< "$dump"
+}
+
+svxlink_is_current() {
+    local bin=$1 dump
+    [ -x "$bin" ] || return 1
+    dump="$(strings "$bin" 2>/dev/null)" || return 1
+    grep -Fq "@$SVXLINK_TAG " <<< "$dump" || return 1
+    ! svxlink_has_radio_filters "$bin"
+}
+
 install_svxlink() {
-    if command -v svxlink >/dev/null 2>&1         && strings "$(command -v svxlink)" 2>/dev/null | grep -q "@$SVXLINK_TAG "; then
-        info "SvxLink $SVXLINK_TAG ist vorhanden"
+    if svxlink_is_current "$SVXLINK_BIN"; then
+        info "SvxLink $SVXLINK_TAG ohne die alten Sprachfilter ist vorhanden"
         return 0
     fi
-    info "SvxLink $SVXLINK_TAG aus dem Originalcode bauen (auf einem Raspberry Pi ca. 20–40 Minuten)"
-    bash "$APP_DIR/app.new/install/build-svxlink.sh" "$SVXLINK_TAG"         || die "SvxLink konnte nicht gebaut werden (Protokoll: /var/log/fmnetweb-svxlink-build.log)."
+    if [ -x "$SVXLINK_BIN" ] && svxlink_has_radio_filters "$SVXLINK_BIN"; then
+        info "SvxLink $SVXLINK_TAG wird neu gebaut und ersetzt, die festen Sprachfilter entfallen (auf einem Raspberry Pi ca. 20–40 Minuten)"
+    else
+        info "SvxLink $SVXLINK_TAG aus dem Quellcode bauen (auf einem Raspberry Pi ca. 20–40 Minuten)"
+    fi
+    bash "$APP_DIR/app.new/install/build-svxlink.sh" "$SVXLINK_TAG" \
+        || die "SvxLink konnte nicht gebaut werden (Protokoll: /var/log/fmnetweb-svxlink-build.log)."
+    hash -r 2>/dev/null || true
+    svxlink_is_current "$SVXLINK_BIN" \
+        || die "SvxLink wurde gebaut, ist aber nicht die Fassung ohne die alten Sprachfilter (Protokoll: /var/log/fmnetweb-svxlink-build.log)."
 }
 
 make_certs() {

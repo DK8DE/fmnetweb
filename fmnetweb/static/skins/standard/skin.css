@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
+/* Farben der ursprünglichen Oberfläche. Hell und dunkel folgen dem Gerät. */
+:root {
+  --skin-bg: #f2f2f0;
+  --skin-panel: #ffffff;
+  --skin-btn: #e9e9e7;
+  --skin-line: #cfcfcf;
+  --skin-hover: #e6e6e4;
+  --skin-active: #d4ead9;
+  --skin-accent: #2e9d4b;
+  --skin-text: #1c1c1c;
+  --skin-muted: #666666;
+  --skin-on: #1c1c1c;
+  --skin-band: #1d2b1d;
+  --skin-scale: #e6e6e4;
+  --skin-mark: rgba(46, 157, 75, 0.95);
+  --skin-cross: rgba(46, 157, 75, 0.55);
+  --skin-glow: rgba(46, 157, 75, 0.18);
+  --skin-fade: rgba(242, 242, 240, 0.94);
+  --skin-tick: rgba(102, 102, 102, 0.55);
+  --skin-tick-label: #444444;
+  --skin-tick-cur: #1c1c1c;
+  --skin-base: rgba(102, 102, 102, 0.28);
+  --skin-grad0: rgba(46, 157, 75, 0.55);
+  --skin-grad1: rgba(46, 157, 75, 0.28);
+  --skin-grad2: rgba(255, 255, 255, 0.08);
+  --skin-spectrum: rgba(125, 255, 125, 0.92);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --skin-bg: #161616;
+    --skin-panel: #1f1f1f;
+    --skin-btn: #2c2c2c;
+    --skin-line: #3a3a3a;
+    --skin-hover: #262626;
+    --skin-active: #24452d;
+    --skin-accent: #5fd17e;
+    --skin-text: #e8e8e8;
+    --skin-muted: #a0a0a0;
+    --skin-on: #e8e8e8;
+    --skin-band: #1d2b1d;
+    --skin-scale: #262626;
+    --skin-mark: rgba(95, 209, 126, 0.95);
+    --skin-cross: rgba(95, 209, 126, 0.55);
+    --skin-glow: rgba(95, 209, 126, 0.18);
+    --skin-fade: rgba(22, 22, 22, 0.94);
+    --skin-tick: rgba(160, 160, 160, 0.55);
+    --skin-tick-label: #c8c8c8;
+    --skin-tick-cur: #e8e8e8;
+    --skin-base: rgba(160, 160, 160, 0.28);
+    --skin-grad0: rgba(95, 209, 126, 0.55);
+    --skin-grad1: rgba(95, 209, 126, 0.28);
+    --skin-grad2: rgba(31, 31, 31, 0.08);
+    --skin-spectrum: rgba(125, 255, 125, 0.92);
+  }
+}

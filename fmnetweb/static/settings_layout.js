@@ -78,8 +78,11 @@
       right.appendChild(rcTitle.parentNode);
     }
 
-    const expert = form.querySelector(':scope > details.expert');
-    if (expert) form.insertBefore(card([expert], true), document.getElementById('result'));
+    const apiPort = document.getElementById('api_port');
+    if (apiPort) {
+      const apiCard = apiPort.closest('.skin-settings-card');
+      if (apiCard) right.appendChild(apiCard);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'skin-settings-actions';
@@ -95,6 +98,12 @@
     if (net) {
       net.classList.add('skin-settings-card', 'skin-settings-wide');
       form.insertBefore(net, actions);
+    }
+
+    const expert = form.querySelector(':scope > details.expert');
+    if (expert) {
+      const afterNet = net && net.parentNode === form ? net.nextElementSibling : actions;
+      form.insertBefore(card([expert], true), afterNet || actions);
     }
 
     const sstvClean = document.getElementById('sstv-clean');

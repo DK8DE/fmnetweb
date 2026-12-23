@@ -10,19 +10,45 @@
 //  2. Muster mit Platzhaltern (%s, %d, {}) → Übersetzung mit eingesetzten Werten,
 //  3. sonst werden bekannte Teilstücke ersetzt (zusammengesetzte Texte).
 // Rufzeichen, TG-Nummern und Namen aus dem Netz bleiben unverändert.
-// Die Wahl steht im Browser (localStorage "fmnw-lang") und lässt sich in den
-// Einstellungen setzen. Ohne Wahl gilt die Browsersprache (de* → Deutsch, sonst Englisch).
+// Die Wahl steht auf dem Linux-PC (data-lang) und gilt für jeden Browser.
+// Ohne gespeicherte Wahl gilt localStorage "fmnw-lang", sonst die Browsersprache
+// (de* → Deutsch, sonst Englisch).
 (function () {
   'use strict';
   const LS = 'fmnw-lang';
 
-  function pick() {
+  function storedLang() {
+    const v = document.documentElement.getAttribute('data-lang');
+    return v === 'de' || v === 'en' ? v : '';
+  }
+
+  function localLang() {
     try {
       const v = localStorage.getItem(LS);
       if (v === 'de' || v === 'en') return v;
     } catch (e) { /* ohne Speicher */ }
+    return '';
+  }
+
+  function pick() {
+    const saved = storedLang();
+    if (saved) return saved;
+    const local = localLang();
+    if (local) return local;
     const nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'de';
     return /^de\b/i.test(nav) ? 'de' : 'en';
+  }
+
+  function saveLang(l) {
+    return fetch('/api/lang', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: l }),
+    }).then((r) => r.json().then((d) => ({ r: r, d: d }))).then((res) => {
+      if (!res.r.ok || !res.d || !res.d.ok) throw new Error('lang');
+      return res.d;
+    });
   }
 
   const LANG = pick();
@@ -57,7 +83,8 @@
     '📷 SSTV': '📷 SSTV',
     'Deutsch': 'Deutsch',
     'Sprache': 'Language',
-    'Die Sprache gilt für diesen Browser.': 'The language applies to this browser.',
+    'Die Sprache gilt für alle Browser dieser Station.': 'The language applies to every browser of this station.',
+    'Die Sprache konnte nicht gespeichert werden.': 'The language could not be saved.',
     'Schließen': 'Close',
     'Abbrechen': 'Cancel',
     'Speichern': 'Save',
@@ -109,7 +136,7 @@
     'Name konnte nicht gespeichert werden.': 'Could not save name.',
     'Oberfläche': 'Appearance',
     'Skin': 'Skin',
-    'Carbon Yellow ist die Standardoberfläche. Hier lässt sich ein anderer Skin wählen.': 'Carbon Yellow is the default interface. You can choose another skin here.',
+    'Standard ist die ursprüngliche Oberfläche. Die anderen Skins haben ein eigenes Layout.': 'Standard is the original interface. The other skins have their own layout.',
     'Skin wird umgeschaltet …': 'Switching skin …',
     'Skin konnte nicht umgeschaltet werden.': 'Could not switch skin.',
     'Skins konnten nicht geladen werden.': 'Could not load skins.',
@@ -165,7 +192,7 @@
     'Jetzt aktiv': 'Active now',
     'Gerade kein Betrieb': 'No activity right now',
     'Gerade kein Betrieb ·': 'No activity right now ·',
-    '(antippen = wechseln)': '(tap = switch)',
+    'Antippen = wechseln': 'Tap = switch',
     'Monitor': 'Monitor',
     'Monitor:': 'Monitor:',
     'Monitor: –': 'Monitor: –',
@@ -195,13 +222,30 @@
 
     // Ton
     'Ton': 'Audio',
+    'Sende-Bitrate': 'Transmit bitrate',
+    'Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden.': 'The bitrate applies only to your own transmission, including the echo test. The sample rate stays 16 kHz. Other stations are heard at the bitrate they transmit.',
     'Lautstärke': 'Volume',
+    'Audioeinstellungen': 'Audio settings',
+    'Empfangspegel': 'Receive level',
+    'Mikrofonpegel': 'Microphone level',
     'Ausgabe-Lautstärke': 'Output volume',
     'Mikrofon-Lautstärke': 'Microphone volume',
     'Ausgabe-Lautstärke in Prozent': 'Output volume in percent',
     'Mikrofon-Lautstärke in Prozent': 'Microphone volume in percent',
-    'Wie laut die eigene Stimme gesendet wird. 100 % ist unverändert.': 'How loud your own voice is transmitted. 100% is unchanged.',
-    'Wie laut der Empfangston aus dem Lautsprecher kommt.': 'How loud the received audio comes out of the speaker.',
+    'Echounterdrückung': 'Echo cancellation',
+    'Rauschunterdrückung': 'Noise suppression',
+    'Automatische Aussteuerung': 'Automatic gain control',
+    'Falls der Ton zu schmal wirkt, können die Audiobearbeitungen deaktiviert werden.': 'If the audio sounds too thin, the audio processing can be switched off.',
+    'Hochpass (Hz)': 'High-pass (Hz)',
+    'Tiefpass (Hz)': 'Low-pass (Hz)',
+    'Hochpass in Hertz': 'High-pass in hertz',
+    'Tiefpass in Hertz': 'Low-pass in hertz',
+    'Schneidet tiefe Anteile unter dieser Frequenz. Vorgabe 80 Hz, damit die Stimme ihre Tiefen behält und Rumpeln wegbleibt.': 'Cuts low parts below this frequency. Default 80 Hz, so the voice keeps its bass and rumble stays out.',
+    'Schneidet hohe Anteile über dieser Frequenz. Vorgabe 7000 Hz. Die Abtastrate bleibt 16 kHz.': 'Cuts high parts above this frequency. Default 7000 Hz. The sample rate stays 16 kHz.',
+    'Für alle Browser dieser Station': 'For every browser of this station',
+    'Gilt für die drei Bearbeitungen und die beiden Filter. Lautstärke, Mikrofon und Lautsprecher bleiben bei diesem Browser.': 'Applies to the three processes and the two filters. Volume, microphone and speaker stay with this browser.',
+    'Die Stationswerte konnten nicht gelesen werden.': 'The station settings could not be read.',
+    'Die Audioeinstellung konnte nicht gespeichert werden.': 'The audio setting could not be saved.',
     '🔊 Ton (Lautstärke, Mikrofon, Lautsprecher)': '🔊 Audio (volume, microphone, speaker)',
     'Lautstärke in Prozent': 'Volume in percent',
     'Mikrofon': 'Microphone',
@@ -363,8 +407,13 @@
     'Max. Sendezeit (s)': 'Max. transmit time (s)',
     'Empfangspuffer (ms)': 'Receive buffer (ms)',
     'Mehr Puffer = weniger Aussetzer, aber mehr Verzögerung.': 'More buffer = fewer dropouts, but more delay.',
-    'Automatischen SSTV-Empfang aktivieren': 'Enable automatic SSTV reception',
-    'Nach 2 Minuten ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibst du auf der gewählten TG; der rote Punkt und der Hinweis zum Umschalten bleiben.': 'After 2 minutes without your own transmission, FMNetWeb switches to an SSTV TG, receives the picture and then returns. When off, you stay on the selected TG; the red dot and the switch notice remain.',
+    'Automatischer SSTV-Empfang bei offener Seite': 'Automatic SSTV reception while the page is open',
+    'Gilt, solange die Funkseite in einem Browser offen ist. Nach der Wartezeit ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibt die Station auf der gewählten TG; der SSTV-Reiter und der Hinweis zum Umschalten bleiben.': 'Applies while the radio page is open in a browser. After the wait time without your own transmission, FMNetWeb switches to an SSTV TG, receives the picture and then returns. When off, the station stays on the selected TG; the SSTV tab and the switch notice remain.',
+    'Automatischer SSTV-Empfang bei geschlossener Seite': 'Automatic SSTV reception while the page is closed',
+    'Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Ausgeschaltet bleibt die Station auf der gewählten TG.': 'Applies when no browser is connected and only the Linux PC is running. The Linux PC then receives the picture and stores it in the gallery. When off, the station stays on the selected TG.',
+    'Wartezeit nach eigener Sendung (s)': 'Wait after own transmission (s)',
+    'Vorgabe 120, also 2 Minuten. So lange bleibt FMNetWeb nach der eigenen letzten Sendung auf der gewählten TG. Danach dürfen automatischer SSTV-Empfang sowie Buddy- und Favoritenwechsel umschalten. 0 schaltet sofort um.': 'Default 120, that is 2 minutes. For this long after your last transmission FMNetWeb stays on the selected TG. After that, automatic SSTV reception and buddy or favourite switching may change TG. 0 switches immediately.',
+    'Wartezeit': 'Wait time',
     'Station (Anzeige im Dashboard)': 'Station (shown on the dashboard)',
     'Breitengrad': 'Latitude',
     'Längengrad': 'Longitude',
@@ -477,7 +526,7 @@
     'Amateurfunk-Hinweis:': 'Amateur radio note:',
     'Senden über das FM-Funknetz ist nur mit gültiger Amateurfunk-Zulassung und eigenem Zugang erlaubt.': 'Transmitting via the FM-Funknetz is only permitted with a valid amateur radio licence and your own access.',
     'FMNetWeb ist freie Software. Sie darf frei kopiert, weitergegeben und verändert werden – nach den Bedingungen der GNU General Public License Version 2 oder (nach Wahl) einer späteren Version. Wer eine veränderte Fassung weitergibt, muss sie ebenfalls unter dieser Lizenz und mit Quelltext weitergeben. Die Software wird ohne jede Gewährleistung bereitgestellt.': 'FMNetWeb is free software. It may be freely copied, distributed and modified under the terms of the GNU General Public License version 2 or (at your option) any later version. Anyone distributing a modified version must also do so under this licence and with source code. The software is provided without any warranty.',
-    'Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). Die Verbindung zum FM-Funknetz hält das unveränderte SvxLink (GPL).': 'Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). The connection to the FM-Funknetz is maintained by the unmodified SvxLink (GPL).',
+    'Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). Die Verbindung zum FM-Funknetz hält SvxLink (GPL).': 'Copyright (C) 2026 Frank, DF6AX (https://df6ax.de). The connection to the FM-Funknetz is maintained by SvxLink (GPL).',
     'z. B. DL1ABC-W': 'e.g. DL1ABC-W',
     'z. B. DL1ABC-10': 'e.g. DL1ABC-10',
     'z. B. JO41ca': 'e.g. JO41ca',
@@ -781,8 +830,24 @@
   }
 
   function setLang(l) {
-    try { localStorage.setItem(LS, l); } catch (e) { /* egal */ }
-    location.reload();
+    const help = document.getElementById('lang_help');
+    saveLang(l).then(() => {
+      try { localStorage.setItem(LS, l); } catch (e) { /* egal */ }
+      location.reload();
+    }).catch(() => {
+      if (help) {
+        help.textContent = LANG === 'en'
+          ? 'The language could not be saved.'
+          : 'Die Sprache konnte nicht gespeichert werden.';
+      }
+    });
+  }
+
+  function rememberLang() {
+    if (storedLang()) return;
+    const local = localLang();
+    if (!local) return;
+    saveLang(local).catch(() => {});
   }
 
   function langPick() {
@@ -846,6 +911,7 @@
   }
 
   function start() {
+    rememberLang();
     langPick();
     if (LANG === 'de') return;
     document.title = tr(document.title);

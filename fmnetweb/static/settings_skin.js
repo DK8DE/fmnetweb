@@ -21,8 +21,8 @@
   if (title) title.textContent = t('Oberfläche', 'Appearance');
   if (label) label.textContent = t('Skin', 'Skin');
   if (help) help.textContent = t(
-    'Carbon Yellow ist die Standardoberfläche. Hier lässt sich ein anderer Skin wählen.',
-    'Carbon Yellow is the default interface. You can choose another skin here.'
+    'Standard ist die ursprüngliche Oberfläche. Die anderen Skins haben ein eigenes Layout.',
+    'Standard is the original interface. The other skins have their own layout.'
   );
 
   async function load() {
@@ -36,7 +36,7 @@
       opt.textContent = skinName(item);
       sel.appendChild(opt);
     }
-    sel.value = d.active || 'carbon';
+    sel.value = d.active || 'standard';
   }
 
   async function waitApplied(id) {

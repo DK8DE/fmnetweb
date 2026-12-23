@@ -272,8 +272,7 @@ async def test_scan_restored_after_sstv_auto(env, monkeypatch):
     await ws.close()
 
 
-async def test_recent_own_tx_blocks_sstv_auto(env, monkeypatch):
-    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_IDLE_S", 120.0)
+async def test_recent_own_tx_blocks_sstv_auto(env):
     ws = await env.ws()
     await recv_json(ws, is_state)
     env.station._last_own_tx = env.station._clock()
@@ -282,6 +281,21 @@ async def test_recent_own_tx_blocks_sstv_auto(env, monkeypatch):
     assert st["tg"] == 262 and st["sstv"]["auto"] is False
     assert env.refl.selected == []
     await ws.close()
+
+
+async def test_idle_s_zero_allows_sstv_auto_right_after_own_tx(tmp_path):
+    e = Env(tmp_path, idle_s=0)
+    await e.start()
+    try:
+        ws = await e.ws()
+        await recv_json(ws, is_state)
+        e.station._last_own_tx = e.station._clock()
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+        st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+        assert st["sstv"]["auto"] is True
+        await ws.close()
+    finally:
+        await e.close()
 
 
 async def test_sstv_auto_rx_off_does_not_switch(tmp_path):
@@ -296,6 +310,62 @@ async def test_sstv_auto_rx_off_does_not_switch(tmp_path):
         assert st["tg"] == 262 and st["sstv"]["auto"] is False
         assert e.refl.selected == []
         await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_sstv_auto_closed_off_does_not_switch_without_browser(tmp_path):
+    e = Env(tmp_path, sstv_auto_rx=True, sstv_auto_rx_closed=False)
+    await e.start()
+    try:
+        assert e.refl.current_tg == 262
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+        await asyncio.sleep(0.05)
+        assert e.refl.current_tg == 262
+        assert e.refl.selected == []
+        assert e.station.snapshot()["sstv"]["auto"] is False
+    finally:
+        await e.close()
+
+
+async def test_sstv_auto_without_browser_uses_closed_switch(tmp_path):
+    e = Env(tmp_path, sstv_auto_rx=False, sstv_auto_rx_closed=True)
+    await e.start()
+    try:
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+        assert await wait_for(lambda: e.refl.current_tg == SSTV_TG)
+        assert e.station.snapshot()["sstv"]["auto"] is True
+    finally:
+        await e.close()
+
+
+async def test_sstv_auto_open_page_ignores_closed_switch(tmp_path):
+    e = Env(tmp_path, sstv_auto_rx=True, sstv_auto_rx_closed=False)
+    await e.start()
+    try:
+        ws = await e.ws()
+        await recv_json(ws, is_state)
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+        st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+        assert st["sstv"]["auto"] is True
+        await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_last_browser_close_stops_auto_when_closed_off(tmp_path, monkeypatch):
+    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_TAIL_S", 0.05)
+    e = Env(tmp_path, sstv_auto_rx=True, sstv_auto_rx_closed=False)
+    await e.start()
+    try:
+        ws = await e.ws()
+        await recv_json(ws, is_state)
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+        st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
+        assert st["sstv"]["auto"] is True
+        await ws.close()
+        assert await wait_for(lambda: e.refl.current_tg == 262)
+        assert e.station.snapshot()["sstv"]["auto"] is False
     finally:
         await e.close()
 
@@ -483,8 +553,7 @@ async def test_session_auto_switches_other_sstv_tg(env, monkeypatch):
     await ws.close()
 
 
-async def test_session_recent_tx_keeps_chosen_sstv_tg(env, monkeypatch):
-    monkeypatch.setattr("fmnetweb.app.SSTV_AUTO_IDLE_S", 120.0)
+async def test_session_recent_tx_keeps_chosen_sstv_tg(env):
     ws = await env.ws()
     await recv_json(ws, is_state)
     await _view(ws, True)
