@@ -63,6 +63,7 @@
     'Stationen auf TG': 'Stations on TG',
     'Gerade keine Station auf dieser TG.': 'No station on this TG right now.',
     'Stationen werden abgefragt …': 'Fetching stations …',
+    'Auf dieser TG eingestellt: %d': 'Tuned to this TG: %d',
     'Hören im Monitor mit: %d': 'Listening via monitor: %d',
     'Station': 'Station',
     'Gegenstation sendet mit': 'Other station transmits with',

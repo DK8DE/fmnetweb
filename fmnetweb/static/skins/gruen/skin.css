@@ -730,6 +730,8 @@ main.app > nav.tabs.skin-tabs-moved {
   --row-own: var(--skin-hover);
   --row-own-line: var(--skin-active);
   --ok: var(--skin-accent);
+  --st-here-bg: var(--skin-accent);
+  --st-here-fg: var(--skin-bg);
 }
 html, body {
   background: var(--skin-bg);

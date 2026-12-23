@@ -538,7 +538,7 @@
     $('st-title').textContent = 'Stationen auf TG ' + (st && st.tg ? st.tg : '–');
     $('st-list').textContent = '';
     $('st-mon').textContent = '';
-    for (const id of ['st-empty', 'st-wait', 'st-mon-title']) $(id).classList.add('hidden');
+    for (const id of ['st-empty', 'st-wait', 'st-here-title', 'st-mon-title']) $(id).classList.add('hidden');
     if (hover && typeof dlg.show === 'function') {
       const r = $('eye').getBoundingClientRect();
       const w = Math.min(window.innerWidth * 0.94, 420);
@@ -597,6 +597,8 @@
     $('st-title').textContent = '👁 ' + items.length + ' Station' + (items.length === 1 ? '' : 'en') +
       ' auf TG ' + msg.tg + (nm ? ' ' + nm : '');
     if (msg.known === false) $('st-title').textContent = 'Stationen auf TG ' + msg.tg;
+    $('st-here-title').textContent = 'Auf dieser TG eingestellt: ' + items.length;
+    $('st-here-title').classList.toggle('hidden', !items.length);
     fillStations($('st-list'), items);
     $('st-empty').classList.toggle('hidden', items.length > 0 || msg.known === false);
     $('st-wait').classList.toggle('hidden', msg.known !== false);
