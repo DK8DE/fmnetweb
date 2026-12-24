@@ -4,7 +4,6 @@
 (function () {
   const sel = document.getElementById('skin_id');
   const status = document.getElementById('skin_status');
-  const title = document.getElementById('skin_title');
   const label = document.getElementById('skin_label');
   const help = document.getElementById('skin_help');
   if (!sel) return;
@@ -18,7 +17,6 @@
   function skinName(item) {
     return lang() === 'en' ? (item.name_en || item.name || item.id) : (item.name || item.id);
   }
-  if (title) title.textContent = t('Oberfläche', 'Appearance');
   if (label) label.textContent = t('Skin', 'Skin');
   if (help) help.textContent = t(
     'Standard ist die ursprüngliche Oberfläche. Die anderen Skins haben ein eigenes Layout.',

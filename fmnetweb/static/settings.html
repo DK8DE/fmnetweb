@@ -214,6 +214,82 @@
     <div class="help">TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf</div>
   </div>
 
+  <h2 class="section" id="serial-title">HW-PTT über Serial</h2>
+  <div id="serial-ptt" class="hidden">
+    <div id="serial-status" class="muted">nicht verbunden</div>
+    <div id="serial-lines" class="help"></div>
+    <button id="serial-connect" class="btn" type="button">Verbinden</button>
+    <button id="serial-disconnect" class="btn hidden" type="button">Verbindung trennen</button>
+    <div class="field serial-line">
+      <label for="serial-cts">CTS</label>
+      <div class="serial-pick">
+        <select id="serial-cts">
+          <option value="off">Aus</option>
+          <option value="ptt" selected>PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="mute">Audio stumm</option>
+        </select>
+        <label class="serial-latch" id="serial-cts-latch-wrap"><input id="serial-cts-latch" type="checkbox"> Einrasten</label>
+      </div>
+    </div>
+    <div class="field serial-line">
+      <label for="serial-dsr">DSR</label>
+      <div class="serial-pick">
+        <select id="serial-dsr">
+          <option value="off">Aus</option>
+          <option value="ptt" selected>PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="mute">Audio stumm</option>
+        </select>
+        <label class="serial-latch" id="serial-dsr-latch-wrap"><input id="serial-dsr-latch" type="checkbox"> Einrasten</label>
+      </div>
+    </div>
+    <div class="field serial-line">
+      <label for="serial-dcd">DCD</label>
+      <div class="serial-pick">
+        <select id="serial-dcd">
+          <option value="off">Aus</option>
+          <option value="ptt" selected>PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="mute">Audio stumm</option>
+        </select>
+        <label class="serial-latch" id="serial-dcd-latch-wrap"><input id="serial-dcd-latch" type="checkbox"> Einrasten</label>
+      </div>
+      <div class="help">Einrasten gilt nur bei PTT. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her.</div>
+    </div>
+    <div class="field serial-line">
+      <label for="serial-dtr">DTR</label>
+      <div class="serial-pick">
+        <select id="serial-dtr">
+          <option value="off" selected>Aus</option>
+          <option value="buddy">Buddy spricht</option>
+          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+          <option value="monitor">Monitor-TG aktiv</option>
+          <option value="jump">Sofort-Wechsel aktiv</option>
+          <option value="sstv">SSTV aktiv</option>
+        </select>
+      </div>
+    </div>
+    <div class="field serial-line">
+      <label for="serial-rts">RTS</label>
+      <div class="serial-pick">
+        <select id="serial-rts">
+          <option value="off" selected>Aus</option>
+          <option value="buddy">Buddy spricht</option>
+          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+          <option value="monitor">Monitor-TG aktiv</option>
+          <option value="jump">Sofort-Wechsel aktiv</option>
+          <option value="sstv">SSTV aktiv</option>
+        </select>
+      </div>
+      <div class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR oder RTS. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Bei der gewählten Meldung liegt er auf LOW, die LED leuchtet. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes.</div>
+    </div>
+    <div class="field"><div class="help">USB-Seriell-Adapter am PC anschließen. CTS, DSR oder DCD mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf, nächste aktive TG und Audio stumm schalten mit jedem Druck um. Nur in Chrome, Edge, Opera und Vivaldi.</div></div>
+  </div>
+
   <h2 class="section">Station (Anzeige im Dashboard)</h2>
   <div class="row2">
     <div class="field">
@@ -251,6 +327,34 @@
     <div class="field-error" data-for="website"></div>
   </div>
 
+  <h2 class="section" id="web_title">Weboberfläche</h2>
+  <div class="field">
+    <label for="web_port">Web-Port (HTTPS)</label>
+    <input id="web_port" name="web_port" type="text" inputmode="numeric">
+    <div class="help">Nach einer Änderung startet der Dienst neu und die Seite lädt unter dem neuen Port.</div>
+    <div class="field-error" data-for="web_port"></div>
+  </div>
+  <div class="field">
+    <label for="web_password">Web-Passwort (optional)</label>
+    <input id="web_password" name="web_password" type="password" autocomplete="new-password" placeholder="unverändert">
+    <div class="help" id="web_pw_help">Leer lassen = unverändert. Ohne Passwort ist die Seite im Netz für alle offen.</div>
+    <div class="field-error" data-for="web_password"></div>
+  </div>
+  <div class="field check">
+    <label><input id="web_password_clear" type="checkbox"> Passwort-Schutz entfernen</label>
+  </div>
+  <div class="field">
+    <label for="skin_id" id="skin_label">Skin</label>
+    <select id="skin_id" style="width:100%;min-height:42px;border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:6px 8px"></select>
+    <div class="help" id="skin_help">Standard ist die ursprüngliche Oberfläche. Die anderen Skins haben ein eigenes Layout.</div>
+    <div id="skin_status" class="help" role="status"></div>
+  </div>
+  <div class="field">
+    <label for="lang_btn" id="lang_label">Sprache</label>
+    <div class="lang-pick" id="lang-pick" translate="no"></div>
+    <div class="help" id="lang_help">Die Sprache gilt für alle Browser dieser Station.</div>
+  </div>
+
   <h2 class="section">APRS</h2>
   <div class="field check">
     <label><input id="aprs_enabled" type="checkbox"> APRS-Positionsmeldung aktivieren</label>
@@ -283,23 +387,6 @@
   </div>
   <div id="aprs_status" class="status-line" role="status"></div>
 
-  <h2 class="section">Weboberfläche</h2>
-  <div class="field">
-    <label for="web_port">Web-Port (HTTPS)</label>
-    <input id="web_port" name="web_port" type="text" inputmode="numeric">
-    <div class="help">Nach einer Änderung startet der Dienst neu und die Seite lädt unter dem neuen Port.</div>
-    <div class="field-error" data-for="web_port"></div>
-  </div>
-  <div class="field">
-    <label for="web_password">Web-Passwort (optional)</label>
-    <input id="web_password" name="web_password" type="password" autocomplete="new-password" placeholder="unverändert">
-    <div class="help" id="web_pw_help">Leer lassen = unverändert. Ohne Passwort ist die Seite im Netz für alle offen.</div>
-    <div class="field-error" data-for="web_password"></div>
-  </div>
-  <div class="field check">
-    <label><input id="web_password_clear" type="checkbox"> Passwort-Schutz entfernen</label>
-  </div>
-
   <h2 class="section">Audio-API</h2>
   <div class="field check">
     <label><input id="api_enabled" type="checkbox"> TCP-Schnittstelle für andere Software einschalten</label>
@@ -316,19 +403,6 @@
     <label><input id="api_require_password" type="checkbox"> API mit dem Web-Passwort schützen</label>
     <div class="help">Wirkt nur, wenn ein Web-Passwort gesetzt ist. Dann muss die TCP-Verbindung dasselbe Passwort schicken.</div>
     <div class="field-error" data-for="api_require_password"></div>
-  </div>
-
-  <h2 class="section" id="skin_title">Oberfläche</h2>
-  <div class="field">
-    <label for="skin_id" id="skin_label">Skin</label>
-    <select id="skin_id" style="width:100%;min-height:42px;border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:6px 8px"></select>
-    <div class="help" id="skin_help">Standard ist die ursprüngliche Oberfläche. Die anderen Skins haben ein eigenes Layout.</div>
-    <div id="skin_status" class="help" role="status"></div>
-  </div>
-  <div class="field">
-    <label for="lang_btn" id="lang_label">Sprache</label>
-    <div class="lang-pick" id="lang-pick" translate="no"></div>
-    <div class="help" id="lang_help">Die Sprache gilt für alle Browser dieser Station.</div>
   </div>
 
   <details class="expert">
@@ -486,6 +560,7 @@
 </dialog>
 <script src="/static/settings.js"></script>
 <script src="/static/rc28.js"></script>
+<script src="/static/serial_ptt.js"></script>
 <script src="/static/audio_prefs.js"></script>
 <script src="/static/settings_devices.js"></script>
 </body>

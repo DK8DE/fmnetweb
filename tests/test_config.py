@@ -535,6 +535,15 @@ def test_buddies_validation(tmp_path):
     assert load(p).buddies == ["DL2XYZ", "DO7XY-APP"]
     assert load(p).buddy_switch == []
     assert load(p).favorite_switch_tgs == []
+    named, errors = validate({
+        "callsign": "DL1ABC",
+        "buddies": "DL2XYZ",
+        "buddy_names": {"dl2xyz": "  Hans  ", "DO7XY": "Weg"},
+    })
+    assert not errors
+    assert named.buddy_names == {"DL2XYZ": "Hans"}
+    _, errors = validate({"callsign": "DL1ABC", "buddy_names": {"DL2XYZ": "x" * 41}})
+    assert "buddy_names" in errors
 
 
 def test_switch_lists_subset_and_old_file(tmp_path):

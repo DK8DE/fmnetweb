@@ -48,6 +48,11 @@
   const LS_RC_SENS = 'fmnw-rc28-steps';
   let rc = null;
   let rcPreview = null;     // {tg, until} solange eine TG vorgewählt ist
+  let serialPtt = null;
+  const serialHold = new Set();
+  let serialLatchWant = false;
+  let serialNotice = '';
+  const SERIAL_RECENT_S = 10;
 
   // --- Hilfen ------------------------------------------------------------
   function fmtDur(sec) {
@@ -70,6 +75,23 @@
   function tgName(tg) {
     if (st && st.tg === tg && st.tg_name) return st.tg_name;
     return names.get(tg) || '';
+  }
+  let customTgNames = {};
+  function buddyTgLabel(tg) {
+    const custom = customTgNames[String(tg)];
+    if (typeof custom === 'string' && custom.trim()) return custom.trim();
+    return tgName(tg);
+  }
+  function noteCustomTgNames(map) {
+    customTgNames = map && typeof map === 'object' ? map : {};
+    buddyListKey = '';
+    renderBuddyList();
+  }
+  function loadCustomTgNames() {
+    fetch('/api/custom-tg-names', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && d.names) noteCustomTgNames(d.names); })
+      .catch(() => {});
   }
   function rememberNames(items) {
     for (const it of items) {
@@ -128,26 +150,116 @@
     if (level === 1) return who + ' sofort folgen, wenn er spricht';
     return who + ' in die Buddy-Liste übernehmen';
   }
+  function heardName(call) {
+    const want = String(call || '').toUpperCase();
+    const base = baseCall(want);
+    const pools = [activeItems, lhItems, st && Array.isArray(st.history) ? st.history : []];
+    for (const items of pools) {
+      for (const it of items) {
+        if (!it || !it.call || typeof it.name !== 'string' || !it.name.trim()) continue;
+        const c = String(it.call).toUpperCase();
+        if (c === want || baseCall(c) === base) return it.name.trim();
+      }
+    }
+    return '';
+  }
   function stepBuddy(call) {
     const b = buddyOf(call);
     const level = buddyLevel(call);
-    if (level === 0) send({ cmd: 'buddy_add', call: baseCall(call) });
+    if (level === 0) send({ cmd: 'buddy_add', call: baseCall(call), name: heardName(call) });
     else if (level === 1) send({ cmd: 'buddy_switch', call: b, on: true });
     else send({ cmd: 'buddy_remove', call: b });
   }
+  const BUDDY_LED_MS = 5000;
+  const buddyHold = new Map();
+  const buddyNameSent = new Set();
   let buddyListKey = '';
+  function buddyTalk(call) {
+    let best = null;
+    for (const it of activeItems) {
+      if (!it || typeof it.tg !== 'number' || buddyOf(it.call) !== call) continue;
+      if (!best || (it.since || 0) < (best.since || 0)) best = it;
+    }
+    if (!best && st && st.talker && st.talker.call && typeof st.tg === 'number'
+        && buddyOf(st.talker.call) === call) {
+      best = { tg: st.tg, call: st.talker.call, since: 0, name: st.talker.name || '' };
+    }
+    return best;
+  }
+  function buddyShown(call) {
+    const live = buddyTalk(call);
+    const now = Date.now();
+    if (live) {
+      buddyHold.set(call, { tg: live.tg, until: now + BUDDY_LED_MS, name: live.name || '' });
+      return { tg: live.tg, live: true, name: live.name || '' };
+    }
+    const held = buddyHold.get(call);
+    if (held && held.until > now) return { tg: held.tg, live: false, name: held.name || '' };
+    if (held) buddyHold.delete(call);
+    return null;
+  }
+  function buddyNameOf(call) {
+    const names = st && st.buddy_names && typeof st.buddy_names === 'object' ? st.buddy_names : {};
+    return typeof names[call] === 'string' ? names[call] : '';
+  }
+  function buddyListName(call) {
+    const b = buddyOf(call);
+    return b ? buddyNameOf(b).trim() : '';
+  }
+  function rememberBuddyName(call, name) {
+    const clean = String(name || '').trim();
+    if (!call || !clean || buddyNameOf(call) || buddyNameSent.has(call)) return;
+    buddyNameSent.add(call);
+    send({ cmd: 'buddy_name', call: call, name: clean });
+  }
+  function startBuddyNameEdit(li, call) {
+    if (!li || li.querySelector('.buddy-name-edit')) return;
+    const shown = li.querySelector('.buddy-note');
+    const input = el('input', 'buddy-name-edit');
+    input.type = 'text';
+    input.maxLength = 40;
+    input.value = buddyNameOf(call);
+    input.setAttribute('aria-label', 'Name für ' + call);
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      if (save) send({ cmd: 'buddy_name', call: call, name: input.value });
+      if (input.parentNode) input.remove();
+      buddyListKey = '';
+      renderBuddyList();
+    };
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('click', (ev) => ev.stopPropagation());
+    if (shown) shown.replaceWith(input);
+    else li.insertBefore(input, li.querySelector('.buddy-name-btn'));
+    input.focus();
+    input.select();
+  }
   function renderBuddyList() {
     const box = $('buddy-items');
     const empty = $('buddy-empty');
     if (!box || !empty) return;
+    if (box.querySelector('.buddy-name-edit')) return;
     const list = st && Array.isArray(st.buddies) ? st.buddies : [];
     const switches = st && Array.isArray(st.buddy_switch) ? st.buddy_switch : [];
-    const key = JSON.stringify([list, switches]);
+    const talks = list.map((call) => {
+      const talk = buddyShown(call);
+      if (talk && talk.name) rememberBuddyName(call, talk.name);
+      return talk ? talk.tg + '|' + buddyTgLabel(talk.tg) : '';
+    });
+    const notes = list.map((call) => buddyNameOf(call));
+    const key = JSON.stringify([list, switches, talks, notes]);
     if (key === buddyListKey) return;
     buddyListKey = key;
     box.textContent = '';
     for (const call of list) {
-      const li = el('li', 'buddy-item');
+      const talk = buddyShown(call);
+      const li = el('li', 'buddy-item' + (talk ? ' talk' : ''));
       const follow = switches.indexOf(call) >= 0;
       const star = el('button', 'buddy-star' + (follow ? ' follow' : ''), follow ? '★★' : '★');
       star.type = 'button';
@@ -159,7 +271,38 @@
       star.setAttribute('aria-label', stitle);
       star.setAttribute('aria-pressed', follow ? 'true' : 'false');
       li.appendChild(star);
-      li.appendChild(el('span', 'buddy-call', call));
+      const led = el('span', 'buddy-led' + (talk ? ' on' : ''));
+      led.setAttribute('aria-hidden', 'true');
+      li.appendChild(led);
+      const who = el('span', 'buddy-who');
+      who.appendChild(el('span', 'buddy-call', call));
+      const line = el('span', 'buddy-line');
+      const note = buddyNameOf(call);
+      const noteEl = el('span', 'buddy-note', note);
+      noteEl.title = note ? 'Name ändern' : 'Name eintragen';
+      line.appendChild(noteEl);
+      const tgEl = el('span', 'buddy-tg');
+      if (talk) {
+        const label = buddyTgLabel(talk.tg);
+        if (label) tgEl.appendChild(el('span', 'buddy-tg-name', label));
+        tgEl.appendChild(el('span', 'buddy-tg-num', String(talk.tg)));
+        tgEl.title = label ? label + ' ' + talk.tg : 'TG ' + talk.tg;
+      }
+      line.appendChild(tgEl);
+      who.appendChild(line);
+      li.appendChild(who);
+      const edit = el('button', 'buddy-name-btn', 'Name');
+      edit.type = 'button';
+      edit.dataset.call = call;
+      edit.title = note ? 'Name ändern' : 'Name eintragen';
+      edit.setAttribute('aria-label', edit.title + ' für ' + call);
+      li.appendChild(edit);
+      if (talk) {
+        li.dataset.tg = String(talk.tg);
+        const go = call + ' spricht auf TG ' + talk.tg + ', antippen zum Wechseln';
+        li.title = go;
+        li.setAttribute('aria-label', go);
+      }
       const rm = el('button', 'buddy-rm', '✕');
       rm.type = 'button';
       rm.dataset.call = call;
@@ -280,6 +423,7 @@
     on(ev, fn) { if (hooks[ev]) hooks[ev].push(fn); },
     notice: (text) => showNotice(text),
     releasePtt: () => { if (pttDown) releasePtt(); },
+    customTgNames: noteCustomTgNames,
     sstvView: false,      // SSTV-Ansicht offen: Mikrofon-PTT gesperrt
     // Empfangston stumm schalten (key: Grund); Lautstärke-Regler bleibt unberührt
     muteRx(key, on) {
@@ -408,18 +552,28 @@
           showNotice('Echotest: TG ' + ECHO_TG + ' – kurz sprechen, danach hörst du dich selbst.');
         }
         render();
+        serialApplyOutputs();
         break;
       case 'active':
         activeItems = Array.isArray(msg.items) ? msg.items : [];
         rememberNames(activeItems);
         renderActive();
         renderBuddyBar();
+        renderBuddyList();
         renderMonitor();
+        serialApplyOutputs();
         emit('active', activeItems);
         break;
-      case 'tglist':
-        emit('tglist', Array.isArray(msg.items) ? msg.items : []);
+      case 'tglist': {
+        const items = Array.isArray(msg.items) ? msg.items : [];
+        for (const it of items) {
+          if (Array.isArray(it) && typeof it[0] === 'number' && it[1]) names.set(it[0], String(it[1]));
+        }
+        emit('tglist', items);
+        buddyListKey = '';
+        renderBuddyList();
         break;
+      }
       case 'lastheard':
         lhItems = Array.isArray(msg.items) ? msg.items : [];
         rememberNames(lhItems);
@@ -710,7 +864,7 @@
   function renderHistory() {
     const items = st && Array.isArray(st.history) ? st.history.slice(0, HIST_ROWS) : [];
     const tg = st && st.tg ? st.tg : null;
-    const key = tg + '|' + JSON.stringify(items) + '|' + JSON.stringify(st ? [st.buddies, st.buddy_switch] : null);
+    const key = tg + '|' + JSON.stringify(items) + '|' + JSON.stringify(st ? [st.buddies, st.buddy_switch, st.buddy_names] : null);
     if (key === histKey) return;
     histKey = key;
     const histLabel = document.querySelector('#hist-title .hist-title-text');
@@ -731,8 +885,10 @@
       const main = el('div', 'h-main');
       const top = el('div', 'h-top');
       top.appendChild(el('b', '', it.call || '?'));
-      const who = (it.name ? ' ' + it.name : '') + (it.own ? ' (ich)' : '');
-      if (who) top.appendChild(document.createTextNode(who));
+      const buddyName = it.own ? '' : buddyListName(it.call);
+      const shownName = buddyName || it.name || '';
+      if (shownName) top.appendChild(el('span', buddyName ? 'h-buddy-name' : '', ' ' + shownName));
+      if (it.own) top.appendChild(document.createTextNode(' (ich)'));
       main.appendChild(top);
       const sub = [];
       if (it.location) sub.push(it.location);
@@ -853,6 +1009,28 @@
     }
   }
 
+  function monitorTalking(tg) {
+    for (const it of activeItems) {
+      if (it && it.tg === tg) return true;
+    }
+    return !!(st && st.talker && st.talker.call && st.tg === tg);
+  }
+  function paintMonitorLeds() {
+    const ul = $('monitor');
+    if (!ul) return;
+    for (const b of ul.querySelectorAll('button.mon-row[data-tg]')) {
+      const tg = Number(b.dataset.tg);
+      const talking = monitorTalking(tg);
+      const led = b.querySelector('.mon-led');
+      if (led) led.classList.toggle('on', talking);
+      b.classList.toggle('talk', talking);
+      const label = talking
+        ? 'Auf TG ' + tg + ' wird gesprochen, Empfang auf diese TG stellen'
+        : 'Empfang auf diese TG stellen';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+    }
+  }
   function renderMonitor() {
     const mon = st && Array.isArray(st.monitor) ? st.monitor : [];
     const monLabel = document.querySelector('#mon-sum .mon-sum-text');
@@ -865,14 +1043,16 @@
       const b = el('button', 'mon-row');
       b.type = 'button';
       b.dataset.tg = String(tg);
-      b.title = 'Empfang auf diese TG stellen';
-      b.setAttribute('aria-label', 'Empfang auf diese TG stellen');
       b.classList.toggle('on', tg === cur);
+      const led = el('span', 'mon-led');
+      led.setAttribute('aria-hidden', 'true');
+      b.appendChild(led);
       b.appendChild(el('span', 'mono', 'TG ' + tg));
       b.appendChild(el('span', 'grow', tgName(tg)));
       li.appendChild(b);
       ul.appendChild(li);
     }
+    paintMonitorLeds();
     const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
     $('favs').textContent = favs.length ? 'Favoriten (◀ TG ▶): ' + favs.join(' · ') : 'Keine Favoriten eingestellt.';
   }
@@ -924,6 +1104,8 @@
       lastStatic = key;
       renderMonitor();
     }
+    renderBuddyList();
+    paintMonitorLeds();
   }
 
   // Pegelbalken
@@ -1332,8 +1514,10 @@
       if (!isTyping(e.target)) e.preventDefault();
     });
     // Fensterwechsel beendet Maus-/Tasten-Sendungen (das Loslassen käme nicht an);
-    // beim RC-28 meldet das Gerät das Loslassen selbst.
-    window.addEventListener('blur', () => { if (pttSource !== 'rc28') releasePtt(); });
+    // RC-28 und die serielle Taste melden das Loslassen selbst.
+    window.addEventListener('blur', () => {
+      if (pttSource !== 'rc28' && pttSource !== 'serial') releasePtt();
+    });
     window.addEventListener('pagehide', releasePtt);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
@@ -1627,6 +1811,162 @@
     rc.autoConnect();
   }
 
+  function serialMap() {
+    const api = window.FMNW_SERIAL;
+    return api && api.readMap ? api.readMap() : null;
+  }
+
+  function serialWantsTx() {
+    return serialLatchWant || serialHold.size > 0;
+  }
+
+  function recentActiveTgs() {
+    const now = Date.now() / 1000;
+    const seen = new Set();
+    for (const it of activeItems) {
+      if (typeof it.tg === 'number') seen.add(it.tg);
+    }
+    for (const it of lhItems) {
+      if (typeof it.tg === 'number' && it.ts && now - it.ts < SERIAL_RECENT_S) seen.add(it.tg);
+    }
+    return Array.from(seen).sort((a, b) => a - b);
+  }
+
+  function serialNextTg() {
+    const tgs = recentActiveTgs();
+    if (!tgs.length) {
+      showNotice('Keine aktive TG in den letzten 10 Sekunden');
+      return;
+    }
+    const cur = st && typeof st.tg === 'number' ? st.tg : null;
+    const i = cur === null ? -1 : tgs.indexOf(cur);
+    send({ cmd: 'select_tg', tg: tgs[(i + 1) % tgs.length] });
+  }
+
+  function serialLine(line, down) {
+    const map = serialMap();
+    const cfg = map && map[line] ? map[line] : { action: 'ptt', latch: false };
+    if (cfg.action === 'ptt' && cfg.latch) {
+      if (!down) return;
+      if (serialLatchWant) {
+        serialLatchWant = false;
+        serialNotice = '';
+        if (!serialHold.size && pttSource === 'serial') releasePtt();
+        return;
+      }
+      serialLatchWant = true;
+      trySerialPtt();
+      return;
+    }
+    if (cfg.action === 'ptt') {
+      if (down) serialHold.add(line);
+      else serialHold.delete(line);
+      if (!serialWantsTx()) {
+        serialNotice = '';
+        if (pttSource === 'serial') releasePtt();
+        return;
+      }
+      if (down) trySerialPtt();
+      return;
+    }
+    if (!down) return;
+    if (cfg.action === 'scan') {
+      send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) });
+    } else if (cfg.action === 'next') {
+      serialNextTg();
+    } else if (cfg.action === 'mute') {
+      const on = !rxMutes.has('serial');
+      FMNW.muteRx('serial', on);
+      showNotice(on ? 'Empfang stumm' : 'Empfang wieder an');
+    }
+  }
+
+  function trySerialPtt() {
+    const want = serialWantsTx();
+    if (!want || pttDown) return;
+    if (!wsOpen) {
+      if (serialNotice !== 'link') {
+        serialNotice = 'link';
+        showNotice('Senden nicht möglich: nicht verbunden');
+      }
+      return;
+    }
+    if (!ctx || ctx.state !== 'running') {
+      if (serialNotice !== 'audio') {
+        serialNotice = 'audio';
+        showNotice('Bitte einmal in die Seite klicken – erst dann sind Ton und Mikrofon frei.');
+      }
+      return;
+    }
+    serialNotice = '';
+    pressPtt('serial');
+  }
+
+  function sstvTalking() {
+    if (!st || st.state !== 'verbunden' || (st.tx && st.tx.active)) return false;
+    const sstv = st.sstv && typeof st.sstv === 'object' ? st.sstv : {};
+    const tgs = Array.isArray(sstv.tgs) ? sstv.tgs : [26599, 265990];
+    const act = sstv.activity && typeof sstv.activity === 'object' ? sstv.activity : null;
+    if (act) {
+      for (const tg of tgs) if (act[tg]) return true;
+      return false;
+    }
+    return !!sstv.busy;
+  }
+  function serialApplyOutputs() {
+    const api = window.FMNW_SERIAL;
+    if (!serialPtt || !api || typeof api.signalOn !== 'function') return;
+    const map = serialMap();
+    const outs = map && map.outputs ? map.outputs : {};
+    const info = {
+      active: activeItems,
+      buddies: st && Array.isArray(st.buddies) ? st.buddies : [],
+      buddySwitch: st && Array.isArray(st.buddy_switch) ? st.buddy_switch : [],
+      monitor: st && Array.isArray(st.monitor) ? st.monitor : [],
+      favoriteSwitch: st && Array.isArray(st.favorite_switch) ? st.favorite_switch : [],
+      own: st && st.callsign ? st.callsign : '',
+      sstv: sstvTalking(),
+    };
+    serialPtt.wantOutputs({
+      dataTerminalReady: api.signalOn(outs.dataTerminalReady, info),
+      requestToSend: api.signalOn(outs.requestToSend, info),
+    });
+  }
+
+  function setupSerialPtt() {
+    const api = window.FMNW_SERIAL;
+    if (!api || !api.SerialPtt.supported()) return;
+    serialPtt = new api.SerialPtt({ onLine: serialLine, onOpen: serialApplyOutputs });
+    navigator.serial.addEventListener('connect', () => serialPtt.autoConnect());
+    navigator.serial.addEventListener('disconnect', (e) => {
+      serialPtt.lost(e.target);
+      serialLatchWant = false;
+      serialHold.clear();
+      if (pttSource === 'serial') releasePtt();
+    });
+    window.addEventListener('storage', (ev) => {
+      if (ev.key !== api.LS_MAP && ev.key !== 'fmnw-serial-latch') return;
+      const map = serialMap();
+      if (map) {
+        for (const line of Array.from(serialHold)) {
+          if (!map[line] || map[line].action !== 'ptt' || map[line].latch) serialHold.delete(line);
+        }
+        const anyLatch = api.LINES.some((k) => map[k] && map[k].action === 'ptt' && map[k].latch);
+        if (!anyLatch) serialLatchWant = false;
+      }
+      if (!serialWantsTx() && pttSource === 'serial') releasePtt();
+      serialApplyOutputs();
+    });
+    window.addEventListener('pagehide', () => { if (serialPtt) serialPtt.close(); });
+    const again = (left) => {
+      serialPtt.autoConnect().then((ok) => {
+        if (!ok && left > 0 && api.SerialPtt.wanted()) setTimeout(() => again(left - 1), 250);
+      });
+    };
+    again(12);
+    setInterval(trySerialPtt, 250);
+  }
+
   // --- Start -------------------------------------------------------------
   if (!micAvailable()) showMicError(true);
   setupLayout();
@@ -1648,16 +1988,32 @@
       return;
     }
     const b = e.target.closest('.buddy-rm');
-    if (b && b.dataset.call) send({ cmd: 'buddy_remove', call: b.dataset.call });
+    if (b && b.dataset.call) {
+      send({ cmd: 'buddy_remove', call: b.dataset.call });
+      return;
+    }
+    const edit = e.target.closest('.buddy-name-btn, .buddy-note, .buddy-name-edit');
+    if (edit) {
+      const row = edit.closest('.buddy-item');
+      const call = (edit.dataset && edit.dataset.call) || (row && row.querySelector('.buddy-call')
+        ? row.querySelector('.buddy-call').textContent : '');
+      if (row && call) startBuddyNameEdit(row, call);
+      return;
+    }
+    const row = e.target.closest('.buddy-item');
+    const tg = row && row.dataset.tg ? Number(row.dataset.tg) : 0;
+    if (tg) send({ cmd: 'select_tg', tg: tg });
   });
   setupAudioUnlock();
   setupDevices();
   setupPtt();
   setupRc28();
+  setupSerialPtt();
   render();
   renderActive();
   renderLastheard();
   connect();
+  loadCustomTgNames();
   showVersion();
   checkUpdate();
   setInterval(checkUpdate, UPDATE_POLL_MS);

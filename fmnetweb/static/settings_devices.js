@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
-/* Ton und RC-28 auf der Einstellungsseite. Die Werte liegen im Browser. */
+/* Ton, RC-28 und serielle Sendetaste auf der Einstellungsseite. Die Werte liegen im Browser. */
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -242,6 +242,95 @@
     });
   }
 
+  function serialStatusText(dev) {
+    if (!dev || !dev.port) return 'nicht verbunden – Knopf drücken und den USB-Seriell-Adapter auswählen';
+    if (!dev.idle) return 'verbunden · warte auf ruhige Leitungen';
+    return dev.pressed ? 'verbunden · Taste gedrückt' : 'verbunden';
+  }
+
+  function serialLinesText(dev) {
+    const s = dev && dev.last;
+    if (!s) return '';
+    const bit = (v) => (v ? '1' : '0');
+    return 'CTS ' + bit(s.clearToSend) + ' · DSR ' + bit(s.dataSetReady) + ' · DCD ' + bit(s.dataCarrierDetect);
+  }
+
+  function paintSerial(dev) {
+    const on = !!(dev && dev.port);
+    $('serial-status').textContent = serialStatusText(dev);
+    if ($('serial-lines')) $('serial-lines').textContent = on ? serialLinesText(dev) : '';
+    $('serial-connect').classList.toggle('hidden', on);
+    if ($('serial-disconnect')) $('serial-disconnect').classList.toggle('hidden', !on);
+  }
+
+  function setupSerialPtt() {
+    const box = $('serial-ptt');
+    const api = window.FMNW_SERIAL;
+    if (!box || !api || !api.SerialPtt.supported()) return;
+    box.classList.remove('hidden');
+    const lines = [
+      ['clearToSend', 'serial-cts'],
+      ['dataSetReady', 'serial-dsr'],
+      ['dataCarrierDetect', 'serial-dcd'],
+    ];
+    const outs = [
+      ['dataTerminalReady', 'serial-dtr'],
+      ['requestToSend', 'serial-rts'],
+    ];
+    function paintMap() {
+      const map = api.readMap();
+      for (const [key, id] of lines) {
+        const sel = $(id);
+        const latch = $(id + '-latch');
+        const wrap = $(id + '-latch-wrap');
+        if (!sel) continue;
+        sel.value = map[key].action;
+        if (latch) latch.checked = !!map[key].latch;
+        if (wrap) wrap.classList.toggle('hidden', map[key].action !== 'ptt');
+      }
+      for (const [key, id] of outs) {
+        if ($(id)) $(id).value = (map.outputs && map.outputs[key]) || 'off';
+      }
+    }
+    function saveMap() {
+      const map = api.readMap();
+      for (const [key, id] of lines) {
+        const sel = $(id);
+        const latch = $(id + '-latch');
+        if (!sel) continue;
+        map[key] = { action: sel.value, latch: sel.value === 'ptt' && !!(latch && latch.checked) };
+      }
+      map.outputs = map.outputs || {};
+      for (const [key, id] of outs) {
+        if ($(id)) map.outputs[key] = $(id).value;
+      }
+      api.writeMap(map);
+      paintMap();
+    }
+    paintMap();
+    for (const [, id] of lines) {
+      if ($(id)) $(id).addEventListener('change', saveMap);
+      if ($(id + '-latch')) $(id + '-latch').addEventListener('change', saveMap);
+    }
+    for (const [, id] of outs) {
+      if ($(id)) $(id).addEventListener('change', saveMap);
+    }
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === api.LS_MAP || ev.key === 'fmnw-serial-latch') paintMap();
+    });
+    const dev = new api.SerialPtt({ onChange: () => paintSerial(dev) });
+    $('serial-connect').addEventListener('click', async () => {
+      if (!(await dev.request())) paintSerial(dev);
+    });
+    if ($('serial-disconnect')) {
+      $('serial-disconnect').addEventListener('click', () => dev.disconnect());
+    }
+    navigator.serial.addEventListener('connect', () => dev.autoConnect());
+    navigator.serial.addEventListener('disconnect', (e) => dev.lost(e.target));
+    window.addEventListener('pagehide', () => dev.close());
+    dev.autoConnect().then(() => paintSerial(dev));
+  }
+
   function paintHz() {
     if ($('hp-hz') && $('hp-hz-out')) $('hp-hz-out').textContent = $('hp-hz').value + ' Hz';
     if ($('lp-hz') && $('lp-hz-out')) $('lp-hz-out').textContent = $('lp-hz').value + ' Hz';
@@ -341,4 +430,5 @@
   setupDevices();
   setupAudioProc();
   setupRc28();
+  setupSerialPtt();
 })();

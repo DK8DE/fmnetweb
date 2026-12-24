@@ -19,9 +19,8 @@
     weboberflaeche: 1,
     'weboberfläche': 1,
     'web interface': 1,
-    'oberfläche': 1,
-    oberflaeche: 1,
-    appearance: 1
+    'hw-ptt über serial': 1,
+    'hw-ptt via serial': 1
   };
 
   function keyOf(el) {
@@ -76,6 +75,22 @@
     const rcTitle = document.getElementById('rc-title');
     if (rcTitle && rcTitle.parentNode && rcTitle.parentNode.parentNode === right) {
       right.appendChild(rcTitle.parentNode);
+    }
+
+    const serialTitle = document.getElementById('serial-title');
+    if (serialTitle && serialTitle.parentNode && serialTitle.parentNode.parentNode === right) {
+      right.appendChild(serialTitle.parentNode);
+    }
+
+    const stationHead = Array.from(right.querySelectorAll('h2.section')).find((h) => {
+      const key = keyOf(h);
+      return key.indexOf('station') === 0;
+    });
+    const webHead = document.getElementById('web_title');
+    if (stationHead && webHead && stationHead.parentNode && webHead.parentNode
+        && stationHead.parentNode.parentNode === right && webHead.parentNode.parentNode === right
+        && stationHead.parentNode.nextElementSibling !== webHead.parentNode) {
+      right.insertBefore(webHead.parentNode, stationHead.parentNode.nextElementSibling);
     }
 
     const apiPort = document.getElementById('api_port');

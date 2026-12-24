@@ -1470,6 +1470,15 @@ async def test_ws_buddy_add_and_remove(env):
     await ws.send_json({"cmd": "buddy_remove", "call": "DL7QQ"})
     st = await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
     assert C.load(env.cfg_path).buddies == []
+    await ws.send_json({"cmd": "buddy_add", "call": "DL7QQ", "name": "Hans"})
+    st = await recv_json(ws, lambda d: is_state(d) and d.get("buddy_names", {}).get("DL7QQ") == "Hans")
+    assert st["buddy_names"]["DL7QQ"] == "Hans"
+    await ws.send_json({"cmd": "buddy_name", "call": "DL7QQ", "name": "Hans Meier"})
+    st = await recv_json(ws, lambda d: is_state(d) and d.get("buddy_names", {}).get("DL7QQ") == "Hans Meier")
+    assert C.load(env.cfg_path).buddy_names == {"DL7QQ": "Hans Meier"}
+    await ws.send_json({"cmd": "buddy_remove", "call": "DL7QQ"})
+    st = await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
+    assert C.load(env.cfg_path).buddy_names == {}
     await ws.close()
 
 
@@ -1613,7 +1622,13 @@ def test_settings_has_network():
     assert layout.index("getElementById('network')") < layout.index("details.expert")
     assert "getElementById('api_port')" in layout
     assert layout.index("getElementById('rc-title')") < layout.index("getElementById('api_port')")
+    assert layout.index("getElementById('serial-title')") < layout.index("getElementById('api_port')")
     assert "right.appendChild(apiCard)" in layout
+    assert html.index('Station (Anzeige im Dashboard)') < html.index('id="web_title"')
+    assert html.index('id="web_title"') < html.index('id="skin_id"') < html.index('id="lang-pick"')
+    assert html.index('id="lang-pick"') < html.index('>APRS<')
+    assert 'id="skin_title"' not in html
+    assert html.count('>Weboberfläche<') == 1
 
 
 def test_settings_has_sstv_cleanup():

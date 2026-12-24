@@ -353,6 +353,7 @@ class Station:
                 if (n := self.tgnames.name(t))},
             "buddies": list(self.cfg.buddies),
             "buddy_switch": list(self.cfg.buddy_switch),
+            "buddy_names": dict(self.cfg.buddy_names),
             "rx_buffer_ms": self.cfg.rx_buffer_ms,
             "aprs": self.aprs.status(),
             # None: noch keine Daten vom Netz (das Auge zeigt dann keine Zahl)
@@ -617,13 +618,23 @@ class Station:
             except ValueError as exc:
                 return str(exc)
             buddies = [b for b in self.cfg.buddies if b != call]
+            names = dict(self.cfg.buddy_names)
             if cmd == "buddy_add":
                 if len(buddies) >= C.BUDDIES_MAX:
                     return "Höchstens %d Buddys." % C.BUDDIES_MAX
                 buddies.append(call)
+                if call not in names and isinstance(msg.get("name"), str) and msg.get("name").strip():
+                    try:
+                        names[call] = C.to_buddy_name(msg.get("name"))
+                    except ValueError:
+                        pass
+            else:
+                names.pop(call, None)
             switches = [b for b in self.cfg.buddy_switch if b in buddies]
-            if buddies != self.cfg.buddies or switches != self.cfg.buddy_switch:
-                new = dataclasses.replace(self.cfg, buddies=buddies, buddy_switch=switches)
+            if (buddies != self.cfg.buddies or switches != self.cfg.buddy_switch
+                    or names != self.cfg.buddy_names):
+                new = dataclasses.replace(self.cfg, buddies=buddies, buddy_switch=switches,
+                                          buddy_names=names)
                 try:
                     C.save(new, self.cfg_path)
                 except OSError as exc:
@@ -632,6 +643,29 @@ class Station:
                 self.cfg = new
                 self._broadcast_state()
                 self._follow_consider(self.activity.active())
+            return None
+        if cmd == "buddy_name":
+            try:
+                call = C.to_buddy(msg.get("call"))
+                name = C.to_buddy_name(msg.get("name"))
+            except ValueError as exc:
+                return str(exc)
+            if call not in self.cfg.buddies:
+                return "Rufzeichen ist kein Buddy"
+            names = dict(self.cfg.buddy_names)
+            if name:
+                names[call] = name
+            else:
+                names.pop(call, None)
+            if names != self.cfg.buddy_names:
+                new = dataclasses.replace(self.cfg, buddy_names=names)
+                try:
+                    C.save(new, self.cfg_path)
+                except OSError as exc:
+                    log.error("Buddy-Name nicht speicherbar: %s", exc)
+                    return "Speichern fehlgeschlagen"
+                self.cfg = new
+                self._broadcast_state()
             return None
         if cmd == "buddy_switch":
             try:

@@ -54,6 +54,8 @@ class Config:
     buddies: List[str] = field(default_factory=list)  # Rufzeichen; Hinweis, wenn sie sprechen
     # Buddys mit zwei Sternen: bei Aktivität selbst auf deren TG wechseln
     buddy_switch: List[str] = field(default_factory=list)
+    # Eigener Name hinter dem Buddy-Rufzeichen, z. B. der echte Name
+    buddy_names: Dict[str, str] = field(default_factory=dict)
     scan_hold_s: int = 20
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs
     sstv_capture: bool = False  # Rohmitschnitt des SSTV-Empfangs (nur per Konfigdatei)
@@ -344,6 +346,7 @@ def _to_url(value: Any, label: str, required: bool = True) -> str:
 
 
 BUDDIES_MAX = 50
+BUDDY_NAME_MAX = 40
 
 
 def to_buddy(value: Any) -> str:
@@ -352,6 +355,30 @@ def to_buddy(value: Any) -> str:
     if not _CALLSIGN_RE.match(s):
         raise ValueError("Ungültiges Rufzeichen in Buddys: %s" % (str(value)[:20] or "(leer)"))
     return s
+
+
+def to_buddy_name(value: Any) -> str:
+    """Anzeigename hinter einem Buddy-Rufzeichen. Leer löscht den Namen."""
+    s = "" if value is None else str(value).strip()
+    if len(s) > BUDDY_NAME_MAX:
+        raise ValueError("Der Buddy-Name darf höchstens %d Zeichen lang sein." % BUDDY_NAME_MAX)
+    if any(ord(ch) < 32 for ch in s):
+        raise ValueError("Der Buddy-Name enthält ungültige Zeichen.")
+    return s
+
+
+def _to_buddy_names(value: Any) -> Dict[str, str]:
+    if value is None or value == "":
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("Buddy-Namen müssen eine Zuordnung sein.")
+    out: Dict[str, str] = {}
+    for key, raw in value.items():
+        call = to_buddy(key)
+        name = to_buddy_name(raw)
+        if name:
+            out[call] = name
+    return out
 
 
 def _to_call_list(value: Any) -> List[str]:
@@ -468,6 +495,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("favorite_switch_tgs", lambda v: _to_tg_list(v, "Sofort-Favoriten"))
     run("buddies", _to_call_list)
     run("buddy_switch", _to_call_list)
+    run("buddy_names", _to_buddy_names)
     run("scan_hold_s", lambda v: _to_int(v, 3, 600, "Scan-Haltezeit"))
     run("scan_net", _truthy)
     run("sstv_capture", _truthy)
@@ -558,6 +586,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     vals["favorite_switch_tgs"] = [t for t in vals["favorite_switch_tgs"] if t in favs]
     buddies = set(vals["buddies"])
     vals["buddy_switch"] = [c for c in vals["buddy_switch"] if c in buddies]
+    vals["buddy_names"] = {c: n for c, n in vals["buddy_names"].items() if c in buddies}
     vals["web_password_hash"] = password_hash
     return Config(**vals), {}
 

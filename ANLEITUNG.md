@@ -89,7 +89,7 @@ Oben auf der Seite zeigt die Systemüberwachung die CPU-Belastung, die CPU-Tempe
 - Standard-TG: die TG, die nach dem Start gewählt ist (Vorgabe 262).
 - Monitor-TGs: TGs, die du zusätzlich mithörst (Vorgabe 262). Höchstens 28: Das FM-Funknetz erlaubt 30 Monitor-TGs je Station, zwei davon belegt FMNetWeb für die SSTV-TGs 26599 und 265990.
 - Favoriten-TGs (Blättern): die TGs, durch die die Tasten ◀ TG und TG ▶ blättern (Vorgabe 262 und 20).
-- Buddys (Rufzeichen): Stationen, über die du Bescheid wissen willst, mit Komma getrennt. Spricht ein Buddy auf einer anderen TG, erscheint unter SENDEN im Steuerungsabschnitt ein Hinweis mit Link zum Wechseln. Ein Rufzeichen ohne Zusatz (DL1ABC) gilt für alle Stationen dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L.
+- Buddys (Rufzeichen): Stationen, über die du Bescheid wissen willst, mit Komma getrennt. Ein Stern (★) meldet nur, wenn der Buddy spricht. Zwei Sterne (★★) folgen ihm selbst auf seine TG. Die Sterne setzt du auf der Funkseite; in den Einstellungen stehen die Rufzeichen. Spricht ein Buddy auf einer anderen TG, erscheint unter SENDEN im Steuerungsabschnitt ein Hinweis mit Link zum Wechseln. Ein Rufzeichen ohne Zusatz (DL1ABC) gilt für alle Stationen dieses Rufzeichens, also auch DL1ABC-APP oder DL1ABC-L.
 
 **Betrieb**
 
@@ -112,12 +112,24 @@ Oben auf der Seite zeigt die Systemüberwachung die CPU-Belastung, die CPU-Tempe
 
 **RC-28:** nur in Chrome, Edge, Opera und Vivaldi am PC, siehe „Icom RC-28“ im Kapitel Bedienung.
 
+**HW-PTT über Serial:** nur in Chrome, Edge, Opera und Vivaldi am PC, siehe „HW-PTT über Serial“ im Kapitel Bedienung.
+
 **Station (Anzeige im Dashboard)**
 
 - Breitengrad und Längengrad: deine Position in Dezimalgrad.
 - Locator: wird aus den Koordinaten automatisch berechnet.
 - Position vom Gerät übernehmen: trägt die Position deines Handys oder PCs ein (der Browser fragt nach Erlaubnis).
 - Ort, Sysop, Webseite: freie Angaben, die im Dashboard des Funknetzes erscheinen.
+
+**Weboberfläche**
+
+- Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
+- Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
+- Skin: Eine neue Installation startet mit „Standard“, der ursprünglichen Oberfläche. Die anderen Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen. Eine schon gewählte Oberfläche bleibt beim Update erhalten.
+- Sprache: Deutsch oder Englisch. Die Wahl wirkt sofort und gilt für alle Browser dieser Station.
+
+![Funkseite am PC mit dem Skin Blau](docs/img/fmnetweb-pc-skin-blau.png)  
+*Funkseite mit dem Skin „Blau“ von Jörg, DK8DE.*
 
 **APRS**
 
@@ -126,25 +138,12 @@ Oben auf der Seite zeigt die Systemüberwachung die CPU-Belastung, die CPU-Tempe
 - Intervall (Minuten), Kommentar und Symbol: wie oft und mit welchem Text und Symbol gemeldet wird.
 - Der APRS-Passcode wird automatisch berechnet.
 
-**Weboberfläche**
-
-- Web-Port (HTTPS): Port der Oberfläche (Vorgabe 443).
-- Web-Passwort (optional): leer = Oberfläche ohne Anmeldung. Mit Passwort fragt die Oberfläche danach. Ohne Web-Passwort kann jeder in deinem Heimnetz, der die Seite öffnen kann, unter deinem Rufzeichen senden und die Einstellungen ändern. Nutzen auch andere Personen dein Netz (z. B. ein nicht getrenntes Gäste-WLAN), setze in den Einstellungen ein Passwort.
-
 **Audio-API**
 
 - TCP-Schnittstelle: Standardmäßig aus. Eingeschaltet können andere Programme im Netz die aktuelle TG abfragen und setzen und Ton empfangen oder senden. API und Oberfläche teilen dieselbe Anmeldung und dieselbe TG.
 - API-Port: Vorgabe 4242. Die Änderung gilt ohne Neustart der Weboberfläche.
 - Passwort: Wenn ein Web-Passwort gesetzt ist, kann die API dasselbe Passwort verlangen.
 - Protokoll und Beispiele: [docs/AUDIO-API.md](docs/AUDIO-API.md).
-
-**Oberfläche**
-
-- Skin: Eine neue Installation startet mit „Standard“, der ursprünglichen Oberfläche. Die anderen Farb-Skins haben ein eigenes Layout: Wasserfall mit Spektrum über die ganze Breite, darunter Display, Tasten und SENDEN. Die Wahl wirkt sofort und gilt für alle Geräte, die diese FMNetWeb-Installation benutzen. Eine schon gewählte Oberfläche bleibt beim Update erhalten.
-- Sprache: Deutsch oder Englisch. Die Wahl wirkt sofort und gilt für alle Browser dieser Station.
-
-![Funkseite am PC mit dem Skin Blau](docs/img/fmnetweb-pc-skin-blau.png)  
-*Funkseite mit dem Skin „Blau“ von Jörg, DK8DE.*
 
 **Netzwerk** steht unter den übrigen Einstellungen. Dort stellst du für eine Schnittstelle DHCP oder eine feste IP-Adresse mit Präfix, Gateway und DNS ein. „Netzwerk übernehmen“ schreibt das auf den Linux-PC. Die feste Adresse bleibt nach einem Neustart erhalten. Eine neue Adresse trennt die Seite; danach die neue IP öffnen. Ist ein WLAN vorhanden, steht dort, mit welchem Netz die Verbindung besteht. „WLAN suchen“ zeigt die Netze, und mit Name und Passwort verbindet „WLAN verbinden“. Das braucht NetworkManager. LAN und WLAN können gleichzeitig aktiv sein: die Seite bleibt über das LAN erreichbar, das Internet kann über ein anderes WLAN-Netz laufen.
 
@@ -164,12 +163,12 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 ![Hauptseite auf dem Handy: Display mit RX-Laufzeit, TG 262, Sprecher und seinem Programm, Historie mit Buddy-Sternen, TG-Tasten mit Favoriten und SENDEN](docs/img/fmnetweb-handy-funk.png)  
 *Hauptseite auf dem Handy.*
 
-**Tablet-Ansicht:** In der Kopfzeile schaltet der Knopf mit den Pfeilen nach außen die Tablet-Ansicht ein. Die Seite nutzt dann die volle Breite. In der Funkansicht sind die Tabellen ausgeblendet, der Wasserfall wird nach unten länger und füllt die freie Höhe. Steuerung, Display und SENDEN bleiben gleich hoch. In der SSTV-Ansicht bleiben nur Empfang, Senden und Galerie; die Bandanzeige entfällt, die Umschaltung der beiden SSTV-TGs bleibt. Empfang und Senden sind gleich hoch, die Galerie steht darunter über die volle Breite in einer Zeile. Wie viele Bilder dort stehen, hängt von der Breite ab. Funk und SSTV schaltest du in der Kopfzeile um. Der Knopf zeigt dann Pfeile nach innen und schaltet zurück.
+**Tablet-Ansicht:** In der Kopfzeile schaltet der Knopf mit den Pfeilen nach außen die Tablet-Ansicht ein. Die Seite nutzt dann die volle Breite. In der Funkansicht sind die Tabellen zunächst ausgeblendet, der Wasserfall wird nach unten länger und füllt die freie Höhe. Mit dem Stern rechts in der Kopfzeile einer Liste blendest du sie in der Tablet-Ansicht ein. Höchstens vier Listen. Die ersten beiden stehen rechts neben dem Wasserfall, weitere links. Mit dem Griff ziehst du eine Liste an der Maus auf eine andere, dann tauschen die beiden den Platz. Der Stern und die Plätze gelten nur in diesem Browser. Wird das Fenster schmaler und die Listen passen nicht mehr neben die Steuerung, blendet FMNetWeb sie aus. Die Sterne bleiben, und die Listen erscheinen wieder, sobald wieder Platz ist. Steuerung, Display und SENDEN bleiben gleich hoch. In der SSTV-Ansicht bleiben nur Empfang, Senden und Galerie; die Bandanzeige entfällt, die Umschaltung der beiden SSTV-TGs bleibt. Empfang und Senden sind gleich hoch, die Galerie steht darunter über die volle Breite in einer Zeile. Wie viele Bilder dort stehen, hängt von der Breite ab. Funk und SSTV schaltest du in der Kopfzeile um. Der Knopf zeigt dann Pfeile nach innen und schaltet zurück.
 
 **Auf dem Handy**, von oben nach unten:
 
 1. Display mit Status, aktueller TG und dem, der gerade spricht. Oben rechts im Display steht ein Auge mit der Zahl der Stationen, die gerade auf deiner TG eingestellt sind. Oben links steht beim Empfang „RX“ und beim Senden „TX“, jeweils mit der Laufzeit des Durchgangs. Unten links steht beim Empfang, mit welchem Programm die Gegenstation sendet (z. B. SvxLink oder eine App), sofern sie das im Netz angibt. Die Versionsnummer von FMNetWeb steht oben in der Kopfzeile und in der Fußzeile, jeweils mit Build-Nummer (z. B. „2.1.0 · Build 33“), und unten rechts im Display. Auf sehr schmalen Handys entfällt sie oben in der Leiste.
-2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Mit ☆ übernimmst du eine Station in die Buddy-Liste. Auf dem Handy zuerst eingeklappt, antippen zum Aufklappen.
+2. Historie: die letzten 6 Durchgänge auf deiner TG mit Uhrzeit, Rufzeichen, Name, Ort, Entfernung, Locator und Dauer. Steht das Rufzeichen in der Buddy-Liste und hast du dort einen Namen eingetragen, erscheint dieser Name hinter dem Rufzeichen. Mit ☆ übernimmst du eine Station in die Buddy-Liste. Auf dem Handy zuerst eingeklappt, antippen zum Aufklappen.
 3. TG-Tasten: ◀ TG, ★ Favoriten, TG Speicher, TG eingeben, Suchlauf, TG ▶.
 4. SENDEN.
 5. "📶 Scanner": ein Wasserfall über alle Talkgroups des FM-Funknetzes, von links nach rechts nach Nummer sortiert. Jede Sekunde kommt oben eine Zeile dazu, so siehst du die letzte Minute. Wo gerade gesprochen wird, läuft eine helle Linie; endet die Sendung, reißt die Linie ab. Die Spalte deiner eingestellten TG ist leicht hell hinterlegt. Antippen wechselt auf die TG; es zählt die nächste Linie in Fingerbreite, du musst also nicht genau treffen. Mit der Maus zeigt die Zeile darunter TG, Name und Sprecher. "−", "Alles" und "+" zoomen den Wasserfall; vergrößert lässt er sich seitlich schieben. Der Verlauf beginnt beim Öffnen der Seite. Darunter: "Suchlauf starten/stoppen" und die Wahl, worüber der Suchlauf läuft: "Monitor-TGs" oder "Ganzes Netz" (jede TG, auf der gerade jemand spricht, außer TG 26599). Die Wahl bleibt gespeichert.
@@ -178,10 +177,10 @@ Unten auf der Seite: "Speichern", "Verbindung testen" und "Echotest (TG 9990)".
 7. "RC-28 Drehgeber": nur am PC in Chrome, Edge, Opera und Vivaldi (siehe unten).
 8. Buddy-Hinweis: erscheint unter SENDEN im Steuerungsabschnitt, nur wenn ein Buddy auf einer anderen TG spricht.
 9. Zuletzt gehört: eingeklappt, antippen zum Aufklappen.
-10. Monitor: eingeklappt, antippen zum Aufklappen.
-11. Buddy-Liste: ganz unten, zeigt die markierten Rufzeichen. Mit ✕ entfernst du einen Buddy. Auf dem Handy zuerst eingeklappt, antippen zum Aufklappen.
+10. Monitor: eingeklappt, antippen zum Aufklappen. Vor jeder Monitor-TG sitzt eine rote LED. Sie leuchtet, solange auf dieser TG jemand spricht.
+11. Buddy-Liste: ganz unten, zeigt die markierten Rufzeichen. Die rote LED sitzt direkt bei Stern und Rufzeichen. Spricht ein Buddy, leuchtet sie und bleibt danach noch etwa 5 Sekunden an. Der Stern schaltet zwischen ★ (nur melden) und ★★ (selbst folgen) um. Antippen der Zeile wechselt auf diese TG. Hinter dem Rufzeichen kann ein Name stehen. Ist die Buddy-Liste schmal, steht der Name unter dem Rufzeichen. Beim Merken wird der mitgeschickte Name übernommen; mit „Name“ lässt er sich ändern. In der Spalte danach stehen der TG-Name und die TG-Nummer, solange der Buddy spricht und noch etwa 5 Sekunden danach. In der schmalen Liste steht dann nur die TG-Nummer hinter dem Namen. Hast du die TG in den Favoriten umbenannt, steht dort dieser Name. Mit ✕ entfernst du einen Buddy. Auf dem Handy zuerst eingeklappt, antippen zum Aufklappen.
 
-Am PC stehen dieselben Elemente in zwei Spalten.
+Am PC stehen dieselben Elemente in zwei Spalten. Ziehst du eine Liste am Griff in der Überschrift, folgt sie der Maus. Legst du sie auf eine andere, tauschen die beiden den Platz. Die unterste Liste geht immer über beide Spalten. Am unteren Rand lässt sich eine Liste in der Höhe ziehen; die Liste in derselben Zeile wird dabei gleich hoch. Die unterste Liste kann ihre eigene Höhe haben. Plätze und Höhen gelten nur in diesem Browser.
 
 ![Hauptseite am PC in zwei Spalten: links Display, Historie und Tasten, rechts Scanner und Jetzt aktiv, darunter der Buddy-Hinweis mit Link zum Wechseln und Zuletzt gehört](docs/img/fmnetweb-pc-funk.png)  
 *Am PC: links das Funkgerät, rechts der Scanner, „Jetzt aktiv“, der Buddy-Hinweis und „Zuletzt gehört“.*
@@ -190,8 +189,8 @@ Am PC stehen dieselben Elemente in zwei Spalten.
 
 - Ein/Aus-Knopf (⏻) oben rechts neben dem Zahnrad: trennt die Verbindung zum Funknetz und stellt sie wieder her. Grün heißt verbunden, rot heißt ausgeschaltet; die Statuszeile zeigt dann „Verbindung ausgeschaltet“. Eine laufende Sendung endet dabei. Der Schalter gilt für alle geöffneten Browser. Nach einem Neustart des Dienstes oder des Linux-PCs verbindet sich FMNetWeb wieder von selbst.
 - ◀ TG und TG ▶ blättern durch die Favoriten.
-- ★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um. Das Häkchen „Monitor“ nimmt die TG in die Monitor-TGs auf oder heraus. „Ändern“ gibt der TG einen eigenen Namen (bis 40 Zeichen, leer = wieder der offizielle Name). „Entfernen“ löscht die TG aus den Favoriten und, falls gesetzt, auch aus den Monitor-TGs. Favoriten, Monitor-TGs und eigene Namen gelten für alle Geräte, die diese FMNetWeb-Installation benutzen.
-- Buddys: In der Historie unter dem Display steht neben jeder fremden Station ein ☆. Antippen übernimmt das Rufzeichen in die Buddy-Liste (★), nochmal Antippen entfernt es. Ganz unten zeigt die Buddy-Liste alle markierten Rufzeichen; mit ✕ entfernst du einen Eintrag. Spricht ein Buddy irgendwo im Netz, erscheint unter SENDEN im Steuerungsabschnitt der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. In „Jetzt aktiv“ sind Buddys mit ★ markiert.
+- ★ Favoriten: zeigt deine Favoriten-TGs mit Namen; Antippen schaltet direkt um. Das Häkchen „Monitor“ nimmt die TG in die Monitor-TGs auf oder heraus. Das Häkchen „Sofort“ schaltet bei Aktivität selbst auf diese Favoriten-TG. Nach der eigenen letzten Sendung bleibt FMNetWeb die eingestellte Wartezeit auf der gewählten TG; danach darf der Sofort-Wechsel umschalten. Stehst du auf einer TG, die kein Favorit ist, folgt FMNetWeb sofort. „Ändern“ gibt der TG einen eigenen Namen (bis 40 Zeichen, leer = wieder der offizielle Name). „Entfernen“ löscht die TG aus den Favoriten und, falls gesetzt, auch aus den Monitor-TGs. Favoriten, Monitor-TGs, Sofort-Wechsel und eigene Namen gelten für alle Geräte, die diese FMNetWeb-Installation benutzen.
+- Buddys: In der Historie unter dem Display und in „Zuletzt gehört“ steht neben jeder fremden Station ein ☆. Das erste Antippen übernimmt das Rufzeichen in die Buddy-Liste (★) und meldet nur, wenn der Buddy spricht. Das zweite Antippen setzt zwei Sterne (★★): dann folgt FMNetWeb dem Buddy selbst auf seine TG, sobald er spricht. Das dritte Antippen entfernt ihn. In der Buddy-Liste schaltet der Stern zwischen ★ und ★★ um. Ganz unten zeigt die Buddy-Liste alle markierten Rufzeichen; mit ✕ entfernst du einen Eintrag. Spricht ein Buddy mit ★ oder ★★ irgendwo im Netz, erscheint unter SENDEN im Steuerungsabschnitt der Hinweis „★ DL1ABC spricht auf TG … wechseln ›“; Antippen wechselt auf diese TG, ✕ blendet den Hinweis für diesen Durchgang aus. Spricht jemand auf einer Favoriten-TG mit Sofort und du stehst nicht auf dieser TG, erscheint derselbe Hinweis mit der TG. In „Jetzt aktiv“ und in „Zuletzt gehört“ sind Buddys mit ★ oder ★★ markiert. Das Folgen gilt nach derselben Wartezeit wie der Sofort-Wechsel der Favoriten.
 - TG Speicher: übernimmt die gerade eingestellte TG in die Favoriten. Ist sie schon gespeichert, steht dort „TG gespeichert“.
 - TG eingeben: eine beliebige TG-Nummer direkt wählen.
 - Auge (👁) im Display: zeigt alle Stationen, die gerade auf deiner TG eingestellt sind, mit Name, Ort, Locator und Entfernung, die nächste zuerst. Am PC reicht es, mit der Maus auf das Auge zu zeigen. Darunter stehen unter „Hören im Monitor mit“ die Stationen, die deine TG nur als Monitor-TG mithören; die Zahl am Auge zählt sie nicht mit. Die Daten kommen vom offiziellen MQTT des FM-Funknetzes. Solange die Oberfläche offen ist, fragt FMNetWeb sie alle 3 Minuten ab, während eines Gesprächs auf deiner TG kommen Änderungen sofort. Direkt nach dem Start steht am Auge kurz „–“, bis die ersten Daten da sind.
@@ -226,6 +225,26 @@ Linux-PC: Chrome darf den RC-28 erst nach einer Rechte-Regel benutzen. Einmalig 
 echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c26", ATTRS{idProduct}=="001e", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-icom-rc28.rules
 sudo udevadm control --reload-rules
 ```
+
+**HW-PTT über Serial (USB-Seriell-Adapter)**
+
+Am PC kannst du eine Sendetaste über einen USB-Seriell-Adapter anschließen. Das geht in Chrome, Edge, Opera und Vivaldi. Der Adapter steckt am PC, an dem du sitzt, nicht am Linux-PC, auf dem FMNetWeb läuft.
+
+**Beschaltung.** Nimm einen Adapter mit 3,3-V-Pegeln, zum Beispiel eine TTL-Platine mit den Aufdrucken CTS, DSR, DCD, DTR, RTS und GND. Ein Adapter mit DE-9-Stecker und echten RS-232-Pegeln ist dafür nicht vorgesehen.
+
+Jeder benutzte Eingang (CTS, DSR oder DCD) liegt über 10 kΩ an 3,3 V. Die Taste schließt genau diesen Eingang gegen Masse (GND). Ohne Taste zieht der Widerstand den Eingang auf 3,3 V. Mehrere Tasten brauchen je einen eigenen Eingang und einen eigenen Widerstand von 10 kΩ. TXD, RXD und RI bleiben frei. Hat die Platine einen Anschluss 3,3 V, nimm diesen. 5 V gehört nicht an die Eingänge.
+
+Bei einem DE-9-Stecker eines solchen Adapters liegen die Leitungen üblicherweise so: DCD Pin 1, DTR Pin 4, GND Pin 5, DSR Pin 6, RTS Pin 7, CTS Pin 8. Platinen ohne Stecker haben die Namen direkt aufgedruckt.
+
+USB-Seriell-Adapter am PC anschließen und die Taste wie beschrieben verdrahten. In den Einstellungen wählst du für jeden Eingang die Funktion: Aus, PTT, Suchlauf, nächste aktive TG oder Audio stumm. Bei PTT wird gesendet, solange die Taste den Eingang gegen Masse schließt. Mit „Einrasten“ schaltet ein Druck zwischen Dauersenden und Aus hin und her. Suchlauf, nächste aktive TG und Audio stumm schalten mit jedem Druck um. Die nächste aktive TG ist eine TG, auf der gerade jemand spricht oder auf der vor weniger als 10 Sekunden jemand gesprochen hat. Beim Verbinden die Taste nicht drücken, damit der Ruhepegel erkannt wird. Die Polarität des Adapters spielt keine Rolle: gewertet wird die Abweichung vom Ruhepegel. Die Funkverbindung muss eingeschaltet sein.
+
+DTR und RTS können eine LED schalten. Die Anode der LED hängt über 1 kΩ an 3,3 V, die Kathode an DTR oder RTS. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Bei der gewählten Meldung liegt er auf LOW, die LED leuchtet. Für jeden Ausgang wählst du: Aus, Buddy spricht, Buddy mit zwei Sternen spricht, Monitor-TG aktiv, Sofort-Wechsel aktiv oder SSTV aktiv. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes. Die LED bleibt an, solange die Meldung zutrifft.
+
+1. Adapter per USB einstecken und FMNetWeb im Browser öffnen.
+2. Einmal in die Seite klicken (Ton und Mikrofon freigeben).
+3. In den Einstellungen unter „HW-PTT über Serial“ den Knopf „Verbinden“ drücken, den Adapter auswählen und zur Funkseite zurückkehren. Das ist nur einmal pro Browser nötig, danach verbindet er sich beim Einstecken selbst. „Verbindung trennen“ gibt den Adapter wieder frei.
+
+In den Einstellungen zeigt der Status CTS, DSR und DCD und ob die Taste gedrückt ist. Gesendet wird dort nichts. Ändert sich die angezeigte CTS-Zahl beim Brücken nach Masse nicht, meldet der Adapter diese Leitung nicht; dann DSR oder DCD verwenden. Ist der Adapter von einem anderen Programm belegt, dieses vorher beenden.
 
 **SSTV-Bilder senden und empfangen**
 

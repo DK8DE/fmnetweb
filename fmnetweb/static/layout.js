@@ -325,6 +325,7 @@
     if (!r.ok) throw new Error('names');
     const d = await r.json();
     customNames = d && d.names && typeof d.names === 'object' ? d.names : {};
+    if (window.FMNW && typeof FMNW.customTgNames === 'function') FMNW.customTgNames(customNames);
   }
 
   async function saveCustomName(tg, name) {
@@ -337,6 +338,7 @@
     const d = await r.json().catch(() => null);
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || 'speichern');
     customNames = d.names || {};
+    if (window.FMNW && typeof FMNW.customTgNames === 'function') FMNW.customTgNames(customNames);
   }
 
   function shownName(tg, official) {
