@@ -25,28 +25,29 @@ def run_js(body: str):
 def test_idle_ignores_unstable_lines():
     r = run_js(
         "const samples = ["
-        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false},"
-        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false},"
-        "{clearToSend: true, dataSetReady: false, dataCarrierDetect: true},"
-        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false},"
-        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false},"
-        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false},"
-        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false}"
+        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false},"
+        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false},"
+        "{clearToSend: true, dataSetReady: false, dataCarrierDetect: true, ringIndicator: true},"
+        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false},"
+        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false},"
+        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false},"
+        "{clearToSend: true, dataSetReady: true, dataCarrierDetect: false, ringIndicator: false}"
         "];"
         "console.log(JSON.stringify(s.stableIdle(samples)));"
     )
-    assert r == {"clearToSend": True, "dataSetReady": True, "dataCarrierDetect": False}
+    assert r == {"clearToSend": True, "dataSetReady": True, "dataCarrierDetect": False, "ringIndicator": False}
 
 
 def test_press_when_cts_or_dsr_leaves_idle():
     r = run_js(
-        "const idle = {clearToSend: true, dataSetReady: true, dataCarrierDetect: true};"
-        "const f = (cts, dsr, dcd) => s.pressedOf("
-        "{clearToSend: cts, dataSetReady: dsr, dataCarrierDetect: dcd}, idle);"
-        "console.log(JSON.stringify([f(true, true, true), f(false, true, true),"
-        " f(true, false, true), f(true, true, false), f(true, true, true)]));"
+        "const idle = {clearToSend: true, dataSetReady: true, dataCarrierDetect: true, ringIndicator: true};"
+        "const f = (cts, dsr, dcd, ri) => s.pressedOf("
+        "{clearToSend: cts, dataSetReady: dsr, dataCarrierDetect: dcd, ringIndicator: ri}, idle);"
+        "console.log(JSON.stringify([f(true, true, true, true), f(false, true, true, true),"
+        " f(true, false, true, true), f(true, true, false, true), f(true, true, true, false),"
+        " f(true, true, true, true)]));"
     )
-    assert r == [False, True, True, True, False]
+    assert r == [False, True, True, True, True, False]
 
 
 def test_inverted_adapter_uses_idle_level():
@@ -61,14 +62,15 @@ def test_inverted_adapter_uses_idle_level():
 
 def test_line_down_is_per_input():
     r = run_js(
-        "const idle = {clearToSend: true, dataSetReady: true, dataCarrierDetect: true};"
-        "const now = {clearToSend: false, dataSetReady: true, dataCarrierDetect: true};"
+        "const idle = {clearToSend: true, dataSetReady: true, dataCarrierDetect: true, ringIndicator: true};"
+        "const now = {clearToSend: false, dataSetReady: true, dataCarrierDetect: true, ringIndicator: false};"
         "console.log(JSON.stringify(["
         "s.lineDown(now, idle, 'clearToSend'),"
         "s.lineDown(now, idle, 'dataSetReady'),"
-        "s.lineDown(now, idle, 'dataCarrierDetect')]));"
+        "s.lineDown(now, idle, 'dataCarrierDetect'),"
+        "s.lineDown(now, idle, 'ringIndicator')]));"
     )
-    assert r == [True, False, False]
+    assert r == [True, False, False, True]
 
 
 def test_default_map_is_ptt_and_latch_only_for_ptt():
@@ -77,15 +79,18 @@ def test_default_map_is_ptt_and_latch_only_for_ptt():
         "const w = s.writeMap({"
         "clearToSend: {action: 'scan', latch: true},"
         "dataSetReady: {action: 'ptt', latch: true},"
-        "dataCarrierDetect: {action: 'mute', latch: true}"
+        "dataCarrierDetect: {action: 'mute', latch: true},"
+        "ringIndicator: {action: 'ptt', latch: true}"
         "});"
-        "console.log(JSON.stringify([d.clearToSend, d.dataSetReady, w.clearToSend, w.dataSetReady, w.dataCarrierDetect]));"
+        "console.log(JSON.stringify([d.clearToSend, d.dataSetReady, d.ringIndicator, w.clearToSend, w.dataSetReady, w.dataCarrierDetect, w.ringIndicator]));"
     )
     assert r[0] == {"action": "ptt", "latch": False}
     assert r[1] == {"action": "ptt", "latch": False}
-    assert r[2] == {"action": "scan", "latch": False}
-    assert r[3] == {"action": "ptt", "latch": True}
-    assert r[4] == {"action": "mute", "latch": False}
+    assert r[2] == {"action": "off", "latch": False}
+    assert r[3] == {"action": "scan", "latch": False}
+    assert r[4] == {"action": "ptt", "latch": True}
+    assert r[5] == {"action": "mute", "latch": False}
+    assert r[6] == {"action": "ptt", "latch": True}
 
 
 def test_output_map_defaults_off_and_keeps_chosen_signal():
@@ -93,15 +98,22 @@ def test_output_map_defaults_off_and_keeps_chosen_signal():
         "const d = s.defaultMap();"
         "const w = s.writeMap({"
         "clearToSend: {action: 'ptt', latch: false},"
-        "outputs: {dataTerminalReady: 'buddy2', requestToSend: 'sstv', extra: 'nope'}"
+        "outputs: {dataTerminalReady: 'buddy2', requestToSend: 'sstv', txd: 'ptt', extra: 'nope'},"
+        "blinks: {dataTerminalReady: 'monitor', requestToSend: 'ptt', txd: 'jump', extra: 'nope'}"
         "});"
-        "const bad = s.writeMap({outputs: {dataTerminalReady: 'ptt', requestToSend: 'monitor'}});"
-        "console.log(JSON.stringify([d.outputs, w.outputs, w.clearToSend, bad.outputs]));"
+        "const bad = s.writeMap({outputs: {dataTerminalReady: 'scan', requestToSend: 'monitor', txd: 'scan'},"
+        " blinks: {dataTerminalReady: 'scan', requestToSend: 'buddy', txd: 'scan'}});"
+        "const kept = s.writeMap({outputs: {dataTerminalReady: 'buddy'}});"
+        "console.log(JSON.stringify([d.outputs, d.blinks, w.outputs, w.blinks, w.clearToSend, bad.outputs, bad.blinks, kept.blinks]));"
     )
-    assert r[0] == {"dataTerminalReady": "off", "requestToSend": "off"}
-    assert r[1] == {"dataTerminalReady": "buddy2", "requestToSend": "sstv"}
-    assert r[2] == {"action": "ptt", "latch": False}
-    assert r[3] == {"dataTerminalReady": "off", "requestToSend": "monitor"}
+    assert r[0] == {"dataTerminalReady": "off", "requestToSend": "off", "txd": "off"}
+    assert r[1] == {"dataTerminalReady": "off", "requestToSend": "off", "txd": "off"}
+    assert r[2] == {"dataTerminalReady": "buddy2", "requestToSend": "sstv", "txd": "ptt"}
+    assert r[3] == {"dataTerminalReady": "monitor", "requestToSend": "ptt", "txd": "jump"}
+    assert r[4] == {"action": "ptt", "latch": False}
+    assert r[5] == {"dataTerminalReady": "off", "requestToSend": "monitor", "txd": "off"}
+    assert r[6] == {"dataTerminalReady": "off", "requestToSend": "buddy", "txd": "off"}
+    assert r[7] == {"dataTerminalReady": "off", "requestToSend": "off", "txd": "off"}
 
 
 def test_signal_on_matches_buddy_monitor_and_jump():
@@ -120,10 +132,26 @@ def test_signal_on_matches_buddy_monitor_and_jump():
         "s.signalOn('buddy', info), s.signalOn('buddy2', info), s.signalOn('monitor', info), s.signalOn('jump', info),"
         "s.signalOn('buddy', star), s.signalOn('buddy2', star), s.signalOn('monitor', star), s.signalOn('jump', star),"
         "s.signalOn('off', star), s.signalOn('buddy', {active: [{tg: 1, call: 'DK8DE-L'}], buddies: ['DK8DE'], own: 'DK8DE'}),"
-        "s.signalOn('sstv', {sstv: true}), s.signalOn('sstv', {sstv: false}), s.signalOn('sstv', star)"
+        "s.signalOn('sstv', {sstv: true}), s.signalOn('sstv', {sstv: false}), s.signalOn('sstv', star),"
+        "s.signalOn('ptt', {ptt: true}), s.signalOn('ptt', {ptt: false}), s.signalOn('ptt', star)"
         "]));"
     )
-    assert r == [True, False, True, False, True, True, True, True, False, False, True, False, False]
+    assert r == [True, False, True, False, True, True, True, True, False, False, True, False, False, True, False, False]
+
+
+def test_led_mode_priority():
+    r = run_js(
+        "const blink = {steady: false, blink: true, mode: 'blink'};"
+        "const steady = {steady: true, blink: false, mode: 'steady'};"
+        "console.log(JSON.stringify(["
+        "s.ledMode(false, false).mode, s.ledMode(true, false).mode, s.ledMode(false, true).mode,"
+        "s.ledMode(true, true).mode,"
+        "s.ledMode(true, true, blink).mode, s.ledMode(true, true, steady).mode,"
+        "s.ledMode(true, false, {steady: true, blink: true, mode: 'blink'}).mode,"
+        "s.ledMode(false, true, {steady: true, blink: true, mode: 'steady'}).mode"
+        "]));"
+    )
+    assert r == ["off", "steady", "blink", "steady", "steady", "blink", "steady", "blink"]
 
 
 def test_pages_load_serial_ptt():
@@ -136,11 +164,23 @@ def test_pages_load_serial_ptt():
     assert 'id="serial-ptt"' in settings and 'id="serial-connect"' in settings
     assert 'id="serial-disconnect"' in settings
     assert 'id="serial-cts"' in settings and 'id="serial-dsr"' in settings and 'id="serial-dcd"' in settings
-    assert 'id="serial-dtr"' in settings and 'id="serial-rts"' in settings
+    assert 'id="serial-ri"' in settings
+    assert 'id="serial-dtr"' in settings and 'id="serial-rts"' in settings and 'id="serial-txd"' in settings
+    assert 'id="serial-dtr-blink"' in settings and 'id="serial-rts-blink"' in settings and 'id="serial-txd-blink"' in settings
+    assert "DTR dauer leuchten" in settings and "DTR blinken" in settings
+    assert "break: !!level.txd" in (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
+    assert "api.ledMode(steady, blink, serialLedPrev[pin])" in app
+    assert "<= 15" in app
+    serial = (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
+    assert "ringIndicator" in serial
+    assert "out.ringIndicator" not in serial
+    assert "k === 'ringIndicator'" in serial
+    assert "RI" in devices
     assert 'id="serial-cts-latch"' in settings
     assert "Nächste aktive TG" in settings and "Audio stumm" in settings
     assert "Buddy spricht" in settings and "Sofort-Wechsel aktiv" in settings
-    assert "SSTV aktiv" in settings
+    assert "SSTV aktiv" in settings and 'value="ptt">PTT' in settings
+    assert "serialLatchWant || (pttDown && !pttRefused)" in app
     assert "wantOutputs" in app and "serialApplyOutputs" in app
     assert "setSignals" in (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
     assert "HW-PTT über Serial" in settings

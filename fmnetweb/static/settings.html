@@ -258,13 +258,37 @@
         </select>
         <label class="serial-latch" id="serial-dcd-latch-wrap"><input id="serial-dcd-latch" type="checkbox"> Einrasten</label>
       </div>
-      <div class="help">Einrasten gilt nur bei PTT. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her.</div>
     </div>
     <div class="field serial-line">
-      <label for="serial-dtr">DTR</label>
+      <label for="serial-ri">RI</label>
       <div class="serial-pick">
+        <select id="serial-ri">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="mute">Audio stumm</option>
+        </select>
+        <label class="serial-latch" id="serial-ri-latch-wrap"><input id="serial-ri-latch" type="checkbox"> Einrasten</label>
+      </div>
+      <div class="help">Einrasten gilt nur bei PTT. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her. RI ist ohne Einstellung aus.</div>
+    </div>
+    <div class="field serial-line">
+      <div class="serial-pick serial-led">
+        <label for="serial-dtr">DTR dauer leuchten</label>
         <select id="serial-dtr">
           <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="buddy">Buddy spricht</option>
+          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+          <option value="monitor">Monitor-TG aktiv</option>
+          <option value="jump">Sofort-Wechsel aktiv</option>
+          <option value="sstv">SSTV aktiv</option>
+        </select>
+        <label for="serial-dtr-blink">DTR blinken</label>
+        <select id="serial-dtr-blink">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
           <option value="buddy">Buddy spricht</option>
           <option value="buddy2">Buddy mit zwei Sternen spricht</option>
           <option value="monitor">Monitor-TG aktiv</option>
@@ -274,10 +298,21 @@
       </div>
     </div>
     <div class="field serial-line">
-      <label for="serial-rts">RTS</label>
-      <div class="serial-pick">
+      <div class="serial-pick serial-led">
+        <label for="serial-rts">RTS dauer leuchten</label>
         <select id="serial-rts">
           <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="buddy">Buddy spricht</option>
+          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+          <option value="monitor">Monitor-TG aktiv</option>
+          <option value="jump">Sofort-Wechsel aktiv</option>
+          <option value="sstv">SSTV aktiv</option>
+        </select>
+        <label for="serial-rts-blink">RTS blinken</label>
+        <select id="serial-rts-blink">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
           <option value="buddy">Buddy spricht</option>
           <option value="buddy2">Buddy mit zwei Sternen spricht</option>
           <option value="monitor">Monitor-TG aktiv</option>
@@ -285,9 +320,33 @@
           <option value="sstv">SSTV aktiv</option>
         </select>
       </div>
-      <div class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR oder RTS. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Bei der gewählten Meldung liegt er auf LOW, die LED leuchtet. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes.</div>
     </div>
-    <div class="field"><div class="help">USB-Seriell-Adapter am PC anschließen. CTS, DSR oder DCD mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf, nächste aktive TG und Audio stumm schalten mit jedem Druck um. Nur in Chrome, Edge, Opera und Vivaldi.</div></div>
+    <div class="field serial-line">
+      <div class="serial-pick serial-led">
+        <label for="serial-txd">TXD dauer leuchten</label>
+        <select id="serial-txd">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="buddy">Buddy spricht</option>
+          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+          <option value="monitor">Monitor-TG aktiv</option>
+          <option value="jump">Sofort-Wechsel aktiv</option>
+          <option value="sstv">SSTV aktiv</option>
+        </select>
+        <label for="serial-txd-blink">TXD blinken</label>
+        <select id="serial-txd-blink">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="buddy">Buddy spricht</option>
+          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+          <option value="monitor">Monitor-TG aktiv</option>
+          <option value="jump">Sofort-Wechsel aktiv</option>
+          <option value="sstv">SSTV aktiv</option>
+        </select>
+      </div>
+      <div class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR, RTS oder TXD. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Dauerleuchten zieht den Ausgang auf LOW, die LED leuchtet. Blinken wechselt etwa zweimal pro Sekunde zwischen LOW und HIGH. Ist die LED aus, gilt das Ereignis, das zuerst eintrifft. Kommt danach das andere Ereignis dazu, überschreibt es den aktuellen Zustand. Beginnen beide im selben Moment, gewinnt das Dauerleuchten. Endet eines von beiden, zeigt die LED wieder das Ereignis, das noch ansteht. PTT leuchtet, solange du sendest oder die Sendetaste eingerastet ist. Sind bei Dauerleuchten noch höchstens 15 Sekunden der maximalen Sendezeit übrig, blinkt die PTT-LED statt zu leuchten. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes.</div>
+    </div>
+    <div class="field"><div class="help">USB-Seriell-Adapter am PC anschließen. CTS, DSR, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf, nächste aktive TG und Audio stumm schalten mit jedem Druck um. Nur in Chrome, Edge, Opera und Vivaldi.</div></div>
   </div>
 
   <h2 class="section">Station (Anzeige im Dashboard)</h2>

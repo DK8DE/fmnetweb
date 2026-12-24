@@ -252,7 +252,8 @@
     const s = dev && dev.last;
     if (!s) return '';
     const bit = (v) => (v ? '1' : '0');
-    return 'CTS ' + bit(s.clearToSend) + ' · DSR ' + bit(s.dataSetReady) + ' · DCD ' + bit(s.dataCarrierDetect);
+    return 'CTS ' + bit(s.clearToSend) + ' · DSR ' + bit(s.dataSetReady)
+      + ' · DCD ' + bit(s.dataCarrierDetect) + ' · RI ' + bit(s.ringIndicator);
   }
 
   function paintSerial(dev) {
@@ -272,10 +273,12 @@
       ['clearToSend', 'serial-cts'],
       ['dataSetReady', 'serial-dsr'],
       ['dataCarrierDetect', 'serial-dcd'],
+      ['ringIndicator', 'serial-ri'],
     ];
     const outs = [
       ['dataTerminalReady', 'serial-dtr'],
       ['requestToSend', 'serial-rts'],
+      ['txd', 'serial-txd'],
     ];
     function paintMap() {
       const map = api.readMap();
@@ -290,6 +293,7 @@
       }
       for (const [key, id] of outs) {
         if ($(id)) $(id).value = (map.outputs && map.outputs[key]) || 'off';
+        if ($(id + '-blink')) $(id + '-blink').value = (map.blinks && map.blinks[key]) || 'off';
       }
     }
     function saveMap() {
@@ -301,8 +305,10 @@
         map[key] = { action: sel.value, latch: sel.value === 'ptt' && !!(latch && latch.checked) };
       }
       map.outputs = map.outputs || {};
+      map.blinks = map.blinks || {};
       for (const [key, id] of outs) {
         if ($(id)) map.outputs[key] = $(id).value;
+        if ($(id + '-blink')) map.blinks[key] = $(id + '-blink').value;
       }
       api.writeMap(map);
       paintMap();
@@ -314,6 +320,7 @@
     }
     for (const [, id] of outs) {
       if ($(id)) $(id).addEventListener('change', saveMap);
+      if ($(id + '-blink')) $(id + '-blink').addEventListener('change', saveMap);
     }
     window.addEventListener('storage', (ev) => {
       if (ev.key === api.LS_MAP || ev.key === 'fmnw-serial-latch') paintMap();

@@ -745,6 +745,7 @@
       b.classList.toggle('own', Number(b.dataset.tg) === cur);
     }
     rcLeds();
+    serialApplyOutputs();
   }
 
   // --- Auge: Stationen auf der eingestellten TG -----------------------------
@@ -1845,7 +1846,7 @@
 
   function serialLine(line, down) {
     const map = serialMap();
-    const cfg = map && map[line] ? map[line] : { action: 'ptt', latch: false };
+    const cfg = map && map[line] ? map[line] : { action: line === 'ringIndicator' ? 'off' : 'ptt', latch: false };
     if (cfg.action === 'ptt' && cfg.latch) {
       if (!down) return;
       if (serialLatchWant) {
@@ -1913,11 +1914,25 @@
     }
     return !!sstv.busy;
   }
+  const serialLedPrev = {
+    dataTerminalReady: { steady: false, blink: false, mode: 'off' },
+    requestToSend: { steady: false, blink: false, mode: 'off' },
+    txd: { steady: false, blink: false, mode: 'off' },
+  };
+
+  function serialPttRestBlink() {
+    if (!txConfirmed()) return false;
+    const maxS = st && st.tx ? st.tx.max_s : 0;
+    if (!maxS) return false;
+    return Math.max(0, maxS - txElapsed()) <= 15;
+  }
+
   function serialApplyOutputs() {
     const api = window.FMNW_SERIAL;
-    if (!serialPtt || !api || typeof api.signalOn !== 'function') return;
+    if (!serialPtt || !api || typeof api.signalOn !== 'function' || typeof api.ledMode !== 'function') return;
     const map = serialMap();
     const outs = map && map.outputs ? map.outputs : {};
+    const blinks = map && map.blinks ? map.blinks : {};
     const info = {
       active: activeItems,
       buddies: st && Array.isArray(st.buddies) ? st.buddies : [],
@@ -1926,11 +1941,22 @@
       favoriteSwitch: st && Array.isArray(st.favorite_switch) ? st.favorite_switch : [],
       own: st && st.callsign ? st.callsign : '',
       sstv: sstvTalking(),
+      ptt: serialLatchWant || (pttDown && !pttRefused),
     };
-    serialPtt.wantOutputs({
-      dataTerminalReady: api.signalOn(outs.dataTerminalReady, info),
-      requestToSend: api.signalOn(outs.requestToSend, info),
-    });
+    const restBlink = serialPttRestBlink();
+    const want = {};
+    for (const pin of ['dataTerminalReady', 'requestToSend', 'txd']) {
+      const steadyAct = outs[pin] || 'off';
+      let steady = api.signalOn(steadyAct, info);
+      let blink = api.signalOn(blinks[pin] || 'off', info);
+      if (steadyAct === 'ptt' && steady && restBlink) {
+        steady = false;
+        blink = true;
+      }
+      serialLedPrev[pin] = api.ledMode(steady, blink, serialLedPrev[pin]);
+      want[pin] = serialLedPrev[pin].mode;
+    }
+    serialPtt.wantOutputs(want);
   }
 
   function setupSerialPtt() {
@@ -1964,7 +1990,7 @@
       });
     };
     again(12);
-    setInterval(trySerialPtt, 250);
+    setInterval(() => { trySerialPtt(); serialApplyOutputs(); }, 250);
   }
 
   // --- Start -------------------------------------------------------------

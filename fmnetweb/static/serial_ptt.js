@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* FMNetWeb – Serial-Eingänge CTS, DSR und DCD, Ausgänge DTR und RTS. */
+/* FMNetWeb – Serial-Eingänge CTS, DSR, DCD und RI, Ausgänge DTR, RTS und TXD. */
 'use strict';
 (function (root) {
-  const LINES = ['clearToSend', 'dataSetReady', 'dataCarrierDetect'];
+  const LINES = ['clearToSend', 'dataSetReady', 'dataCarrierDetect', 'ringIndicator'];
   const ACTIONS = ['off', 'ptt', 'scan', 'next', 'mute'];
-  const OUTS = ['dataTerminalReady', 'requestToSend'];
-  const OUT_ACTIONS = ['off', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv'];
+  const OUTS = ['dataTerminalReady', 'requestToSend', 'txd'];
+  const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv'];
+  const BLINK_MS = 250;
   const LS = 'fmnw-serial-ptt';
   const LS_OFF = 'fmnw-serial-ptt-off';
   const LS_MAP = 'fmnw-serial-map';
@@ -67,9 +68,16 @@
   function defaultMap() {
     const latch = oldLatch();
     const out = {};
-    for (const k of LINES) out[k] = { action: 'ptt', latch: latch };
+    for (const k of LINES) {
+      const off = k === 'ringIndicator';
+      out[k] = { action: off ? 'off' : 'ptt', latch: off ? false : latch };
+    }
     out.outputs = {};
-    for (const k of OUTS) out.outputs[k] = 'off';
+    out.blinks = {};
+    for (const k of OUTS) {
+      out.outputs[k] = 'off';
+      out.blinks[k] = 'off';
+    }
     return out;
   }
 
@@ -87,8 +95,10 @@
       out[k] = { action: it.action, latch: it.action === 'ptt' && !!it.latch };
     }
     const outs = data.outputs && typeof data.outputs === 'object' ? data.outputs : {};
+    const blinks = data.blinks && typeof data.blinks === 'object' ? data.blinks : {};
     for (const k of OUTS) {
       if (OUT_ACTIONS.indexOf(outs[k]) >= 0) out.outputs[k] = outs[k];
+      if (OUT_ACTIONS.indexOf(blinks[k]) >= 0) out.blinks[k] = blinks[k];
     }
     return out;
   }
@@ -102,8 +112,10 @@
       out[k] = { action: it.action, latch: it.action === 'ptt' && !!it.latch };
     }
     const outs = src.outputs && typeof src.outputs === 'object' ? src.outputs : {};
+    const blinks = src.blinks && typeof src.blinks === 'object' ? src.blinks : {};
     for (const k of OUTS) {
       if (OUT_ACTIONS.indexOf(outs[k]) >= 0) out.outputs[k] = outs[k];
+      if (OUT_ACTIONS.indexOf(blinks[k]) >= 0) out.blinks[k] = blinks[k];
     }
     try { root.localStorage.setItem(LS_MAP, JSON.stringify(out)); } catch (e) { /* ohne Speicher */ }
     return out;
@@ -147,11 +159,32 @@
       return false;
     }
     if (action === 'sstv') return !!src.sstv;
+    if (action === 'ptt') return !!src.ptt;
     return false;
   }
 
+  // Dauerlicht und Blinken derselben LED. Das später eintreffende Ereignis gewinnt.
+  // Beginnen beide zugleich, gewinnt das Dauerlicht. Endet eines, gilt das andere weiter.
+  function ledMode(steady, blink, prev) {
+    const was = prev || { steady: false, blink: false, mode: 'off' };
+    let mode = 'off';
+    if (steady && blink) {
+      if (!was.steady && !was.blink) mode = 'steady';
+      else if (!was.steady) mode = 'steady';
+      else if (!was.blink) mode = 'blink';
+      else if (was.mode === 'steady' || was.mode === 'blink') mode = was.mode;
+      else mode = 'steady';
+    } else if (steady) mode = 'steady';
+    else if (blink) mode = 'blink';
+    return { steady: !!steady, blink: !!blink, mode: mode };
+  }
+
   function blankOut() {
-    return { dataTerminalReady: false, requestToSend: false };
+    return { dataTerminalReady: 'off', requestToSend: 'off', txd: 'off' };
+  }
+
+  function outMode(value) {
+    return value === 'steady' || value === 'blink' ? value : 'off';
   }
 
   function portKey(port) {
@@ -194,6 +227,8 @@
     this.wantOut = blankOut();
     this.out = null;
     this.outBusy = false;
+    this.blinkOn = false;
+    this.blinkTimer = 0;
   }
   SerialPtt.supported = function () {
     return !!(root.navigator && root.navigator.serial && root.isSecureContext !== false);
@@ -251,6 +286,7 @@
     this.startRead(port);
     this.startPoll();
     // Adapter ziehen DTR und RTS beim Öffnen oft auf LOW. LED aus heißt HIGH.
+    // TXD liegt im Ruhezustand auf HIGH. Break hält TXD auf LOW, dann leuchtet die LED.
     await this.applyOutputs();
     if (this.h.onChange) this.h.onChange();
     if (this.h.onOpen) this.h.onOpen();
@@ -260,37 +296,69 @@
   SerialPtt.prototype.wantOutputs = function (want) {
     const src = want || {};
     this.wantOut = {
-      dataTerminalReady: !!src.dataTerminalReady,
-      requestToSend: !!src.requestToSend,
+      dataTerminalReady: outMode(src.dataTerminalReady),
+      requestToSend: outMode(src.requestToSend),
+      txd: outMode(src.txd),
     };
+    this.syncBlink();
     this.applyOutputs();
+  };
+  SerialPtt.prototype.levelOf = function (mode) {
+    if (mode === 'steady') return true;
+    if (mode === 'blink') return !!this.blinkOn;
+    return false;
+  };
+  SerialPtt.prototype.syncBlink = function () {
+    const want = this.wantOut || blankOut();
+    const blinking = OUTS.some((k) => want[k] === 'blink');
+    if (!blinking) {
+      if (this.blinkTimer) root.clearInterval(this.blinkTimer);
+      this.blinkTimer = 0;
+      this.blinkOn = false;
+      return;
+    }
+    if (this.blinkTimer) return;
+    this.blinkOn = true;
+    this.blinkTimer = root.setInterval(() => {
+      this.blinkOn = !this.blinkOn;
+      this.applyOutputs();
+    }, BLINK_MS);
   };
   SerialPtt.prototype.applyOutputs = async function () {
     if (!this.port || this.outBusy || typeof this.port.setSignals !== 'function') return;
     const want = this.wantOut || blankOut();
+    const level = {
+      dataTerminalReady: this.levelOf(want.dataTerminalReady),
+      requestToSend: this.levelOf(want.requestToSend),
+      txd: this.levelOf(want.txd),
+    };
     if (this.out
-        && this.out.dataTerminalReady === want.dataTerminalReady
-        && this.out.requestToSend === want.requestToSend) return;
+        && this.out.dataTerminalReady === level.dataTerminalReady
+        && this.out.requestToSend === level.requestToSend
+        && this.out.txd === level.txd) return;
     this.outBusy = true;
     const port = this.port;
     let ok = false;
     try {
       await port.setSignals({
-        dataTerminalReady: !!want.dataTerminalReady,
-        requestToSend: !!want.requestToSend,
+        dataTerminalReady: !!level.dataTerminalReady,
+        requestToSend: !!level.requestToSend,
+        break: !!level.txd,
       });
       ok = true;
       if (this.port === port) this.out = {
-        dataTerminalReady: !!want.dataTerminalReady,
-        requestToSend: !!want.requestToSend,
+        dataTerminalReady: !!level.dataTerminalReady,
+        requestToSend: !!level.requestToSend,
+        txd: !!level.txd,
       };
     } catch (e) { /* Adapter ohne diese Ausgänge */ }
     this.outBusy = false;
     if (ok && this.port === port) {
       const now = this.wantOut || blankOut();
       if (!this.out
-          || this.out.dataTerminalReady !== now.dataTerminalReady
-          || this.out.requestToSend !== now.requestToSend) this.applyOutputs();
+          || this.out.dataTerminalReady !== this.levelOf(now.dataTerminalReady)
+          || this.out.requestToSend !== this.levelOf(now.requestToSend)
+          || this.out.txd !== this.levelOf(now.txd)) this.applyOutputs();
     }
   };
   // Manche Adapter melden die Steuerleitungen erst, wenn der Port gelesen wird.
@@ -384,13 +452,16 @@
   };
   SerialPtt.prototype.close = async function () {
     this.stopPoll();
+    if (this.blinkTimer) root.clearInterval(this.blinkTimer);
+    this.blinkTimer = 0;
+    this.blinkOn = false;
     const port = this.port;
     const reader = this.reader;
     const was = this.down || blankDown();
     this.wantOut = blankOut();
     if (port && typeof port.setSignals === 'function') {
       try {
-        await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+        await port.setSignals({ dataTerminalReady: false, requestToSend: false, break: false });
       } catch (e) { /* schon zu */ }
     }
     this.port = null;
@@ -427,6 +498,7 @@
     writeMap: writeMap,
     defaultMap: defaultMap,
     signalOn: signalOn,
+    ledMode: ledMode,
     LINES: LINES,
     ACTIONS: ACTIONS,
     OUTS: OUTS,

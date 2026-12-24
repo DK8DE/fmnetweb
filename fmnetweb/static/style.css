@@ -658,6 +658,8 @@ h2.section { font-size: 15px; margin: 18px 0 6px; color: var(--muted); text-tran
 .field.check input { width: 20px; height: 20px; min-height: 0; }
 .serial-pick { display: flex; align-items: center; gap: 10px; }
 .serial-pick select { flex: 1; min-width: 0; }
+.serial-led { flex-direction: column; align-items: stretch; gap: 6px; }
+.serial-led label { font-weight: normal; }
 .serial-latch { display: flex; align-items: center; gap: 6px; font-weight: normal; white-space: nowrap; cursor: pointer; margin: 0; }
 .serial-latch.hidden { display: none; }
 .serial-latch input { width: 20px; height: 20px; min-height: 0; }
