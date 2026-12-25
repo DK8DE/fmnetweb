@@ -149,4 +149,38 @@ for (const b of blocks) {
 const workletRms = Math.sqrt(sum / Math.max(1, n));
 if (workletRms > 0.001) fail('Sende-Worklet lässt den leisen Ton trotz Gate durch');
 
+const idle = new ctx._cls();
+let idleBlocks = 0;
+idle.port.postMessage = (msg) => { if (msg && msg.pcm) idleBlocks++; };
+idle.port.onmessage({ data: { type: 'dyn', gate: true, gateDb: -20, comp: false } });
+let idleTail = 0;
+let idleSamples = 0;
+const idleQuiet = tone(48000, 1000, 0.25, 0.002);
+const idleSkip = Math.round(48000 * 0.15);
+for (let i = 0; i < idleQuiet.length; i += 128) {
+  const frame = new Float32Array(128);
+  const out = new Float32Array(128);
+  frame.set(idleQuiet.subarray(i, Math.min(idleQuiet.length, i + 128)));
+  idle.process([[frame]], [[out]]);
+  for (let k = 0; k < out.length; k++) {
+    if (idleSamples >= idleSkip) idleTail = Math.max(idleTail, Math.abs(out[k]));
+    idleSamples++;
+  }
+}
+if (idleBlocks) fail('ohne Senden darf das Worklet keinen Tonblock melden');
+if (idleTail > 0.001) fail('geschlossenes Gate muss den Pegelausgang auf Null lassen');
+
+const openIdle = new ctx._cls();
+openIdle.port.onmessage({ data: { type: 'dyn', gate: false, comp: false } });
+let openPeak = 0;
+const loudIdle = tone(48000, 1000, 0.05, 0.3);
+for (let i = 0; i < loudIdle.length; i += 128) {
+  const frame = new Float32Array(128);
+  const out = new Float32Array(128);
+  frame.set(loudIdle.subarray(i, Math.min(loudIdle.length, i + 128)));
+  openIdle.process([[frame]], [[out]]);
+  for (let k = 0; k < out.length; k++) openPeak = Math.max(openPeak, Math.abs(out[k]));
+}
+if (openPeak < 0.1) fail('ohne Gate muss der Pegelausgang den Mikrofonton zeigen');
+
 console.log('ok');

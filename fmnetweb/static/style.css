@@ -729,6 +729,27 @@ details.more[open] summary { color: var(--text); }
   font-family: var(--mono);
   font-size: 14px;
 }
+.vol-dev { margin: 10px 0 0; }
+.vol-dev label {
+  display: block;
+  margin: 0 0 3px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.vol-dev select {
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.vol-dev select:disabled { opacity: .6; }
+.vol-dev .help {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .vol-levels { margin: 2px 0 10px; }
 .vol-level {
   display: flex;
@@ -3548,6 +3569,11 @@ html[data-skin]:not([data-skin="standard"]) dialog {
 html[data-skin]:not([data-skin="standard"]) dialog .st-head {
   background: var(--skin-hover);
   color: var(--skin-text);
+}
+html[data-skin]:not([data-skin="standard"]) .vol-dialog .vol-dev select {
+  background: var(--skin-btn);
+  color: var(--skin-text);
+  border-color: var(--skin-line);
 }
 html[data-skin]:not([data-skin="standard"]) .app .hist-list li {
   border-top: 1px dashed var(--skin-line);

@@ -1724,6 +1724,7 @@ def test_index_volume_dialog_has_level_meters():
     assert dialog.index('id="vol-mic"') < dialog.index('id="vol-rx-meter"') < dialog.index('id="vol-mic-meter"')
     assert dialog.index('id="vol-mic-meter"') < dialog.index('id="vol-eq"') < dialog.index('id="vol-eq-view"')
     assert dialog.index('id="vol-eq-view"') < dialog.index('id="vol-gate"') < dialog.index('id="vol-comp"')
+    assert dialog.index('id="vol-comp-out"') < dialog.index('id="vol-mic-sel"') < dialog.index('id="vol-spk-sel"')
     assert 'id="vol-gate-db"' in dialog and 'id="vol-gate-ms"' in dialog
     assert 'id="vol-comp-db"' in dialog and 'id="vol-comp-ratio"' in dialog and 'id="vol-comp-out"' in dialog
     assert "Noise Gate" in dialog and "Kompressor" in dialog
@@ -1733,7 +1734,7 @@ def test_index_volume_dialog_has_level_meters():
     assert 'aria-label="Mikrofonpegel"' in dialog
     app = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
     assert "paintVolMeters()" in app
-    assert "ensureMic();" in app[app.index("function setupVolDialog"):app.index("function savedVol")]
+    assert "ensureMic();" in app[app.index("function openVolDialog"):app.index("function savedVol")]
     assert "setupVolTx()" in app
     assert "volEqView.redraw()" in app
 
@@ -2146,6 +2147,12 @@ def test_ptt_has_latch_switch():
     assert "syncSerialPttLatch" in app and "serialAnyPttLatch" in app
     assert "pttLatchMode" in app and "cfg.latch || pttLatchMode" in app
     assert 'id="k-scan"' in html and 'id="sstv-dot"' in html
+    assert "setupHotkeys" in app and "serialPrevTg" in app
+    assert "key === 'm'" in app and "key === 's'" in app and "key === 't'" in app
+    assert "key === 'f'" in app and "key === 'l'" in app
+    left = app[app.index("if (e.key === 'ArrowLeft')"):app.index("if (e.key === 'ArrowRight')")]
+    right = app[app.index("if (e.key === 'ArrowRight')"):app.index("const key = e.key.length === 1")]
+    assert "serialPrevTg()" in left and "serialNextTg()" in right
 
 
 def test_tablet_lists_stack_toolbar_before_hiding():
@@ -2228,7 +2235,7 @@ def test_mic_opens_only_for_ptt():
     start = js[js.index("function startAudio"):js.index("function micAvailable")]
     assert "ensureMic()" not in start
     assert "const ok = await ensureMic();" in js
-    assert "ensureMic();" in js[js.index("function setupVolDialog"):js.index("function savedVol")]
+    assert "ensureMic();" in js[js.index("function openVolDialog"):js.index("function savedVol")]
 
 
 def test_skin_layout_names_correct_echo_tg():

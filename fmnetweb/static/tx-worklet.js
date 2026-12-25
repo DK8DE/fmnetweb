@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* Senden: Mikrofon (sampleRate des AudioContext) -> Hochpass/Tiefpass ->
- * Noise Gate -> Kompressor -> Kaiser-FIR-Tiefpass -> 16 kHz, Blöcke zu genau
- * 320 Samples Int16 (20 ms) an den Hauptthread. Nur aktiv, solange der
- * Hauptthread {active:true} gemeldet hat. 48 kHz läuft als Polyphase 3:1,
+ * Noise Gate -> Kompressor -> Ausgang für die Pegelanzeige, und bei
+ * {active:true} Kaiser-FIR-Tiefpass -> 16 kHz, Blöcke zu genau
+ * 320 Samples Int16 (20 ms) an den Hauptthread. 48 kHz läuft als Polyphase 3:1,
  * andere Raten als gebrochene FIR-Umrechnung.
  * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}.
  * Der 5-Band-EQ kommt als {type:'eq', on, bands}.
@@ -410,16 +410,29 @@ class TxCapture extends AudioWorkletProcessor {
     }
   }
 
-  process(inputs) {
+  process(inputs, outputs) {
     const inp = inputs[0];
     const x = inp && inp[0];
-    if (!x) return true;
-    if (!this.active) return true;
-    if (this.mode === 'copy') {
-      for (let i = 0; i < x.length; i++) this.emit(this.dyn.process(this.eq.process(this.voice.process(x[i]))));
+    const out = outputs && outputs[0] && outputs[0][0];
+    if (!x) {
+      if (out) out.fill(0);
       return true;
     }
-    for (let i = 0; i < x.length; i++) this.rs.push(this.dyn.process(this.eq.process(this.voice.process(x[i]))), (v) => this.emit(v));
+    // Immer filtern und gaten, damit die Pegelanzeige dem Noise Gate folgt.
+    // Gesendet wird nur, solange active gesetzt ist.
+    if (this.mode === 'copy') {
+      for (let i = 0; i < x.length; i++) {
+        const y = this.dyn.process(this.eq.process(this.voice.process(x[i])));
+        if (out) out[i] = y;
+        if (this.active) this.emit(y);
+      }
+      return true;
+    }
+    for (let i = 0; i < x.length; i++) {
+      const y = this.dyn.process(this.eq.process(this.voice.process(x[i])));
+      if (out) out[i] = y;
+      if (this.active) this.rs.push(y, (v) => this.emit(v));
+    }
     return true;
   }
 }

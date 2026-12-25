@@ -1280,6 +1280,8 @@
     devLabelled = labelled;
     const savedMic = lsGet(LS_MIC);
     const savedSpk = lsGet(LS_SPK);
+    if ($('vol-mic-sel')) fillSelect($('vol-mic-sel'), ins, savedMic, 'Mikrofon');
+    if ($('vol-spk-sel')) fillSelect($('vol-spk-sel'), outs, savedSpk, 'Lautsprecher');
     // Verschwundene Geräte nur nach der Freigabe erkennbar (vorher keine IDs/Namen)
     if (labelled && savedMic && !ins.some((d) => d.deviceId === savedMic)) {
       lsSet(LS_MIC, '');
@@ -1397,7 +1399,9 @@
     if (!micGain) {
       micGain = ctx.createGain();
       micGain.connect(txNode);
-      micGain.connect(micAnalyser);
+      // Nach Hochpass, EQ, Noise Gate und Kompressor, damit die Anzeige
+      // bei geschlossenem Gate keinen Ausschlag mehr zeigt.
+      txNode.connect(micAnalyser);
     }
     micGain.gain.value = micGainValue();
     micSource.connect(micGain);
@@ -1418,7 +1422,7 @@
         updateMute();
         if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
         await ctx.audioWorklet.addModule('/static/rx-worklet.js');
-        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=eq3');
+        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=gate1');
         gain = ctx.createGain();
         gain.gain.value = rxGain();
         if (sinkMode === 'element') {
@@ -1489,6 +1493,13 @@
 
   function setupDevices() {
     sinkMode = detectSinkMode();
+    if (!sinkMode && $('vol-spk-sel')) {
+      $('vol-spk-sel').disabled = true;
+      if ($('vol-spk-note')) {
+        $('vol-spk-note').textContent = TXT_NO_SINK;
+        $('vol-spk-note').classList.remove('hidden');
+      }
+    }
     if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
       navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
     }
@@ -1642,6 +1653,13 @@
     render();
   }
 
+  function dialogOpen() {
+    for (const id of ['tg-dialog', 'fav-dialog', 'vol-dialog', 'buddy-rm-dialog', 'sstv-dialog', 'st-dialog']) {
+      const dlg = $(id);
+      if (dlg && dlg.open) return true;
+    }
+    return false;
+  }
   function isTyping(t) {
     if ($('tg-dialog').open || $('fav-dialog').open) return true;
     if (!t || !t.tagName) return false;
@@ -1984,23 +2002,41 @@
     }
   }
 
+  function openVolDialog() {
+    const dlg = $('vol-dialog');
+    if (!dlg) return;
+    paintVolDialog();
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    if (volEqView) volEqView.redraw();
+    refreshDevices();
+    // Mikrofon nur für die Pegelanzeige, gesendet wird dabei nichts.
+    ensureMic();
+  }
+
   function setupVolDialog() {
     const btn = $('k-vol');
     const dlg = $('vol-dialog');
     if (!btn || !dlg) return;
     setupVolTx();
-    btn.addEventListener('click', () => {
-      paintVolDialog();
-      if (typeof dlg.showModal === 'function') dlg.showModal();
-      else dlg.setAttribute('open', '');
-      if (volEqView) volEqView.redraw();
-      // Mikrofon nur für die Pegelanzeige, gesendet wird dabei nichts.
-      ensureMic();
-    });
+    btn.addEventListener('click', openVolDialog);
     $('vol-close').addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     $('vol-rx').addEventListener('input', () => applyVolSlider('rx', $('vol-rx').value));
     $('vol-mic').addEventListener('input', () => applyVolSlider('mic', $('vol-mic').value));
+    if ($('vol-mic-sel')) {
+      $('vol-mic-sel').addEventListener('change', () => {
+        lsSet(LS_MIC, $('vol-mic-sel').value);
+        if (micStream) openMic(lsGet(LS_MIC)).catch(() => showMicError(true));
+        else ensureMic();
+      });
+    }
+    if ($('vol-spk-sel')) {
+      $('vol-spk-sel').addEventListener('change', () => {
+        lsSet(LS_SPK, $('vol-spk-sel').value);
+        if (audioStarted) applySink(lsGet(LS_SPK));
+      });
+    }
     window.addEventListener('storage', (ev) => {
       if (dlg.open && (ev.key === 'fmnw-vol' || ev.key === 'fmnw-mic-vol')) paintVolDialog();
     });
@@ -2186,18 +2222,61 @@
     return Array.from(seen).sort((a, b) => a - b);
   }
 
-  function serialCycleTg(tgs, empty) {
+  function serialCycleTg(tgs, empty, dir) {
     if (!tgs.length) {
       showNotice(empty);
       return;
     }
     const cur = st && typeof st.tg === 'number' ? st.tg : null;
     const i = cur === null ? -1 : tgs.indexOf(cur);
-    send({ cmd: 'select_tg', tg: tgs[(i + 1) % tgs.length] });
+    const step = dir < 0 ? -1 : 1;
+    const next = i < 0
+      ? (step < 0 ? tgs[tgs.length - 1] : tgs[0])
+      : tgs[(i + step + tgs.length) % tgs.length];
+    send({ cmd: 'select_tg', tg: next });
   }
 
   function serialNextTg() {
     serialCycleTg(recentActiveTgs(), 'Keine aktive TG in den letzten 10 Sekunden');
+  }
+
+  function serialPrevTg() {
+    serialCycleTg(recentActiveTgs(), 'Keine aktive TG in den letzten 10 Sekunden', -1);
+  }
+
+  function setupHotkeys() {
+    document.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+      if (isTyping(e.target) || dialogOpen()) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        serialPrevTg();
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        serialNextTg();
+        return;
+      }
+      const key = e.key.length === 1 ? e.key.toLowerCase() : '';
+      if (key === 'm') {
+        e.preventDefault();
+        const btn = $('k-fav-add');
+        if (btn && !btn.disabled) btn.click();
+      } else if (key === 's') {
+        e.preventDefault();
+        $('k-scan').click();
+      } else if (key === 't') {
+        e.preventDefault();
+        openTgDialog();
+      } else if (key === 'f') {
+        e.preventDefault();
+        openFavs();
+      } else if (key === 'l') {
+        e.preventDefault();
+        openVolDialog();
+      }
+    });
   }
 
   function recentBuddyTgs(starOnly) {
@@ -2556,6 +2635,7 @@
   setupAudioUnlock();
   setupDevices();
   setupPtt();
+  setupHotkeys();
   setupRc28();
   setupSerialPtt();
   render();
