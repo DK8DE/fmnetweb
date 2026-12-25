@@ -54,13 +54,16 @@
       <button id="k-fav-add" class="key" type="button">TG Speicher</button>
       <button id="k-enter" class="key" type="button">TG eingeben</button>
       <button id="k-scan" class="key" type="button" aria-pressed="false">Suchlauf</button>
-      <button id="k-vol" class="key key-vol" type="button" title="Lautstärke" aria-label="Lautstärke" aria-haspopup="dialog" aria-controls="vol-dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.2a4.2 4.2 0 0 1 0 7.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18.4 5.8a7.2 7.2 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <button id="k-next" class="key" type="button" title="Nächste Favoriten-TG">TG ▶</button>
+      <button id="k-vol" class="key key-vol" type="button" title="Lautstärke" aria-label="Lautstärke" aria-haspopup="dialog" aria-controls="vol-dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.2a4.2 4.2 0 0 1 0 7.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18.4 5.8a7.2 7.2 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
 
     <div class="ptt-area">
-      <button id="ptt" class="ptt" type="button">SENDEN</button>
-      <div class="ptt-hint">gedrückt halten · am PC: Leertaste</div>
+      <div class="ptt-wrap">
+        <button id="ptt" class="ptt" type="button">SENDEN</button>
+        <button id="ptt-mode" class="ptt-mode" type="button" aria-pressed="false" title="Zwischen Tasten und Rasten umschalten">Tasten</button>
+      </div>
+      <div class="ptt-hint" id="ptt-hint">gedrückt halten · am PC: Leertaste</div>
       <div id="ptt-count" class="ptt-count"></div>
     </div>
 
@@ -204,7 +207,7 @@
 
 <dialog id="vol-dialog" class="vol-dialog">
   <div class="st-head">
-    <h2>Lautstärke</h2>
+    <h2><span class="list-head"><span class="list-ico list-ico-vol" aria-hidden="true"></span><span>Lautstärke</span></span></h2>
     <button id="vol-close" class="st-close" type="button" aria-label="Schließen">✕</button>
   </div>
   <div class="vol-dialog-body">
@@ -228,13 +231,58 @@
         <div class="mini-meter" role="meter" aria-label="Mikrofonpegel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="vol-mic-meter"></div></div>
       </div>
     </div>
-    <a class="vol-settings" href="/settings#ton">Audioeinstellungen</a>
+    <label class="vol-check"><input id="vol-eq" type="checkbox"> EQ</label>
+    <canvas id="vol-eq-view" class="tx-eq" width="320" height="112" aria-label="EQ"></canvas>
+    <label class="vol-check"><input id="vol-gate" type="checkbox"> Noise Gate</label>
+    <div class="vol-row vol-mini">
+      <span>Schwelle</span>
+      <input id="vol-gate-db" type="range" min="-60" max="-20" step="1" value="-45" aria-label="Gate-Schwelle in Dezibel">
+      <output id="vol-gate-db-out" for="vol-gate-db">-45 dB</output>
+    </div>
+    <div class="vol-row vol-mini">
+      <span>Attack</span>
+      <input id="vol-gate-ms" type="range" min="1" max="50" step="1" value="2" aria-label="Gate-Attack in Millisekunden">
+      <output id="vol-gate-ms-out" for="vol-gate-ms">2 ms</output>
+    </div>
+    <label class="vol-check"><input id="vol-comp" type="checkbox"> Kompressor</label>
+    <div class="vol-row vol-mini">
+      <span>Schwelle</span>
+      <input id="vol-comp-db" type="range" min="-40" max="0" step="1" value="-18" aria-label="Kompressor-Schwelle in Dezibel">
+      <output id="vol-comp-db-out" for="vol-comp-db">-18 dB</output>
+    </div>
+    <div class="vol-row vol-mini">
+      <span>Ratio</span>
+      <input id="vol-comp-ratio" type="range" min="1" max="8" step="0.5" value="3" aria-label="Kompressor-Verhältnis">
+      <output id="vol-comp-ratio-out" for="vol-comp-ratio">3:1</output>
+    </div>
+    <div class="vol-row vol-mini">
+      <span>Pegel</span>
+      <input id="vol-comp-out" type="range" min="-12" max="12" step="1" value="0" aria-label="Kompressor-Ausgangspegel in Dezibel">
+      <output id="vol-comp-out-out" for="vol-comp-out">0 dB</output>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="buddy-rm-dialog">
+  <div class="st-head">
+    <h2><span class="list-head"><span class="list-ico list-ico-buddy" aria-hidden="true"></span><span>Buddy entfernen</span></span></h2>
+    <button id="buddy-rm-close" class="st-close" type="button" aria-label="Schließen">✕</button>
+  </div>
+  <div class="buddy-rm-body">
+    <p id="buddy-rm-text"></p>
+    <div class="dlg-buttons">
+      <button class="btn" type="button" id="buddy-rm-cancel">Abbrechen</button>
+      <button class="btn primary" type="button" id="buddy-rm-go">Löschen</button>
+    </div>
   </div>
 </dialog>
 
 <dialog id="tg-dialog">
+  <div class="st-head">
+    <h2><span class="list-head"><span class="list-ico list-ico-tg" aria-hidden="true"></span><span>TG eingeben</span></span></h2>
+    <button id="tg-close" class="st-close" type="button" aria-label="Schließen">✕</button>
+  </div>
   <form id="tg-form" method="dialog" novalidate>
-    <h2>TG eingeben</h2>
     <input id="tg-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-label="Talkgroup-Nummer">
     <div id="tg-error" class="field-error"></div>
     <div class="dlg-buttons">
@@ -246,7 +294,7 @@
 
 <dialog id="fav-dialog" class="st-dialog">
   <div class="st-head">
-    <h2>★ Favoriten</h2>
+    <h2><span class="list-head"><span class="list-ico list-ico-buddy" aria-hidden="true"></span><span>Favoriten</span></span></h2>
     <button id="fav-close" class="st-close" type="button" aria-label="Schließen">✕</button>
   </div>
   <ul id="fav-list" class="fav-list"></ul>
@@ -255,7 +303,7 @@
 
 <dialog id="sstv-dialog" class="sstv-dialog">
   <div class="st-head">
-    <h2 id="sstv-dlg-title">Bild</h2>
+    <h2><span class="list-head"><span class="list-ico list-ico-sstv" aria-hidden="true"></span><span id="sstv-dlg-title">Bild</span></span></h2>
     <button id="sstv-dlg-close" class="st-close" type="button" aria-label="Schließen">✕</button>
   </div>
   <div class="sstv-dlg-stage" id="sstv-dlg-stage">
@@ -274,7 +322,7 @@
 
 <dialog id="st-dialog" class="st-dialog">
   <div class="st-head">
-    <h2 id="st-title">Stationen auf der TG</h2>
+    <h2><span class="list-head"><span class="list-ico list-ico-mon" aria-hidden="true"></span><span id="st-title">Stationen auf der TG</span></span></h2>
     <button id="st-close" class="st-close" type="button" aria-label="Schließen">✕</button>
   </div>
   <div class="st-scroll">

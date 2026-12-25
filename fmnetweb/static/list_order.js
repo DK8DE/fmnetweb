@@ -138,6 +138,14 @@
     return card && card.querySelector(BOX);
   }
 
+  function captureListScroll() {
+    return [...document.querySelectorAll(BOX)].map((box) => [box, box.scrollTop]);
+  }
+
+  function restoreListScroll(saved) {
+    for (const item of saved) item[0].scrollTop = item[1];
+  }
+
   function applyHeights(slots, heights) {
     const keys = ['row0', 'row0', 'row1', 'row1', 'foot'];
     slots.forEach((id, i) => {
@@ -222,6 +230,7 @@
     const host = app();
     if (!host) return;
     host.classList.remove('tablet-lists');
+    host.classList.remove('toolbar-stack');
     for (const id of IDS) {
       const card = document.getElementById(id) || host.querySelector('#' + id);
       if (card) card.classList.remove('list-tablet');
@@ -236,7 +245,20 @@
     const band = tabletBand();
     if (!band) return false;
     const nodes = [band, band.querySelector('.skin-ctrl-toolbar'), band.querySelector('.skin-ctrl-scan')];
-    return nodes.every((node) => !node || node.scrollWidth <= node.clientWidth + 2);
+    if (!nodes.every((node) => !node || node.scrollWidth <= node.clientWidth + 2)) return false;
+    // Die Tasten schrumpfen mit, die Zeile bleibt dann gleich breit.
+    // Abgeschnittene Beschriftung zählt deshalb als „passt nicht“.
+    const buttons = band.querySelectorAll('.skin-ctrl-toolbar .key, .skin-ctrl-toolbar .sstv-mini, .skin-ctrl-toolbar #band-scan');
+    for (const btn of buttons) {
+      if (btn.classList.contains('skin-k-scan-hidden')) continue;
+      if (btn.clientWidth < 1 || getComputedStyle(btn).display === 'none') continue;
+      if (btn.scrollWidth > btn.clientWidth + 1) return false;
+    }
+    const box = band.getBoundingClientRect();
+    const zoom = band.querySelector('.band-zoom');
+    if (!zoom) return true;
+    const z = zoom.getBoundingClientRect();
+    return z.width < 1 || (z.left >= box.left - 1 && z.right <= box.right + 1);
   }
 
   function hideTabletLists(slots, heights) {
@@ -252,7 +274,7 @@
 
   function placeTablet(picked, slots, heights) {
     const band = tabletBand();
-    if (!band || !picked.length || window.innerWidth < 760) {
+    if (!band || !picked.length) {
       if (hideTabletLists(slots, heights) && band) window.dispatchEvent(new Event('resize'));
       return;
     }
@@ -292,7 +314,12 @@
       const box = boxOf(card);
       if (box && picked.indexOf(id) >= 0) box.style.height = '';
     }
+    host.classList.remove('toolbar-stack');
     void host.offsetWidth;
+    if (!tabletToolbarFits()) {
+      host.classList.add('toolbar-stack');
+      void host.offsetWidth;
+    }
     if (!tabletToolbarFits()) {
       hideTabletLists(slots, heights);
     }
@@ -330,9 +357,20 @@
     let heights = loadHeights();
     let picked = loadTablet();
     let placing = false;
-    function syncPlace() {
+    let settleTimer = 0;
+    let toolbarWatched = false;
+    function watchToolbar() {
+      if (toolbarWatched) return;
+      const toolbar = document.querySelector('.skin-ctrl-toolbar');
+      if (!toolbar) return;
+      toolbarWatched = true;
+      new MutationObserver(() => syncPlace()).observe(toolbar, { childList: true, characterData: true, subtree: true });
+    }
+    function syncPlace(settled) {
       if (placing) return;
+      watchToolbar();
       placing = true;
+      const saved = captureListScroll();
       try {
         apply(slots);
         applyHeights(slots, heights);
@@ -340,11 +378,19 @@
         paintStars(picked);
       } finally {
         placing = false;
+        restoreListScroll(saved);
+        requestAnimationFrame(() => restoreListScroll(saved));
       }
+      if (settled) return;
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = 0;
+        syncPlace(true);
+      }, 180);
     }
     syncPlace();
     setTimeout(syncPlace, 0);
-    window.addEventListener('resize', syncPlace);
+    window.addEventListener('resize', () => syncPlace());
     const host = app();
     if (host) {
       let tabletKey = (host.classList.contains('tablet-on') ? '1' : '0') + (host.classList.contains('sstv-on') ? '1' : '0');

@@ -99,7 +99,7 @@
     }
     micCtx = new AudioContext();
     if (micCtx.audioWorklet) {
-      try { await micCtx.audioWorklet.addModule('/static/tx-dyn-worklet.js?v=eq2'); } catch (e) { /* Test ohne Gate */ }
+      try { await micCtx.audioWorklet.addModule('/static/tx-dyn-worklet.js?v=eq3'); } catch (e) { /* Test ohne Gate */ }
     }
     const src = micCtx.createMediaStreamSource(micStream);
     micGain = micCtx.createGain();
@@ -356,18 +356,42 @@
         if ($(id + '-blink')) $(id + '-blink').value = (map.blinks && map.blinks[key]) || 'off';
       }
     }
+    function uiLatchMode() {
+      try { return localStorage.getItem('fmnw-ptt-latch') === '1'; } catch (e) { return false; }
+    }
+    function setUiLatchMode(on) {
+      try { localStorage.setItem('fmnw-ptt-latch', on ? '1' : '0'); } catch (e) { /* ohne Speicher */ }
+    }
+    function applyLatchChecks(on) {
+      for (const [, id] of lines) {
+        const sel = $(id);
+        const latch = $(id + '-latch');
+        if (sel && latch && sel.value === 'ptt') latch.checked = !!on;
+      }
+    }
     function saveMap() {
       const map = api.readMap();
+      let pttCount = 0;
+      let latchOn = false;
       for (const [key, id] of lines) {
         const sel = $(id);
         const latch = $(id + '-latch');
         const dbl = $(id + '-double');
         if (!sel) continue;
+        const ptt = sel.value === 'ptt';
+        if (ptt) pttCount += 1;
+        if (ptt && latch && latch.checked) latchOn = true;
         map[key] = {
           action: sel.value,
-          latch: sel.value === 'ptt' && !!(latch && latch.checked),
+          latch: ptt && !!(latch && latch.checked),
           double: dbl ? dbl.value : 'off',
         };
+      }
+      if (pttCount) {
+        for (const [key] of lines) {
+          if (map[key] && map[key].action === 'ptt') map[key].latch = latchOn;
+        }
+        setUiLatchMode(latchOn);
       }
       map.outputs = map.outputs || {};
       map.blinks = map.blinks || {};
@@ -379,9 +403,24 @@
       paintMap();
     }
     paintMap();
+    try {
+      const stored = localStorage.getItem('fmnw-ptt-latch');
+      if (stored === '1' || stored === '0') {
+        applyLatchChecks(stored === '1');
+        saveMap();
+      }
+    } catch (e) { /* ohne Speicher */ }
     for (const [, id] of lines) {
-      if ($(id)) $(id).addEventListener('change', saveMap);
-      if ($(id + '-latch')) $(id + '-latch').addEventListener('change', saveMap);
+      if ($(id)) $(id).addEventListener('change', () => {
+        const sel = $(id);
+        const latch = $(id + '-latch');
+        if (sel && latch && sel.value === 'ptt') latch.checked = uiLatchMode();
+        saveMap();
+      });
+      if ($(id + '-latch')) $(id + '-latch').addEventListener('change', (ev) => {
+        applyLatchChecks(ev.target.checked);
+        saveMap();
+      });
       if ($(id + '-double')) $(id + '-double').addEventListener('change', saveMap);
     }
     for (const [, id] of outs) {
@@ -389,7 +428,7 @@
       if ($(id + '-blink')) $(id + '-blink').addEventListener('change', saveMap);
     }
     window.addEventListener('storage', (ev) => {
-      if (ev.key === api.LS_MAP || ev.key === 'fmnw-serial-latch') paintMap();
+      if (ev.key === api.LS_MAP || ev.key === 'fmnw-serial-latch' || ev.key === 'fmnw-ptt-latch') paintMap();
     });
     const dev = new api.SerialPtt({
       onChange: () => {

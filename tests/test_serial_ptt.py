@@ -214,7 +214,9 @@ def test_pages_load_serial_ptt():
     assert "SSTV aktiv" in settings and 'value="ptt">PTT' in settings
     assert settings.count('value="mute">Stummgeschaltet') == 6
     assert "mute: rxMutes.size > 0" in app
-    assert "serialLatchWant || (pttDown && !pttRefused)" in app
+    assert "ptt: !pttRefused && (pttDown || pttLatched || serialLatchWant || serialHold.size > 0)" in app
+    assert "serialApplyOutputs();" in app
+    assert "fmnw-ptt-latch" in devices and "applyLatchChecks" in devices
     assert "wantOutputs" in app and "serialApplyOutputs" in app
     assert "setSignals" in (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
     assert "HW-PTT über Serial" in settings
@@ -224,7 +226,7 @@ def test_pages_load_serial_ptt():
     assert "muteRx('serial'" in app
     assert "SERIAL_RECENT_S = 10" in app
     assert "Serielle Sendetaste" not in settings
-    assert "pttSource !== 'serial'" in app
+    assert "pttSource === 'serial'" in app
     assert "pressPtt('serial')" in app
     assert "serialPtt.autoConnect()" in app
     assert 'id="k-scan"' in page

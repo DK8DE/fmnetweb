@@ -491,9 +491,10 @@
 
   function plotSize() {
     const mobile = window.matchMedia('(max-width: 759px)').matches;
-    const size = mobile ? { scale: 63, wf: 75, row: 2 } : { scale: 74, wf: 124, row: 2 };
     const app = document.querySelector('main.app');
-    if (mobile || !app || !app.classList.contains('tablet-on') || app.classList.contains('sstv-on')) return size;
+    const tablet = !!(app && app.classList.contains('tablet-on') && !app.classList.contains('sstv-on'));
+    const size = mobile && !tablet ? { scale: 63, wf: 75, row: 2 } : { scale: 74, wf: 124, row: 2 };
+    if (!tablet) return size;
     const wrap = document.getElementById('band-wrap');
     if (!wrap) return size;
     const wf = Math.round(wrap.clientHeight - size.scale);
@@ -555,7 +556,7 @@
       const el = document.getElementById(id);
       if (el) keyBtns.push(el);
     }
-    // Reihenfolge: ◀ TG · Favoriten · TG Speicher · TG eingeben · TG ▶ · Suchlauf · Lautstärke · Monitor-TGs
+    // Reihenfolge: ◀ TG · Favoriten · TG Speicher · TG eingeben · TG ▶ · Suchlauf · Monitor-TGs · Lautstärke
     let after = null;
     for (const b of keyBtns) {
       if (!after) {
@@ -567,9 +568,9 @@
     }
     if (after) after.insertAdjacentElement('afterend', scan);
     else if (line.firstChild !== scan) line.insertBefore(scan, line.firstChild);
-    const volBtn = document.getElementById('k-vol');
-    if (volBtn) scan.insertAdjacentElement('afterend', volBtn);
     if (scanSeg) line.appendChild(scanSeg);
+    const volBtn = document.getElementById('k-vol');
+    if (volBtn) line.appendChild(volBtn);
     // #k-scan muss im DOM bleiben: app.js greift in render() darauf zu.
     // Entfernen würde SENDEN dauerhaft disabled lassen.
     const keysWrap = document.querySelector('.keys.skin-keys-toolbar');

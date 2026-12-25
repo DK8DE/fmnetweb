@@ -140,7 +140,7 @@ class TxEq {
     this.stages = [];
     if (!this.on) return;
     const bands = Array.isArray(src.bands) ? src.bands : [];
-    for (let i = 0; i < bands.length && i < 7; i++) {
+    for (let i = 0; i < bands.length && i < 5; i++) {
       const b = bands[i] || {};
       const db = eqClamp(b.db, 0, -15, 15);
       if (!db) continue;

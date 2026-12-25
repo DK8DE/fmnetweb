@@ -45,6 +45,9 @@
   let pttSent = false;
   let pttSentAt = 0;
   let pttRefused = false;   // Dienst hat „ptt on“ abgelehnt (notice.ptt_refused)
+  const LS_PTT_LATCH = 'fmnw-ptt-latch';
+  let pttLatchMode = false; // true: SENDEN rastet, false: gedrückt halten
+  let pttLatched = false;
 
   // RC-28: Drehknopf wählt eine Favoriten-TG vor, F-1 wechselt dorthin
   const RC_PREVIEW_MS = 4000;
@@ -259,8 +262,14 @@
     const key = JSON.stringify([list, switches, talks, notes]);
     if (key === buddyListKey) return;
     buddyListKey = key;
+    const scrollBox = box.closest('.buddy-box');
+    const scrollTop = scrollBox ? scrollBox.scrollTop : 0;
     box.textContent = '';
-    for (const call of list) {
+    // Sprechende Buddys stehen oben, die gespeicherte Reihenfolge bleibt darunter erhalten.
+    const ordered = [];
+    for (let i = 0; i < list.length; i++) if (talks[i]) ordered.push(list[i]);
+    for (let i = 0; i < list.length; i++) if (!talks[i]) ordered.push(list[i]);
+    for (const call of ordered) {
       const talk = buddyShown(call);
       const li = el('li', 'buddy-item' + (talk ? ' talk' : ''));
       const follow = switches.indexOf(call) >= 0;
@@ -305,6 +314,8 @@
         const go = call + ' spricht auf TG ' + talk.tg + ', antippen zum Wechseln';
         li.title = go;
         li.setAttribute('aria-label', go);
+        noteEl.title = go;
+        tgEl.title = go;
       }
       const rm = el('button', 'buddy-rm', '✕');
       rm.type = 'button';
@@ -316,6 +327,7 @@
       box.appendChild(li);
     }
     empty.classList.toggle('hidden', list.length > 0);
+    if (scrollBox) scrollBox.scrollTop = scrollTop;
   }
 
   // Hinweis „Buddy spricht auf TG …“ – antippen wechselt dorthin
@@ -578,7 +590,7 @@
         renderActive();
         renderBuddyBar();
         renderBuddyList();
-        renderMonitor();
+        paintMonitorLeds();
         serialApplyOutputs();
         emit('active', activeItems);
         break;
@@ -847,7 +859,7 @@
   function renderTgStations(msg) {
     const items = Array.isArray(msg.items) ? msg.items : [];
     const nm = tgName(msg.tg);
-    $('st-title').textContent = '👁 ' + items.length + ' Station' + (items.length === 1 ? '' : 'en') +
+    $('st-title').textContent = items.length + ' Station' + (items.length === 1 ? '' : 'en') +
       ' auf TG ' + msg.tg + (nm ? ' ' + nm : '');
     if (msg.known === false) $('st-title').textContent = 'Stationen auf TG ' + msg.tg;
     $('st-here-title').textContent = 'Auf dieser TG eingestellt: ' + items.length;
@@ -1049,15 +1061,45 @@
       b.title = label;
       b.setAttribute('aria-label', label);
     }
+    orderMonitorRows();
+  }
+  function orderMonitorRows() {
+    const ul = $('monitor');
+    if (!ul || !st || !Array.isArray(st.monitor)) return;
+    const rank = new Map();
+    st.monitor.forEach((tg, i) => rank.set(Number(tg), i));
+    const items = [...ul.children];
+    const next = items.slice().sort((a, b) => {
+      const ta = Number((a.querySelector('button.mon-row[data-tg]') || { dataset: {} }).dataset.tg);
+      const tb = Number((b.querySelector('button.mon-row[data-tg]') || { dataset: {} }).dataset.tg);
+      const aa = monitorTalking(ta) ? 0 : 1;
+      const bb = monitorTalking(tb) ? 0 : 1;
+      if (aa !== bb) return aa - bb;
+      return (rank.has(ta) ? rank.get(ta) : 999) - (rank.has(tb) ? rank.get(tb) : 999);
+    });
+    let same = next.length === items.length;
+    if (same) {
+      for (let i = 0; i < next.length; i++) {
+        if (next[i] !== items[i]) { same = false; break; }
+      }
+    }
+    if (same) return;
+    const scrollTop = ul.scrollTop;
+    for (const li of next) ul.appendChild(li);
+    ul.scrollTop = scrollTop;
   }
   function renderMonitor() {
     const mon = st && Array.isArray(st.monitor) ? st.monitor : [];
     const monLabel = document.querySelector('#mon-sum .mon-sum-text');
     if (monLabel) monLabel.textContent = 'Monitor';
     const ul = $('monitor');
+    const scrollTop = ul.scrollTop;
     ul.textContent = '';
     const cur = st ? st.tg : null;
-    for (const tg of mon) {
+    const ordered = [];
+    for (const tg of mon) if (monitorTalking(tg)) ordered.push(tg);
+    for (const tg of mon) if (!monitorTalking(tg)) ordered.push(tg);
+    for (const tg of ordered) {
       const li = el('li');
       const b = el('button', 'mon-row');
       b.type = 'button';
@@ -1072,6 +1114,7 @@
       ul.appendChild(li);
     }
     paintMonitorLeds();
+    ul.scrollTop = scrollTop;
     const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
     $('favs').textContent = favs.length ? 'Favoriten (◀ TG ▶): ' + favs.join(' · ') : 'Keine Favoriten eingestellt.';
   }
@@ -1374,7 +1417,7 @@
         updateMute();
         if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
         await ctx.audioWorklet.addModule('/static/rx-worklet.js');
-        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=eq2');
+        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=eq3');
         gain = ctx.createGain();
         gain.gain.value = rxGain();
         if (sinkMode === 'element') {
@@ -1481,12 +1524,17 @@
     pttSent = false;
     pttRefused = false;
     flushRx();   // Halbduplex: gepufferten Empfang sofort verwerfen
+    serialApplyOutputs();
     render();
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
     const ok = await ensureMic();
     if (!pttDown || pttSource !== source) return;   // inzwischen losgelassen
     if (!ok || !wsOpen) {
       pttDown = false;
+      if (source === 'latch' || source === 'serial') {
+        pttLatched = false;
+        serialLatchWant = false;
+      }
       render();
       return;
     }
@@ -1499,14 +1547,97 @@
     render();
   }
 
+  function pttLatchedNow() {
+    return pttLatched || serialLatchWant || pttSource === 'latch';
+  }
+
+  function serialLines() {
+    const api = window.FMNW_SERIAL;
+    return api && api.LINES ? api.LINES : ['clearToSend', 'dataSetReady', 'dataCarrierDetect', 'ringIndicator'];
+  }
+
+  function serialAnyPttLatch() {
+    const map = serialMap();
+    if (!map) return false;
+    return serialLines().some((k) => map[k] && map[k].action === 'ptt' && map[k].latch);
+  }
+
+  function syncSerialPttLatch(on) {
+    const api = window.FMNW_SERIAL;
+    if (!api || typeof api.readMap !== 'function' || typeof api.writeMap !== 'function') return;
+    const map = api.readMap();
+    let changed = false;
+    for (const k of serialLines()) {
+      if (!map[k] || map[k].action !== 'ptt') continue;
+      if (!!map[k].latch !== !!on) {
+        map[k].latch = !!on;
+        changed = true;
+      }
+    }
+    if (changed) api.writeMap(map);
+  }
+
+  function readPttLatchMode() {
+    let stored = null;
+    try { stored = localStorage.getItem(LS_PTT_LATCH); } catch (e) { stored = null; }
+    if (stored === '1' || stored === '0') return stored === '1';
+    return serialAnyPttLatch();
+  }
+
+  function paintPttMode() {
+    const mode = $('ptt-mode');
+    const hint = $('ptt-hint');
+    const holdHint = 'gedrückt halten · am PC: Leertaste';
+    const latchHint = 'antippen zum Senden · nochmal antippen beendet';
+    if (mode) {
+      mode.textContent = pttLatchMode ? 'Rasten' : 'Tasten';
+      mode.setAttribute('aria-pressed', pttLatchMode ? 'true' : 'false');
+      mode.title = pttLatchMode
+        ? 'Rasten: antippen sendet, nochmal antippen beendet'
+        : 'Tasten: gedrückt halten zum Senden';
+    }
+    if (hint) hint.textContent = pttLatchMode ? latchHint : holdHint;
+    const ptt = $('ptt');
+    if (ptt) ptt.title = pttLatchMode ? latchHint : holdHint;
+  }
+
+  function setPttLatchMode(on) {
+    pttLatchMode = !!on;
+    try { localStorage.setItem(LS_PTT_LATCH, pttLatchMode ? '1' : '0'); } catch (e) { /* ohne Speicher */ }
+    syncSerialPttLatch(pttLatchMode);
+    if (!pttLatchMode && pttLatchedNow()) releasePtt();
+    paintPttMode();
+    serialApplyOutputs();
+  }
+
+  function toggleLatchedPtt(source) {
+    if (pttLatchedNow()) {
+      releasePtt();
+      return;
+    }
+    if (pttDown) {
+      pttLatched = true;
+      serialLatchWant = true;
+      render();
+      return;
+    }
+    pttLatched = true;
+    serialLatchWant = true;
+    if (source === 'serial') trySerialPtt();
+    else pressPtt(source || 'latch');
+  }
+
   function releasePtt() {
-    if (!pttDown) return;
+    if (!pttDown && !pttLatched && !serialLatchWant) return;
     pttDown = false;
+    pttLatched = false;
+    serialLatchWant = false;
     pttSource = '';
     if (txNode) txNode.port.postMessage({ active: false });
     if (pttSent) send({ cmd: 'ptt', on: false });
     pttSent = false;
     pttRefused = false;
+    serialApplyOutputs();
     render();
   }
 
@@ -1522,19 +1653,40 @@
 
   function setupPtt() {
     const ptt = $('ptt');
+    pttLatchMode = readPttLatchMode();
+    try { localStorage.setItem(LS_PTT_LATCH, pttLatchMode ? '1' : '0'); } catch (e) { /* ohne Speicher */ }
+    syncSerialPttLatch(pttLatchMode);
+    paintPttMode();
+    const mode = $('ptt-mode');
+    if (mode) {
+      mode.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      mode.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPttLatchMode(!pttLatchMode);
+      });
+    }
     ptt.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
+      if (pttLatchedNow() || pttLatchMode) {
+        toggleLatchedPtt('latch');
+        return;
+      }
       try { ptt.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
       pressPtt('pointer');
     });
-    const up = () => { if (pttSource === 'pointer') releasePtt(); };
+    const up = () => { if (!pttLatchMode && !pttLatchedNow() && pttSource === 'pointer') releasePtt(); };
     ptt.addEventListener('pointerup', up);
     ptt.addEventListener('pointercancel', up);
     ptt.addEventListener('lostpointercapture', up);
     ptt.addEventListener('pointerleave', (e) => {
       // Mit Pointer-Capture kommt pointerleave erst nach dem Loslassen;
       // ohne Capture beendet das Wegrutschen des Fingers die Sendung.
+      if (pttLatchMode) return;
       if (!ptt.hasPointerCapture || !ptt.hasPointerCapture(e.pointerId)) up();
     });
     ptt.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1543,28 +1695,31 @@
     document.addEventListener('keydown', (e) => {
       if (!isSpace(e) || isTyping(e.target)) return;
       e.preventDefault();
-      if (!e.repeat) pressPtt('key');
+      if (e.repeat) return;
+      if (pttLatchedNow() || pttLatchMode) toggleLatchedPtt('latch');
+      else pressPtt('key');
     });
     document.addEventListener('keyup', (e) => {
       if (!isSpace(e)) return;
       // Eine per Leertaste gestartete Sendung endet bei jedem Loslassen,
       // egal wo der Fokus inzwischen ist (z. B. offener TG-Dialog).
-      if (pttSource === 'key') {
+      if (!pttLatchMode && !pttLatchedNow() && pttSource === 'key') {
         e.preventDefault();
         releasePtt();
         return;
       }
       if (!isTyping(e.target)) e.preventDefault();
     });
-    // Fensterwechsel beendet Maus-/Tasten-Sendungen (das Loslassen käme nicht an);
-    // RC-28 und die serielle Taste melden das Loslassen selbst.
+    // Fensterwechsel beendet gehaltene Maus-/Tasten-Sendungen (das Loslassen käme nicht an).
+    // Eingerastetes Senden, RC-28 und die serielle Taste bleiben.
     window.addEventListener('blur', () => {
-      if (pttSource !== 'rc28' && pttSource !== 'serial') releasePtt();
+      if (pttLatchedNow() || pttSource === 'rc28' || pttSource === 'serial') return;
+      releasePtt();
     });
     window.addEventListener('pagehide', releasePtt);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        releasePtt();
+        if (!pttLatchedNow()) releasePtt();
       } else {
         applyTxEq();
         applyTxDyn();
@@ -1618,6 +1773,37 @@
   }
 
   // --- Tasten und Dialog ---------------------------------------------------
+  let buddyRemoveCall = '';
+  function askBuddyRemove(call) {
+    const dlg = $('buddy-rm-dialog');
+    buddyRemoveCall = call || '';
+    if (!buddyRemoveCall) return;
+    const text = buddyRemoveCall + ' aus der Buddy-Liste löschen?';
+    if ($('buddy-rm-text')) $('buddy-rm-text').textContent = text;
+    if (!dlg || typeof dlg.showModal !== 'function') {
+      if (window.confirm(text)) send({ cmd: 'buddy_remove', call: buddyRemoveCall });
+      buddyRemoveCall = '';
+      return;
+    }
+    dlg.showModal();
+    if ($('buddy-rm-cancel')) $('buddy-rm-cancel').focus();
+  }
+  function setupBuddyRemove() {
+    const dlg = $('buddy-rm-dialog');
+    if (!dlg) return;
+    const close = () => {
+      buddyRemoveCall = '';
+      if (dlg.open) dlg.close();
+    };
+    if ($('buddy-rm-cancel')) $('buddy-rm-cancel').addEventListener('click', close);
+    if ($('buddy-rm-close')) $('buddy-rm-close').addEventListener('click', close);
+    if ($('buddy-rm-go')) $('buddy-rm-go').addEventListener('click', () => {
+      const call = buddyRemoveCall;
+      close();
+      if (call) send({ cmd: 'buddy_remove', call: call });
+    });
+    dlg.addEventListener('close', () => { buddyRemoveCall = ''; });
+  }
   function openTgDialog() {
     const dlg = $('tg-dialog');
     if (typeof dlg.showModal !== 'function') {
@@ -1646,6 +1832,7 @@
     $('k-scan').addEventListener('click', () =>
       send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) }));
     setupVolDialog();
+    setupBuddyRemove();
     $('k-enter').addEventListener('click', openTgDialog);
     $('eye').addEventListener('click', () => { clearTimeout(hoverOpenT); openStations(false); });
     setupEyeHover();
@@ -1663,6 +1850,7 @@
       $('tg-dialog').close();
     });
     $('tg-cancel').addEventListener('click', () => $('tg-dialog').close());
+    $('tg-close').addEventListener('click', () => $('tg-dialog').close());
     $('active').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-tg]');
       if (b) send({ cmd: 'select_tg', tg: Number(b.dataset.tg) });
@@ -1697,6 +1885,89 @@
     mic.value = String(micPct);
     $('vol-rx-out').textContent = rxPct + ' %';
     $('vol-mic-out').textContent = micPct + ' %';
+    paintVolTx();
+  }
+
+  let volEqView = null;
+  function paintVolTx() {
+    const eqApi = window.FMNW_TXEQ;
+    const dynApi = window.FMNW_TXDYN;
+    if (eqApi && $('vol-eq')) {
+      const before = eqApi.readCookie();
+      const p = eqApi.forTransmit ? eqApi.forTransmit(before) : before;
+      if (eqApi.writeCookie && p.on !== before.on) eqApi.writeCookie(p);
+      $('vol-eq').checked = !!p.on;
+      if (volEqView) volEqView.set(p);
+    }
+    if (dynApi && $('vol-gate')) {
+      const p = dynApi.readCookie();
+      $('vol-gate').checked = !!p.gate;
+      $('vol-comp').checked = !!p.comp;
+      $('vol-gate-db').value = String(p.gateDb);
+      $('vol-gate-ms').value = String(p.gateMs);
+      $('vol-comp-db').value = String(p.compDb);
+      $('vol-comp-ratio').value = String(p.ratio);
+      $('vol-comp-out').value = String(p.outDb);
+      $('vol-gate-db-out').textContent = p.gateDb + ' dB';
+      $('vol-gate-ms-out').textContent = p.gateMs + ' ms';
+      $('vol-comp-db-out').textContent = p.compDb + ' dB';
+      $('vol-comp-ratio-out').textContent = p.ratio + ':1';
+      $('vol-comp-out-out').textContent = p.outDb + ' dB';
+    }
+  }
+
+  function readVolDyn() {
+    const api = window.FMNW_TXDYN;
+    const raw = {
+      gate: !!($('vol-gate') && $('vol-gate').checked),
+      gateDb: $('vol-gate-db') ? Number($('vol-gate-db').value) : -45,
+      gateMs: $('vol-gate-ms') ? Number($('vol-gate-ms').value) : 2,
+      comp: !!($('vol-comp') && $('vol-comp').checked),
+      compDb: $('vol-comp-db') ? Number($('vol-comp-db').value) : -18,
+      ratio: $('vol-comp-ratio') ? Number($('vol-comp-ratio').value) : 3,
+      outDb: $('vol-comp-out') ? Number($('vol-comp-out').value) : 0,
+    };
+    return api ? api.normalize(raw) : raw;
+  }
+
+  function saveVolDyn() {
+    const api = window.FMNW_TXDYN;
+    if (!api) return;
+    const next = readVolDyn();
+    api.writeCookie(next);
+    paintVolTx();
+    applyTxDyn();
+  }
+
+  function setupVolTx() {
+    const eqApi = window.FMNW_TXEQ;
+    const canvas = $('vol-eq-view');
+    const box = $('vol-eq');
+    if (eqApi && canvas && box && !volEqView) {
+      volEqView = eqApi.mount(canvas, (prefs) => {
+        const next = eqApi.normalize(prefs);
+        next.on = eqApi.shaped(next) ? true : !!box.checked;
+        if (next.on) box.checked = true;
+        eqApi.writeCookie(next);
+        applyTxEq();
+      });
+      box.addEventListener('change', () => {
+        const next = volEqView ? volEqView.prefs() : eqApi.readCookie();
+        next.on = !!box.checked;
+        if (eqApi.forTransmit) eqApi.forTransmit(next);
+        eqApi.writeCookie(next);
+        if (volEqView) volEqView.set(next);
+        applyTxEq();
+      });
+    }
+    if ($('vol-gate') && $('vol-comp')) {
+      $('vol-gate').addEventListener('change', saveVolDyn);
+      $('vol-comp').addEventListener('change', saveVolDyn);
+      for (const id of ['vol-gate-db', 'vol-gate-ms', 'vol-comp-db', 'vol-comp-ratio', 'vol-comp-out']) {
+        if ($(id)) $(id).addEventListener('input', saveVolDyn);
+      }
+    }
+    paintVolTx();
   }
 
   function applyVolSlider(kind, raw) {
@@ -1716,10 +1987,12 @@
     const btn = $('k-vol');
     const dlg = $('vol-dialog');
     if (!btn || !dlg) return;
+    setupVolTx();
     btn.addEventListener('click', () => {
       paintVolDialog();
       if (typeof dlg.showModal === 'function') dlg.showModal();
       else dlg.setAttribute('open', '');
+      if (volEqView) volEqView.redraw();
       // Mikrofon nur für die Pegelanzeige, gesendet wird dabei nichts.
       ensureMic();
     });
@@ -1775,18 +2048,53 @@
 
   // --- Layout --------------------------------------------------------------
   function setupLayout() {
-    // Mobil zuerst eingeklappt, am PC aufgeklappt. Alle Listen bleiben einklappbar.
+    // Mobil zuerst eingeklappt, am PC aufgeklappt. Am Handy und am PC bleiben
+    // die Listen einklappbar. In der Tablet-Ansicht stehen sie links und rechts
+    // und bleiben offen, damit ein Klick auf die Kopfzeile den Inhalt nicht nimmt.
     const mq = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
     const lists = ['hist', 'active-card', 'lh', 'mon', 'buddy-card'].map((id) => $(id)).filter((el) => el && el.tagName === 'DETAILS');
+    const host = document.querySelector('main.app');
+    const sideFixed = (list) => !!(host && host.classList.contains('tablet-on') && list.classList.contains('list-tablet'));
     const apply = () => {
-      const open = !!(mq && mq.matches);
-      for (const list of lists) list.open = open;
+      const tablet = !!(host && host.classList.contains('tablet-on'));
+      const open = tablet || !!(mq && mq.matches);
+      for (const list of lists) list.open = sideFixed(list) || open;
     };
     if (mq) {
       if (typeof mq.addEventListener === 'function') mq.addEventListener('change', apply);
       else if (typeof mq.addListener === 'function') mq.addListener(apply);
     }
     apply();
+    if (host) {
+      let tabletKey = host.classList.contains('tablet-on') ? '1' : '0';
+      new MutationObserver(() => {
+        const next = host.classList.contains('tablet-on') ? '1' : '0';
+        if (next === tabletKey) return;
+        tabletKey = next;
+        apply();
+      }).observe(host, { attributes: true, attributeFilter: ['class'] });
+    }
+    for (const list of lists) {
+      const sum = list.querySelector(':scope > summary');
+      if (!sum) continue;
+      list.addEventListener('toggle', () => {
+        if (sideFixed(list) && !list.open) list.open = true;
+      });
+      sum.addEventListener('click', (ev) => {
+        if (!sideFixed(list)) return;
+        if (ev.target instanceof Element && ev.target.closest('button')) return;
+        ev.preventDefault();
+      });
+      sum.addEventListener('keydown', (ev) => {
+        if (!sideFixed(list)) return;
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        if (ev.target instanceof Element && ev.target.closest('button')) return;
+        ev.preventDefault();
+      });
+      new MutationObserver(() => {
+        if (sideFixed(list)) list.open = true;
+      }).observe(list, { attributes: true, attributeFilter: ['class'] });
+    }
     // Hinweise per Tippen schließen
     $('notice').addEventListener('click', () => $('notice').classList.add('hidden'));
     $('mic-error').addEventListener('click', () => showMicError(false));
@@ -1976,19 +2284,13 @@
   }
 
   function serialToggleLatch() {
-    if (serialLatchWant) {
-      serialLatchWant = false;
-      serialNotice = '';
-      if (!serialHold.size && pttSource === 'serial') releasePtt();
-      return;
-    }
-    serialLatchWant = true;
-    trySerialPtt();
+    serialNotice = '';
+    toggleLatchedPtt('serial');
   }
 
   function serialApplyAction(line, cfg, down, asDouble) {
     const action = asDouble ? (cfg.double || 'off') : cfg.action;
-    const latch = action === 'ptt' && (asDouble || cfg.latch);
+    const latch = action === 'ptt' && (asDouble || cfg.latch || pttLatchMode);
     if (action === 'ptt' && latch) {
       if (down) serialToggleLatch();
       return;
@@ -2065,7 +2367,7 @@
       timer: setTimeout(() => {
         delete serialTap[line];
         const nowCfg = serialCfg(line);
-        if (nowCfg.action === 'ptt' && !nowCfg.latch && !serialDown.has(line)) return;
+        if (nowCfg.action === 'ptt' && !nowCfg.latch && !pttLatchMode && !serialDown.has(line)) return;
         serialApplyAction(line, nowCfg, true, false);
       }, SERIAL_DBL_MS),
     };
@@ -2131,7 +2433,7 @@
       own: st && st.callsign ? st.callsign : '',
       sstv: sstvTalking(),
       mute: rxMutes.size > 0,
-      ptt: serialLatchWant || (pttDown && !pttRefused),
+      ptt: !pttRefused && (pttDown || pttLatched || serialLatchWant || serialHold.size > 0),
     };
     const restBlink = serialPttRestBlink();
     const want = {};
@@ -2163,16 +2465,26 @@
       if (pttSource === 'serial') releasePtt();
     });
     window.addEventListener('storage', (ev) => {
+      if (ev.key === LS_PTT_LATCH) {
+        const on = ev.newValue === '1';
+        if (on !== pttLatchMode) setPttLatchMode(on);
+        return;
+      }
       if (ev.key !== api.LS_MAP && ev.key !== 'fmnw-serial-latch') return;
       const map = serialMap();
       if (map) {
         for (const line of Array.from(serialHold)) {
-          if (!map[line] || map[line].action !== 'ptt' || map[line].latch) serialHold.delete(line);
+          if (!map[line] || map[line].action !== 'ptt' || map[line].latch || pttLatchMode) serialHold.delete(line);
         }
-        const anyLatch = api.LINES.some((k) => map[k] && map[k].action === 'ptt' && map[k].latch);
-        if (!anyLatch) serialLatchWant = false;
+        const anyLatch = serialAnyPttLatch();
+        if (anyLatch !== pttLatchMode) {
+          pttLatchMode = anyLatch;
+          try { localStorage.setItem(LS_PTT_LATCH, pttLatchMode ? '1' : '0'); } catch (e) { /* ohne Speicher */ }
+          paintPttMode();
+        }
+        if (!anyLatch && !pttLatchMode) serialLatchWant = false;
       }
-      if (!serialWantsTx() && pttSource === 'serial') releasePtt();
+      if (!serialWantsTx() && (pttSource === 'serial' || pttLatchedNow()) && !serialHold.size) releasePtt();
       serialApplyOutputs();
     });
     window.addEventListener('pagehide', () => { serialClearTaps(); if (serialPtt) serialPtt.close(); });
@@ -2207,20 +2519,23 @@
     }
     const b = e.target.closest('.buddy-rm');
     if (b && b.dataset.call) {
-      send({ cmd: 'buddy_remove', call: b.dataset.call });
+      askBuddyRemove(b.dataset.call);
       return;
     }
-    const edit = e.target.closest('.buddy-name-btn, .buddy-note, .buddy-name-edit');
-    if (edit) {
-      const row = edit.closest('.buddy-item');
-      const call = (edit.dataset && edit.dataset.call) || (row && row.querySelector('.buddy-call')
+    const row = e.target.closest('.buddy-item');
+    const talkTg = row && row.dataset.tg ? Number(row.dataset.tg) : 0;
+    const edit = e.target.closest('.buddy-name-btn, .buddy-name-edit');
+    const note = e.target.closest('.buddy-note');
+    // Spricht der Buddy, wechselt ein Tipp auf die Zeile wie in der Monitor-Tabelle.
+    // Den Namen ändert dann nur der Knopf „Name“.
+    if (edit || (note && !talkTg)) {
+      const src = edit || note;
+      const call = (src.dataset && src.dataset.call) || (row && row.querySelector('.buddy-call')
         ? row.querySelector('.buddy-call').textContent : '');
       if (row && call) startBuddyNameEdit(row, call);
       return;
     }
-    const row = e.target.closest('.buddy-item');
-    const tg = row && row.dataset.tg ? Number(row.dataset.tg) : 0;
-    if (tg) send({ cmd: 'select_tg', tg: tg });
+    if (talkTg && !(st && st.tg === talkTg)) send({ cmd: 'select_tg', tg: talkTg });
   });
   setupAudioUnlock();
   setupDevices();

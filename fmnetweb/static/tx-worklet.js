@@ -6,7 +6,7 @@
  * Hauptthread {active:true} gemeldet hat. 48 kHz läuft als Polyphase 3:1,
  * andere Raten als gebrochene FIR-Umrechnung.
  * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}.
- * Der 7-Band-EQ kommt als {type:'eq', on, bands}.
+ * Der 5-Band-EQ kommt als {type:'eq', on, bands}.
  * Gate und Kompressor kommen als {type:'dyn', gate, gateDb, comp, compDb, ratio, outDb}. */
 'use strict';
 
@@ -327,7 +327,7 @@ class TxEq {
     this.stages = [];
     if (!this.on) return;
     const bands = Array.isArray(src.bands) ? src.bands : [];
-    for (let i = 0; i < bands.length && i < 7; i++) {
+    for (let i = 0; i < bands.length && i < 5; i++) {
       const b = bands[i] || {};
       const db = eqClamp(b.db, 0, -15, 15);
       if (!db) continue;

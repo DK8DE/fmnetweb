@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
-/* 7-Band-EQ für den Sendeton. Werte liegen im Cookie dieses Browsers. */
+/* 5-Band-EQ für den Sendeton. Werte liegen im Cookie dieses Browsers. */
 'use strict';
 (function (root) {
   const COOKIE = 'fmnw-txeq';
   const MAX_AGE = 31536000;
-  const BANDS = 7;
+  const BANDS = 5;
+  const OLD_BANDS = 7;
   const HZ_MIN = 60, HZ_MAX = 7000;
   const DB_MIN = -15, DB_MAX = 15;
   const Q_MIN = 0.3, Q_MAX = 8;
-  const DEF_HZ = [120, 250, 500, 1000, 2000, 3500, 6000];
+  const DEF_HZ = [150, 400, 1000, 2500, 5500];
+  const OLD_HZ = [120, 250, 500, 1000, 2000, 3500, 6000];
   const DEF_Q = 1.4;
 
   function defaults() {
@@ -26,13 +28,39 @@
     return step && step < 1 ? Math.round(clipped * 10) / 10 : clipped;
   }
 
-  function normalizeBand(src, index) {
+  function normalizeBand(src, index, fallbackHz) {
     const it = src && typeof src === 'object' ? src : {};
+    const fallback = fallbackHz == null ? DEF_HZ[index] : fallbackHz;
     return {
-      hz: Math.round(clampNum(it.hz, DEF_HZ[index], HZ_MIN, HZ_MAX, 1)),
+      hz: Math.round(clampNum(it.hz, fallback, HZ_MIN, HZ_MAX, 1)),
       db: clampNum(it.db, 0, DB_MIN, DB_MAX, 0.5),
       q: clampNum(it.q, DEF_Q, Q_MIN, Q_MAX, 0.1),
     };
+  }
+
+  function responseOfBands(bands, hz, fs) {
+    const rate = fs || 48000;
+    let sum = 0;
+    for (let i = 0; i < bands.length; i++) {
+      const b = bands[i];
+      if (!b || !b.db) continue;
+      sum += magDb(makePeak(rate, b.hz, b.db, b.q), rate, hz);
+    }
+    return sum;
+  }
+
+  // Eine bisherige 7-Band-Kurve bleibt hörbar ähnlich, die fünf Punkte sitzen aber gröber.
+  function fitFive(oldBands) {
+    const bands = defaults().bands;
+    const targets = [];
+    for (let i = 0; i < BANDS; i++) targets.push(responseOfBands(oldBands, bands[i].hz, 48000));
+    for (let pass = 0; pass < 8; pass++) {
+      for (let i = 0; i < BANDS; i++) {
+        const have = responseOfBands(bands, bands[i].hz, 48000);
+        bands[i].db = clampNum(bands[i].db + (targets[i] - have), 0, DB_MIN, DB_MAX, 0.5);
+      }
+    }
+    return bands;
   }
 
   function normalize(prefs) {
@@ -40,6 +68,12 @@
     const src = prefs || {};
     out.on = src.on === true;
     const list = Array.isArray(src.bands) ? src.bands : [];
+    if (list.length >= OLD_BANDS) {
+      const old = [];
+      for (let i = 0; i < OLD_BANDS; i++) old.push(normalizeBand(list[i], i, OLD_HZ[i]));
+      out.bands = fitFive(old);
+      return out;
+    }
     for (let i = 0; i < BANDS; i++) out.bands[i] = normalizeBand(list[i], i);
     return out;
   }
@@ -93,13 +127,14 @@
     try { text = decodeURIComponent(text); } catch (e) { /* unverändert */ }
     const parts = text.split('_');
     if (parts[0] === 'e1' || parts[0] === 'e0') out.on = parts[0] === 'e1';
-    for (let i = 0; i < BANDS; i++) {
-      const bit = parts[i + 1];
-      if (!bit) continue;
+    const bands = [];
+    for (let i = 1; i < parts.length; i++) {
+      const bit = parts[i];
+      if (!bit || bit.indexOf(':') < 0) continue;
       const n = bit.split(':');
-      out.bands[i] = normalizeBand({ hz: n[0], db: n[1], q: n[2] }, i);
+      bands.push({ hz: n[0], db: n[1], q: n[2] });
     }
-    return normalize(out);
+    return normalize({ on: out.on, bands: bands });
   }
 
   function cookieValue(header) {
@@ -123,8 +158,25 @@
     return line;
   }
 
+  function cookieBandCount(raw) {
+    if (!raw) return 0;
+    let text = String(raw);
+    try { text = decodeURIComponent(text); } catch (e) { /* unverändert */ }
+    const parts = text.split('_');
+    let n = 0;
+    for (let i = 1; i < parts.length; i++) {
+      if (parts[i] && parts[i].indexOf(':') > 0) n++;
+    }
+    return n;
+  }
+
   function readCookie() {
-    try { return readFrom(root.document && root.document.cookie); } catch (e) { return defaults(); }
+    try {
+      const raw = cookieValue(root.document && root.document.cookie);
+      const prefs = parse(raw);
+      if (cookieBandCount(raw) >= OLD_BANDS) writeCookie(prefs);
+      return prefs;
+    } catch (e) { return defaults(); }
   }
 
   function writeCookie(prefs) {

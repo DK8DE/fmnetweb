@@ -1704,11 +1704,20 @@ def test_index_volume_dialog_has_level_meters():
     assert 'id="vol-rx"' in dialog
     assert 'id="vol-mic"' in dialog
     assert dialog.index('id="vol-mic"') < dialog.index('id="vol-rx-meter"') < dialog.index('id="vol-mic-meter"')
+    assert dialog.index('id="vol-mic-meter"') < dialog.index('id="vol-eq"') < dialog.index('id="vol-eq-view"')
+    assert dialog.index('id="vol-eq-view"') < dialog.index('id="vol-gate"') < dialog.index('id="vol-comp"')
+    assert 'id="vol-gate-db"' in dialog and 'id="vol-gate-ms"' in dialog
+    assert 'id="vol-comp-db"' in dialog and 'id="vol-comp-ratio"' in dialog and 'id="vol-comp-out"' in dialog
+    assert "Noise Gate" in dialog and "Kompressor" in dialog
+    assert "Audioeinstellungen" not in dialog
+    assert "vol-settings" not in dialog
     assert 'aria-label="Empfangspegel"' in dialog
     assert 'aria-label="Mikrofonpegel"' in dialog
     app = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
     assert "paintVolMeters()" in app
     assert "ensureMic();" in app[app.index("function setupVolDialog"):app.index("function savedVol")]
+    assert "setupVolTx()" in app
+    assert "volEqView.redraw()" in app
 
 
 def test_index_has_sstv_gallery_lightbox():
@@ -2103,6 +2112,93 @@ def test_index_keeps_scan_and_sstv_dot():
     assert 'id="k-scan"' in html
     assert 'id="sstv-dot"' in html
     assert 'id="k-fav-add"' in html
+
+
+def test_ptt_has_latch_switch():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "fmnetweb/static"
+    html = (root / "index.html").read_text(encoding="utf-8")
+    app = (root / "app.js").read_text(encoding="utf-8")
+    assert 'id="ptt-mode"' in html
+    assert html.index('id="ptt"') < html.index('id="ptt-mode"')
+    assert "fmnw-ptt-latch" in app and "toggleLatchedPtt" in app
+    assert "syncSerialPttLatch" in app and "serialAnyPttLatch" in app
+    assert "pttLatchMode" in app and "cfg.latch || pttLatchMode" in app
+    assert 'id="k-scan"' in html and 'id="sstv-dot"' in html
+
+
+def test_tablet_lists_stack_toolbar_before_hiding():
+    root = Path(__file__).resolve().parent.parent / "fmnetweb/static"
+    css = (root / "style.css").read_text(encoding="utf-8")
+    js = (root / "list_order.js").read_text(encoding="utf-8")
+    layout = (root / "layout.js").read_text(encoding="utf-8")
+    assert "toolbar-stack" in css and "toolbar-stack" in js
+    assert "host.classList.add('toolbar-stack')" in js
+    assert "btn.scrollWidth > btn.clientWidth + 1" in js
+    assert "syncPlace(true)" in js and "band-zoom" in js
+    assert "captureListScroll" in js and "restoreListScroll(saved)" in js
+    assert "min-width: 150px" in css
+    assert "@container buddy (max-width: 240px)" in css
+    assert "details.list-tablet::details-content" in css
+    app = (root / "app.js").read_text(encoding="utf-8")
+    assert "sideFixed" in app
+    assert "list-tablet" in app
+    assert ".app.tablet-on .list-tablet > summary" in css
+    assert "toolbar-stack .band-card.band-wide .band-line:has(#scan-src-mon) #band-scan" in css
+    assert "grid-column: 3 / 7" in css
+    assert "toolbar-stack .band-card.band-wide .skin-ctrl-toolbar #k-vol" in css
+    assert "grid-column: 11 / 13" in css
+    assert "line.appendChild(volBtn)" in layout
+    html = (root / "index.html").read_text(encoding="utf-8")
+    assert html.index('id="k-next"') < html.index('id="k-vol"')
+    assert 'class="list-ico list-ico-vol"' in html
+    assert 'id="st-title"' in html and 'id="tg-close"' in html
+    assert ".st-head" in css and "background: var(--row-own)" in css
+    assert "overflow-y: auto" in css
+    assert "window.innerWidth < 760" not in js
+    assert "const tablet = !!(app && app.classList.contains('tablet-on')" in layout
+    app = (root / "app.js").read_text(encoding="utf-8")
+    assert "const open = tablet || !!(mq && mq.matches);" in app
+    assert "host.classList.contains('tablet-on')" in app
+    html = (root / "index.html").read_text(encoding="utf-8")
+    assert 'id="k-scan"' in html and 'id="sstv-dot"' in html
+
+
+def test_talking_buddy_row_switches_tg():
+    js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
+    start = js.index("$('buddy-items').addEventListener('click'")
+    block = js[start:js.index("setupAudioUnlock();")]
+    assert "buddy-name-btn, .buddy-name-edit" in block
+    assert "askBuddyRemove(b.dataset.call)" in block
+    assert "buddy_remove" not in block
+    assert "note && !talkTg" in block
+    assert "select_tg" in block
+    html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    dialog = html[html.index('id="buddy-rm-dialog"'):html.index('id="tg-dialog"')]
+    assert "Löschen" in dialog and "Abbrechen" in dialog
+    assert 'id="buddy-rm-go"' in dialog and 'id="buddy-rm-cancel"' in dialog
+    assert "st.tg === talkTg" in block
+    assert 'id="k-scan"' in (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+
+
+def test_active_monitor_and_buddy_rows_stay_on_top():
+    js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
+    buddy = js[js.index("function renderBuddyList"):js.index("function renderBuddyBar")]
+    assert "if (talks[i]) ordered.push(list[i])" in buddy
+    assert "if (!talks[i]) ordered.push(list[i])" in buddy
+    assert "scrollBox.scrollTop = scrollTop" in buddy
+    mon = js[js.index("function orderMonitorRows"):js.index("function renderLastheard")]
+    assert "monitorTalking(ta)" in mon
+    assert "rank.get(ta)" in mon
+    assert "ul.appendChild(li)" in mon
+    assert "ul.scrollTop = scrollTop" in mon
+    active = js[js.index("case 'active':"):js.index("case 'tglist':")]
+    assert "paintMonitorLeds();" in active
+    assert "renderMonitor();" not in active
+    order = (Path(__file__).resolve().parent.parent / "fmnetweb/static/list_order.js").read_text(encoding="utf-8")
+    assert "captureListScroll" in order and "restoreListScroll(saved)" in order
+    assert 'id="k-scan"' in (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
+    assert 'id="sstv-dot"' in (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
 
 
 def test_mic_opens_only_for_ptt():

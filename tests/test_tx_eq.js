@@ -1,4 +1,4 @@
-/* 7-Band-EQ, Cookie und Sendekette. */
+/* 5-Band-EQ, Cookie und Sendekette. */
 'use strict';
 
 const fs = require('fs');
@@ -35,7 +35,7 @@ function run(proc, input) {
 function bandsWith(hz, db, q) {
   const p = eq.defaults();
   p.on = true;
-  p.bands[3] = { hz: hz, db: db, q: q || 1.4 };
+  p.bands[2] = { hz: hz, db: db, q: q || 1.4 };
   return p;
 }
 
@@ -49,8 +49,13 @@ if (storedOff.on || !eq.shaped(storedOff) || !eq.forTransmit(storedOff).on) {
 const laterOff = eq.forTransmit(storedOff);
 if (laterOff.on) fail('nach dem Einschalten muss das Häkchen den EQ wieder ausschalten können');
 if (eq.forTransmit(missing).on) fail('flache Kurve darf den EQ nicht einschalten');
-if (missing.bands.length !== 7 || missing.bands[3].hz !== 1000 || missing.bands[3].db !== 0) {
+if (missing.bands.length !== 5 || missing.bands[2].hz !== 1000 || missing.bands[2].db !== 0) {
   fail('fehlendes Cookie muss die flachen Vorgaben behalten');
+}
+const oldSeven = eq.parse('e1_60:-8.5:1.4_164:-4:1.4_355:5.5:1.1_897:6.5:1.4_1628:5:1.4_3485:-2.5:1.4_5937:-8.5:1.4');
+if (!oldSeven.on || oldSeven.bands.length !== 5) fail('7-Band-Cookie muss auf 5 Bänder kommen');
+if (!(oldSeven.bands[0].db < 0 && oldSeven.bands[2].db > 0 && oldSeven.bands[4].db < 0)) {
+  fail('übernommene Kurve muss Tiefen und Höhen senken und die Mitte anheben');
 }
 
 const written = eq.cookieLine(bandsWith(1000, 6, 2), true);
@@ -60,7 +65,7 @@ if (written.indexOf('Path=/') < 0 || written.indexOf('SameSite=Lax') < 0 || writ
 }
 if (written.indexOf('HttpOnly') >= 0) fail('Cookie darf nicht HttpOnly sein');
 const round = eq.readFrom('other=1; ' + written.split(';')[0] + '; x=2');
-if (!round.on || round.bands[3].hz !== 1000 || round.bands[3].db !== 6 || round.bands[3].q !== 2) {
+if (!round.on || round.bands[2].hz !== 1000 || round.bands[2].db !== 6 || round.bands[2].q !== 2) {
   fail('Cookie-Runde liefert andere Werte');
 }
 const bad = eq.parse('unsinn');

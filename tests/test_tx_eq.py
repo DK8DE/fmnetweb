@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)
-"""7-Band-EQ für den Sendeton (Node)."""
+"""5-Band-EQ für den Sendeton (Node)."""
 import shutil
 import subprocess
 from pathlib import Path
