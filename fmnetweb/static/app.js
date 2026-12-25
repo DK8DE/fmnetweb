@@ -585,6 +585,7 @@
         }
         render();
         serialApplyOutputs();
+        serialFlushAfterSstv();
         break;
       case 'active':
         activeItems = Array.isArray(msg.items) ? msg.items : [];
@@ -2423,6 +2424,59 @@
     toggleLatchedPtt('serial');
   }
 
+  let serialAfterSstv = null;
+  let serialAfterSstvTimer = 0;
+
+  function serialFlushAfterSstv() {
+    if (!serialAfterSstv) return;
+    if (st && st.sstv && st.sstv.in_session) return;
+    const run = serialAfterSstv;
+    serialAfterSstv = null;
+    if (serialAfterSstvTimer) clearTimeout(serialAfterSstvTimer);
+    serialAfterSstvTimer = 0;
+    run();
+  }
+
+  function serialRunAfterSstv(run) {
+    const sstv = window.FMNW_SSTV;
+    if (!(sstv && sstv.viewOn && typeof sstv.setView === 'function')) {
+      run();
+      return;
+    }
+    serialAfterSstv = run;
+    sstv.setView(false);
+    if (serialAfterSstvTimer) clearTimeout(serialAfterSstvTimer);
+    serialAfterSstvTimer = setTimeout(() => {
+      serialAfterSstvTimer = 0;
+      if (!serialAfterSstv) return;
+      const run = serialAfterSstv;
+      serialAfterSstv = null;
+      run();
+    }, 800);
+  }
+
+  function serialRunRadioAction(action) {
+    if (action === 'scan') {
+      send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) });
+    } else if (action === 'next') {
+      serialNextTg();
+    } else if (action === 'favnext') {
+      send({ cmd: 'tg_step', dir: 1 });
+    } else if (action === 'favprev') {
+      send({ cmd: 'tg_step', dir: -1 });
+    } else if (action === 'favactive') {
+      serialCycleTg(activeFavoriteTgs(), 'Keine aktive Favoriten-TG in den letzten 10 Sekunden');
+    } else if (action === 'buddy') {
+      serialCycleTg(recentBuddyTgs(false), 'Kein aktiver Buddy in den letzten 10 Sekunden');
+    } else if (action === 'buddy2') {
+      serialCycleTg(recentBuddyTgs(true), 'Kein Buddy mit zwei Sternen in den letzten 10 Sekunden');
+    } else if (action === 'home') {
+      serialHomeTg();
+    } else if (action === 'back') {
+      serialBackTg();
+    }
+  }
+
   function serialApplyAction(line, cfg, down, asDouble) {
     const action = asDouble ? (cfg.double || 'off') : cfg.action;
     const latch = action === 'ptt' && (asDouble || cfg.latch || pttLatchMode);
@@ -2442,25 +2496,13 @@
       return;
     }
     if (!down) return;
-    if (action === 'scan') {
-      send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) });
-    } else if (action === 'next') {
-      serialNextTg();
-    } else if (action === 'favnext') {
-      send({ cmd: 'tg_step', dir: 1 });
-    } else if (action === 'favprev') {
-      send({ cmd: 'tg_step', dir: -1 });
-    } else if (action === 'favactive') {
-      serialCycleTg(activeFavoriteTgs(), 'Keine aktive Favoriten-TG in den letzten 10 Sekunden');
-    } else if (action === 'buddy') {
-      serialCycleTg(recentBuddyTgs(false), 'Kein aktiver Buddy in den letzten 10 Sekunden');
-    } else if (action === 'buddy2') {
-      serialCycleTg(recentBuddyTgs(true), 'Kein Buddy mit zwei Sternen in den letzten 10 Sekunden');
-    } else if (action === 'home') {
-      serialHomeTg();
-    } else if (action === 'back') {
-      serialBackTg();
-    } else if (action === 'mute') {
+    if (action === 'scan' || action === 'next' || action === 'favnext' || action === 'favprev'
+        || action === 'favactive' || action === 'buddy' || action === 'buddy2'
+        || action === 'home' || action === 'back') {
+      serialRunAfterSstv(() => serialRunRadioAction(action));
+      return;
+    }
+    if (action === 'mute') {
       const on = !rxMutes.has('serial');
       FMNW.muteRx('serial', on);
       showNotice(on ? 'Empfang stumm' : 'Empfang wieder an');
