@@ -97,6 +97,18 @@ body.skin-settings .field .help {
   color: var(--skin-muted);
   line-height: 1.35;
 }
+body.skin-settings .serial-dd-btn,
+body.skin-settings .serial-dd-menu,
+body.skin-settings .serial-tip {
+  background: var(--skin-btn);
+  color: var(--skin-text);
+  border-color: var(--skin-line);
+}
+body.skin-settings .serial-dd-item:hover,
+body.skin-settings .serial-dd-item:focus,
+body.skin-settings .serial-dd-item[aria-selected="true"] {
+  background: var(--skin-hover);
+}
 body.skin-settings .field input,
 body.skin-settings .field select,
 body.skin-settings #skin_id {

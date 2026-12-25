@@ -114,8 +114,8 @@ def test_output_map_defaults_off_and_keeps_chosen_signal():
         "outputs: {dataTerminalReady: 'buddy2', requestToSend: 'sstv', txd: 'ptt', extra: 'nope'},"
         "blinks: {dataTerminalReady: 'monitor', requestToSend: 'ptt', txd: 'jump', extra: 'nope'}"
         "});"
-        "const bad = s.writeMap({outputs: {dataTerminalReady: 'scan', requestToSend: 'monitor', txd: 'scan'},"
-        " blinks: {dataTerminalReady: 'scan', requestToSend: 'buddy', txd: 'scan'}});"
+            "const bad = s.writeMap({outputs: {dataTerminalReady: 'nope', requestToSend: 'monitor', txd: 'nope'},"
+            " blinks: {dataTerminalReady: 'nope', requestToSend: 'buddy', txd: 'nope'}});"
         "const kept = s.writeMap({outputs: {dataTerminalReady: 'buddy'}});"
         "console.log(JSON.stringify([d.outputs, d.blinks, w.outputs, w.blinks, w.clearToSend, bad.outputs, bad.blinks, kept.blinks]));"
     )
@@ -147,11 +147,16 @@ def test_signal_on_matches_buddy_monitor_and_jump():
         "s.signalOn('off', star), s.signalOn('buddy', {active: [{tg: 1, call: 'DK8DE-L'}], buddies: ['DK8DE'], own: 'DK8DE'}),"
         "s.signalOn('sstv', {sstv: true}), s.signalOn('sstv', {sstv: false}), s.signalOn('sstv', star),"
         "s.signalOn('ptt', {ptt: true}), s.signalOn('ptt', {ptt: false}), s.signalOn('ptt', star),"
-        "s.signalOn('mute', {mute: true}), s.signalOn('mute', {mute: false}), s.signalOn('mute', star)"
+        "s.signalOn('mute', {mute: true}), s.signalOn('mute', {mute: false}), s.signalOn('mute', star),"
+        "s.signalOn('buddyhold', {buddyhold: true}), s.signalOn('scanhold', {scanhold: true}),"
+        "s.signalOn('sstvtx', {sstvtx: true}), s.signalOn('sstvmute', {sstvmute: true}),"
+        "s.signalOn('micmute', {micmute: true}), s.signalOn('rx', {rx: true}),"
+        "s.signalOn('link', {link: true}), s.signalOn('scan', {scan: true}),"
+        "s.signalOn('scan', star)"
         "]));"
     )
     assert r == [True, False, True, False, True, True, True, True, False, False, True, False, False, True, False, False,
-                 True, False, False]
+                 True, False, False, True, True, True, True, True, True, True, True, False]
 
 
 def test_led_mode_priority():
@@ -209,9 +214,12 @@ def test_pages_load_serial_ptt():
     assert "Vorherige TG" in settings and "Buddy mit zwei Sternen" in settings
     assert "Lautstärke lauter" in settings and "Lautstärke leiser" in settings
     assert "SSTV-Töne stumm" in settings
-    assert settings.count('value="micmute"') == 8 and settings.count('value="favactive"') == 8
+    assert settings.count('value="micmute"') == 14 and settings.count('value="favactive"') == 8
     assert "serialMicMute" in app and "serialHomeTg" in app and "serialBackTg" in app
     assert "Buddy spricht" in settings and "Sofort-Wechsel aktiv" in settings
+    assert "Buddy-Nachlauf" in settings and "Suchlauf hält auf einer TG" in settings
+    assert "Eigenes SSTV wird gesendet" in settings and "Funknetz verbunden" in settings
+    assert "setupSerialTips" in devices and "serial-tip" in devices
     assert "SSTV aktiv" in settings and 'value="ptt">PTT' in settings
     assert settings.count('value="mute">Stummgeschaltet') == 6
     assert "mute: rxMutes.size > 0" in app

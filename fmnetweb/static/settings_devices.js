@@ -300,6 +300,165 @@
     dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   }
 
+  const KEY_TIPS = {
+    off: 'Diese Taste löst nichts aus.',
+    ptt: 'Sendet, solange die Taste gedrückt ist. Mit Einrasten schaltet ein Druck zwischen Dauersenden und Aus.',
+    scan: 'Schaltet den Suchlauf ein oder aus.',
+    next: 'Wechselt auf die nächste TG, auf der gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat.',
+    favnext: 'Geht zur nächsten Favoriten-TG, wie die Taste TG ▶.',
+    favprev: 'Geht zur vorherigen Favoriten-TG, wie die Taste ◀ TG.',
+    favactive: 'Geht zur nächsten Favoriten-TG, auf der gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat.',
+    buddy: 'Wechselt auf die TG, auf der ein Buddy aus der Liste spricht oder vor weniger als 10 Sekunden gesprochen hat.',
+    buddy2: 'Wie der nächste aktive Buddy, aber nur Buddies mit zwei Sternen.',
+    home: 'Wechselt auf die eingestellte Standard-Talkgroup.',
+    back: 'Wechselt auf die TG, die zuletzt gewählt war.',
+    mute: 'Schaltet den Empfang stumm oder wieder an.',
+    micmute: 'Schaltet nur das eigene Mikrofon stumm. Der Empfang bleibt an.',
+    sstvmute: 'Schaltet nur die SSTV-Töne stumm. Sprache bleibt hörbar.',
+    volup: 'Erhöht die Empfangslautstärke um 5 Prozent.',
+    voldown: 'Verringert die Empfangslautstärke um 5 Prozent.',
+  };
+  const LED_TIPS = {
+    off: 'Diese LED bleibt aus.',
+    ptt: 'Leuchtet, solange du sendest oder die Sendetaste eingerastet ist. Beim Dauerlicht blinkt sie in den letzten 15 Sekunden der Sendezeit.',
+    buddy: 'Leuchtet, solange ein Rufzeichen aus der Buddy-Liste spricht.',
+    buddy2: 'Leuchtet, solange ein Buddy mit zwei Sternen spricht.',
+    monitor: 'Leuchtet, solange auf einer Monitor-TG jemand spricht.',
+    jump: 'Leuchtet, solange auf einer Favoriten-TG mit Sofort jemand spricht.',
+    sstv: 'Leuchtet, solange auf TG 26599 oder 265990 jemand anderes sendet.',
+    mute: 'Leuchtet, solange der Empfang stumm ist.',
+    buddyhold: 'Leuchtet, solange ein Buddy spricht, und danach noch etwa 5 Sekunden.',
+    scanhold: 'Leuchtet, solange der Suchlauf auf einer gefundenen TG stehen bleibt.',
+    sstvtx: 'Leuchtet, solange diese Seite ein SSTV-Bild sendet.',
+    sstvmute: 'Leuchtet, solange die SSTV-Töne stumm sind.',
+    micmute: 'Leuchtet, solange das eigene Mikrofon stumm ist.',
+    rx: 'Leuchtet, solange auf der eingestellten TG jemand anderes spricht.',
+    link: 'Leuchtet, solange die Verbindung zum Funknetz steht.',
+    scan: 'Leuchtet, solange der Suchlauf eingeschaltet ist.',
+  };
+  let syncSerialDrops = function () {};
+
+  function ledSelect(sel) {
+    const id = sel && sel.id ? sel.id : '';
+    return id.indexOf('serial-dtr') === 0 || id.indexOf('serial-rts') === 0 || id.indexOf('serial-txd') === 0;
+  }
+
+  function setupSerialTips() {
+    const box = $('serial-ptt');
+    if (!box) return;
+    let tip = $('serial-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'serial-tip';
+      tip.className = 'serial-tip';
+      tip.hidden = true;
+      document.body.appendChild(tip);
+    }
+    function hideTip() { tip.hidden = true; }
+    function showTip(text, anchor) {
+      if (!text || !anchor) { hideTip(); return; }
+      tip.textContent = text;
+      tip.hidden = false;
+      const r = anchor.getBoundingClientRect();
+      const tw = tip.offsetWidth;
+      const th = tip.offsetHeight;
+      let left = r.right + 8;
+      let top = r.top;
+      if (left + tw > window.innerWidth - 8) left = Math.max(8, r.left - tw - 8);
+      if (top + th > window.innerHeight - 8) top = Math.max(8, window.innerHeight - th - 8);
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+    }
+    function closeMenus(except) {
+      box.querySelectorAll('.serial-dd.open').forEach((dd) => {
+        if (dd === except) return;
+        dd.classList.remove('open');
+        const btn = dd.querySelector('.serial-dd-btn');
+        const menu = dd.querySelector('.serial-dd-menu');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+        if (menu) menu.hidden = true;
+      });
+      hideTip();
+    }
+    function syncOne(sel) {
+      const dd = sel.closest('.serial-dd');
+      const btn = dd && dd.querySelector('.serial-dd-btn');
+      const opt = sel.options[sel.selectedIndex];
+      if (btn) btn.textContent = opt ? opt.textContent : '';
+    }
+    syncSerialDrops = function () {
+      box.querySelectorAll('select').forEach(syncOne);
+    };
+    box.querySelectorAll('select').forEach((sel) => {
+      if (sel.closest('.serial-dd')) return;
+      const tips = ledSelect(sel) ? LED_TIPS : KEY_TIPS;
+      for (const opt of sel.options) {
+        if (tips[opt.value]) opt.title = tips[opt.value];
+      }
+      const dd = document.createElement('div');
+      dd.className = 'serial-dd';
+      sel.parentNode.insertBefore(dd, sel);
+      dd.appendChild(sel);
+      sel.classList.add('serial-dd-native');
+      sel.tabIndex = -1;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'serial-dd-btn';
+      btn.setAttribute('aria-haspopup', 'listbox');
+      btn.setAttribute('aria-expanded', 'false');
+      const menu = document.createElement('div');
+      menu.className = 'serial-dd-menu';
+      menu.setAttribute('role', 'listbox');
+      menu.hidden = true;
+      dd.appendChild(btn);
+      dd.appendChild(menu);
+      function fill() {
+        menu.textContent = '';
+        for (const opt of sel.options) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'serial-dd-item';
+          item.setAttribute('role', 'option');
+          item.dataset.value = opt.value;
+          item.textContent = opt.textContent;
+          item.setAttribute('aria-selected', opt.value === sel.value ? 'true' : 'false');
+          item.addEventListener('mouseenter', () => showTip(opt.title, item));
+          item.addEventListener('focus', () => showTip(opt.title, item));
+          item.addEventListener('mouseleave', hideTip);
+          item.addEventListener('click', () => {
+            if (sel.value !== opt.value) {
+              sel.value = opt.value;
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            closeMenus();
+            btn.focus();
+          });
+          menu.appendChild(item);
+        }
+      }
+      btn.addEventListener('click', () => {
+        const open = !dd.classList.contains('open');
+        closeMenus(open ? dd : null);
+        if (!open) return;
+        fill();
+        dd.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+        menu.hidden = false;
+      });
+      syncOne(sel);
+    });
+    document.addEventListener('click', (ev) => {
+      if (!ev.target.closest('.serial-dd')) closeMenus();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') closeMenus();
+    });
+    window.addEventListener('scroll', hideTip, true);
+    const refresh = () => syncSerialDrops();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(refresh, 0));
+    else setTimeout(refresh, 0);
+  }
+
   function setupSerialPtt() {
     const box = $('serial-ptt');
     const api = window.FMNW_SERIAL;
@@ -368,6 +527,7 @@
         if ($(id)) $(id).value = (map.outputs && map.outputs[key]) || 'off';
         if ($(id + '-blink')) $(id + '-blink').value = (map.blinks && map.blinks[key]) || 'off';
       }
+      syncSerialDrops();
     }
     function uiLatchMode() {
       try { return localStorage.getItem('fmnw-ptt-latch') === '1'; } catch (e) { return false; }
@@ -415,6 +575,7 @@
       api.writeMap(map);
       paintMap();
     }
+    setupSerialTips();
     paintMap();
     try {
       const stored = localStorage.getItem('fmnw-ptt-latch');

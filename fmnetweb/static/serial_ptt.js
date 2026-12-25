@@ -6,7 +6,8 @@
   const LINES = ['clearToSend', 'dataSetReady', 'dataCarrierDetect', 'ringIndicator'];
   const ACTIONS = ['off', 'ptt', 'scan', 'next', 'favnext', 'favprev', 'favactive', 'buddy', 'buddy2', 'home', 'back', 'mute', 'micmute', 'sstvmute', 'volup', 'voldown'];
   const OUTS = ['dataTerminalReady', 'requestToSend', 'txd'];
-  const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv', 'mute'];
+  const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv', 'mute',
+    'buddyhold', 'scanhold', 'sstvtx', 'sstvmute', 'micmute', 'rx', 'link', 'scan'];
   const BLINK_MS = 250;
   const LS = 'fmnw-serial-ptt';
   const LS_OFF = 'fmnw-serial-ptt-off';
@@ -170,6 +171,14 @@
     if (action === 'sstv') return !!src.sstv;
     if (action === 'mute') return !!src.mute;
     if (action === 'ptt') return !!src.ptt;
+    if (action === 'buddyhold') return !!src.buddyhold;
+    if (action === 'scanhold') return !!src.scanhold;
+    if (action === 'sstvtx') return !!src.sstvtx;
+    if (action === 'sstvmute') return !!src.sstvmute;
+    if (action === 'micmute') return !!src.micmute;
+    if (action === 'rx') return !!src.rx;
+    if (action === 'link') return !!src.link;
+    if (action === 'scan') return !!src.scan;
     return false;
   }
 

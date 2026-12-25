@@ -828,6 +828,76 @@ html[data-skin] body.skin-settings .field label.serial-name.serial-on {
 .serial-led-row { display: flex; align-items: flex-end; gap: 8px; }
 .serial-led-pick { flex: 1; min-width: 0; }
 .serial-led-pick select { width: 100%; }
+.serial-dd { position: relative; flex: 1; min-width: 0; }
+.serial-dd-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.serial-dd-btn {
+  position: relative;
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 28px 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  text-align: left;
+  cursor: pointer;
+}
+.serial-dd-btn::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  margin-top: -2px;
+}
+.serial-dd-menu {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  top: calc(100% + 2px);
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .28);
+}
+.serial-dd-item {
+  display: block;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.serial-dd-item:hover,
+.serial-dd-item:focus,
+.serial-dd-item[aria-selected="true"] {
+  background: var(--btn, var(--panel));
+}
+.serial-tip {
+  position: fixed;
+  z-index: 80;
+  max-width: 16em;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .28);
+}
 .serial-led-test {
   flex: 0 0 42px;
   width: 42px;

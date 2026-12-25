@@ -440,6 +440,7 @@
     releasePtt: () => { if (pttDown) releasePtt(); },
     customTgNames: noteCustomTgNames,
     sstvView: false,      // SSTV-Ansicht offen: Mikrofon-PTT gesperrt
+    sstvTx: false,        // eigene SSTV-Sendung läuft
     // Empfangston stumm schalten (key: Grund); Lautstärke-Regler bleibt unberührt
     muteRx(key, on) {
       const had = rxMutes.has(key);
@@ -2424,16 +2425,31 @@
     const map = serialMap();
     const outs = map && map.outputs ? map.outputs : {};
     const blinks = map && map.blinks ? map.blinks : {};
+    const own = st && st.callsign ? st.callsign : '';
+    const buddies = st && Array.isArray(st.buddies) ? st.buddies : [];
+    let buddyhold = false;
+    for (const call of buddies) {
+      if (buddyShown(call)) { buddyhold = true; break; }
+    }
+    const talker = st && st.talker && st.talker.call ? String(st.talker.call) : '';
     const info = {
       active: activeItems,
-      buddies: st && Array.isArray(st.buddies) ? st.buddies : [],
+      buddies: buddies,
       buddySwitch: st && Array.isArray(st.buddy_switch) ? st.buddy_switch : [],
       monitor: st && Array.isArray(st.monitor) ? st.monitor : [],
       favoriteSwitch: st && Array.isArray(st.favorite_switch) ? st.favorite_switch : [],
-      own: st && st.callsign ? st.callsign : '',
+      own: own,
       sstv: sstvTalking(),
       mute: rxMutes.size > 0,
       ptt: !pttRefused && (pttDown || pttLatched || serialLatchWant || serialHold.size > 0),
+      buddyhold: buddyhold,
+      scanhold: !!(st && st.scan && st.scan.holding_tg !== null && st.scan.holding_tg !== undefined),
+      sstvtx: !!(FMNW.sstvTx && txConfirmed()),
+      sstvmute: rxMutes.has('sstv'),
+      micmute: micMuted,
+      rx: !!(talker && (!own || baseCall(talker) !== baseCall(own))),
+      link: !!(wsOpen && st && st.state === 'verbunden' && st.link !== false),
+      scan: !!(st && st.scan && st.scan.enabled),
     };
     const restBlink = serialPttRestBlink();
     const want = {};

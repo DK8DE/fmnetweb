@@ -494,6 +494,7 @@
     $('sstv-text').disabled = on;
     for (const id of Object.values(DRM_FIELDS)) $(id).disabled = on;
     if (!on) $('sstv-tx-bar').style.width = '0';
+    if (window.FMNW) window.FMNW.sstvTx = !!on;
   }
 
   async function wakeLock() {
