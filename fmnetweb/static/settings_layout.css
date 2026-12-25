@@ -75,9 +75,21 @@ body.skin-settings .skin-settings-card {
   margin: 0 0 12px;
   box-sizing: border-box;
 }
-body.skin-settings .skin-settings-card h2.section {
+body.skin-settings .skin-settings-card h2.section,
+body.skin-settings .net-wifi-title {
+  display: flex;
+  align-items: center;
   margin: 0 0 10px;
   color: var(--skin-muted);
+}
+body.skin-settings .skin-settings-card .list-ico,
+body.skin-settings .net-wifi-title .list-ico,
+body.skin-settings details.expert summary .list-ico {
+  color: var(--skin-accent);
+}
+body.skin-settings details.expert summary {
+  display: flex;
+  align-items: center;
 }
 body.skin-settings .field { margin-bottom: 10px; }
 body.skin-settings .field label { color: var(--skin-text); }
@@ -99,6 +111,17 @@ body.skin-settings #skin_id:focus {
   outline: 2px solid var(--skin-accent);
   outline-offset: 1px;
 }
+html[data-skin] body.skin-settings .field input[type="range"] {
+  min-height: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-skin] body.skin-settings .field:has(> .vol) { margin-bottom: 6px; }
+html[data-skin] body.skin-settings .field:has(> .vol) > label { margin-bottom: 0; }
+html[data-skin] body.skin-settings .field .vol { padding: 0; gap: 8px; }
 body.skin-settings .btn {
   background: var(--skin-btn);
   color: var(--skin-text);
@@ -130,21 +153,29 @@ body.skin-settings .skin-settings-actions {
   position: sticky;
   bottom: 0;
   z-index: 5;
-  display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
   gap: 8px;
   margin-top: 4px;
   padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
   background: var(--skin-bg);
 }
 body.skin-settings .skin-settings-actions .result {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
   margin: 0;
+  text-align: center;
 }
-body.skin-settings .skin-settings-actions .btn { margin: 0; }
+body.skin-settings .skin-settings-actions .btn {
+  margin: 0;
+  flex: 0 1 240px;
+  width: min(100%, 240px);
+  text-align: center;
+}
 #echo { touch-action: none; user-select: none; -webkit-user-select: none; }
 #echo.tx { background: #a33; color: #fff; }
 @media (max-width: 759px) {
   body.skin-settings .skin-settings-grid { grid-template-columns: 1fr; }
-  body.skin-settings .skin-settings-actions { grid-template-columns: 1fr; }
+  body.skin-settings .skin-settings-actions .btn { width: min(100%, 240px); }
 }

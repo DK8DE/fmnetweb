@@ -1619,6 +1619,16 @@ def test_settings_has_network():
         assert 'id="%s"' % ident in html
     assert html.index('class="expert"') < html.index('id="network"')
     assert 'id="save"' not in html
+    assert 'id="serial-info"' in html and 'id="serial-info-dialog"' in html
+    serial = html[html.index('id="serial-ptt"'):html.index('Station (Anzeige im Dashboard)')]
+    assert "Einrasten gilt nur bei PTT" not in serial
+    dialog = html[html.index('id="serial-info-dialog"'):html.index('id="power-dialog"')]
+    assert "Einrasten gilt nur bei PTT" in dialog
+    assert "LED über 1 kΩ" in dialog
+    assert "USB-Seriell-Adapter am PC anschließen" in dialog
+    assert "serial-info-body" in dialog
+    css = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings_layout.css").read_text(encoding="utf-8")
+    assert "justify-content: center" in css
     js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings.js").read_text(encoding="utf-8")
     assert "queueSave" in js and "a.back" in js and "blur" in js
     assert "echotest=1" not in js
@@ -1639,6 +1649,14 @@ def test_settings_has_network():
     assert html.index('id="lang-pick"') < html.index('>APRS<')
     assert 'id="skin_title"' not in html
     assert html.count('>Weboberfläche<') == 1
+    for icon in ("list-ico-sys", "list-ico-ref", "list-ico-tg", "list-ico-op", "list-ico-vol",
+                 "list-ico-rc", "list-ico-serial", "list-ico-station", "list-ico-web", "list-ico-aprs",
+                 "list-ico-api", "list-ico-net", "list-ico-wifi", "list-ico-sstv", "list-ico-about",
+                 "list-ico-expert"):
+        assert icon in html
+    assert "list-ico-upd" in layout
+    css = (Path(__file__).resolve().parent.parent / "fmnetweb/static/style.css").read_text(encoding="utf-8")
+    assert ".list-ico-sys" in css and ".list-ico-expert" in css and "background: currentColor" in css
 
 
 def test_settings_has_sstv_cleanup():
@@ -2002,6 +2020,9 @@ async def test_audio_processing_defaults_on_and_saved(env):
     assert 'id="mic-echo" type="checkbox" checked' in html
     assert 'id="mic-ns" type="checkbox" checked' in html
     assert 'id="mic-agc" type="checkbox" checked' in html
+    assert html.index('id="mic-sel"') < html.index('id="mic-vol"') < html.index('id="spk-sel"') < html.index('id="vol"') < html.index('id="tx-eq"')
+    css = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings_layout.css").read_text(encoding="utf-8")
+    assert 'input[type="range"]' in css and "height: 22px" in css
     assert "/static/audio_prefs.js" in html
     index = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
     assert index.index("/static/audio_prefs.js") < index.index("/static/app.js")

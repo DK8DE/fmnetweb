@@ -24,7 +24,8 @@
   };
 
   function keyOf(el) {
-    return String(el && el.textContent || '').trim().toLowerCase();
+    const label = el && el.querySelector('.list-head > span:last-child');
+    return String((label || el) && (label || el).textContent || '').trim().toLowerCase();
   }
 
   function card(nodes, wide) {
@@ -134,7 +135,7 @@
         updateCard.className = 'skin-settings-card skin-settings-wide';
         const title = document.createElement('h2');
         title.className = 'section';
-        title.textContent = (window.FMNW_LANG === 'en') ? 'Update' : 'Update';
+        title.innerHTML = '<span class="list-head"><span class="list-ico list-ico-upd" aria-hidden="true"></span><span>Update</span></span>';
         updateCard.appendChild(title);
         updateCard.appendChild(update);
         about.parentNode.insertBefore(updateCard, about);

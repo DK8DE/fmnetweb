@@ -18,7 +18,7 @@
 <div id="general" class="result bad" role="alert"></div>
 
 <section id="sysmon" class="sysmon" aria-labelledby="sysmon_title">
-  <h2 class="section" id="sysmon_title">Systemüberwachung</h2>
+  <h2 class="section" id="sysmon_title"><span class="list-head"><span class="list-ico list-ico-sys" aria-hidden="true"></span><span>Systemüberwachung</span></span></h2>
   <div class="sysmon-grid">
     <div class="sysmon-block">
       <div class="sysmon-head"><span>CPU-Belastung</span><strong id="sys-cpu">–</strong></div>
@@ -39,7 +39,7 @@
 </section>
 
 <form id="form" novalidate autocomplete="off">
-  <h2 class="section">Reflektor</h2>
+  <h2 class="section"><span class="list-head"><span class="list-ico list-ico-ref" aria-hidden="true"></span><span>Reflektor</span></span></h2>
   <div class="field">
     <label for="server1">Server 1</label>
     <input id="server1" name="server1" type="text" autocapitalize="off" spellcheck="false">
@@ -67,7 +67,7 @@
     <div class="field-error" data-for="auth_key"></div>
   </div>
 
-  <h2 class="section">Sprechgruppen</h2>
+  <h2 class="section"><span class="list-head"><span class="list-ico list-ico-tg" aria-hidden="true"></span><span>Sprechgruppen</span></span></h2>
   <div class="field">
     <label for="default_tg">Standard-TG</label>
     <input id="default_tg" name="default_tg" type="text" inputmode="numeric">
@@ -92,7 +92,7 @@
     <div class="field-error" data-for="buddies"></div>
   </div>
 
-  <h2 class="section">Betrieb</h2>
+  <h2 class="section"><span class="list-head"><span class="list-ico list-ico-op" aria-hidden="true"></span><span>Betrieb</span></span></h2>
   <div class="row2">
     <div class="field">
       <label for="scan_hold_s">Suchlauf-Haltezeit (s)</label>
@@ -128,7 +128,7 @@
     <div class="field-error" data-for="idle_s"></div>
   </div>
 
-  <h2 class="section" id="ton">Ton</h2>
+  <h2 class="section" id="ton"><span class="list-head"><span class="list-ico list-ico-vol" aria-hidden="true"></span><span>Ton</span></span></h2>
   <div class="field">
     <label for="opus_bitrate">Sende-Bitrate</label>
     <select id="opus_bitrate" name="opus_bitrate">
@@ -152,6 +152,18 @@
     </div>
     <div class="mic-test" title="Mikrofon-Test: Pegel ohne Senden">
       <span class="muted">Test</span><div class="mini-meter"><div id="mic-test-bar"></div></div>
+    </div>
+  </div>
+  <div class="field">
+    <label for="spk-sel">Lautsprecher</label>
+    <select id="spk-sel"><option value="">Standard</option></select>
+    <div id="spk-note" class="help hidden"></div>
+  </div>
+  <div class="field">
+    <label for="vol">Ausgabe-Lautstärke</label>
+    <div class="vol">
+      <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Ausgabe-Lautstärke in Prozent">
+      <output id="vol-out" for="vol">70 %</output>
     </div>
   </div>
   <div class="field check">
@@ -234,21 +246,9 @@
     <div class="help">Gilt für die drei Bearbeitungen und die beiden Filter. Lautstärke, Mikrofon und Lautsprecher bleiben bei diesem Browser.</div>
     <div class="help" id="audio-proc-status" role="status"></div>
   </div>
-  <div class="field">
-    <label for="spk-sel">Lautsprecher</label>
-    <select id="spk-sel"><option value="">Standard</option></select>
-    <div id="spk-note" class="help hidden"></div>
-  </div>
-  <div class="field">
-    <label for="vol">Ausgabe-Lautstärke</label>
-    <div class="vol">
-      <input id="vol" type="range" min="0" max="200" step="5" value="70" aria-label="Ausgabe-Lautstärke in Prozent">
-      <output id="vol-out" for="vol">70 %</output>
-    </div>
-  </div>
   <button id="dev-perm" class="btn" type="button">Geräte anzeigen (Mikrofon erlauben)</button>
 
-  <h2 class="section" id="rc-title">RC-28</h2>
+  <h2 class="section" id="rc-title"><span class="list-head"><span class="list-ico list-ico-rc" aria-hidden="true"></span><span>RC-28</span></span></h2>
   <div id="rc" class="hidden">
     <div id="rc-status" class="muted">nicht verbunden</div>
     <div class="field">
@@ -263,7 +263,7 @@
     <div class="help">TRANSMIT = senden · Knopf = Favoriten-TG wählen · F-1 = wechseln · F-2 = Suchlauf</div>
   </div>
 
-  <h2 class="section" id="serial-title">HW-PTT über Serial</h2>
+  <h2 class="section" id="serial-title"><span class="list-head"><span class="list-ico list-ico-serial" aria-hidden="true"></span><span>HW-PTT über Serial</span></span></h2>
   <div id="serial-ptt" class="hidden">
     <div id="serial-status" class="muted">nicht verbunden</div>
     <button id="serial-connect" class="btn" type="button">Verbinden</button>
@@ -315,7 +315,7 @@
       </div>
     </div>
     <div class="field serial-line">
-      <label class="serial-name" id="serial-dsr-name" for="serial-dsr">DSR</label>
+      <label class="serial-name" id="serial-dsr-name" for="serial-dsr">RSD</label>
       <div class="serial-pick serial-click">
         <label for="serial-dsr">Einfachklick</label>
         <select id="serial-dsr">
@@ -451,7 +451,6 @@
           <option value="voldown">Lautstärke leiser</option>
         </select>
       </div>
-      <div class="help">Einrasten gilt nur bei PTT und gilt gemeinsam für SENDEN, die Leertaste und die Hardware-Tasten. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her. Der Schalter oben rechts auf SENDEN stellt dieselbe Wahl ein. RI ist ohne Einstellung aus. Der Doppelklick ist der zweite Druck innerhalb von etwa 0,4 Sekunden. Solange dafür eine Funktion gewählt ist, führt ein einzelner Druck seine Funktion erst nach dieser kurzen Wartezeit aus. PTT ohne Einrasten sendet dann nur, wenn die Taste danach noch gedrückt ist. PTT als Doppelklick schaltet zwischen Dauersenden und Aus.</div>
     </div>
     <div class="field serial-line">
       <div class="serial-pick serial-led">
@@ -560,13 +559,11 @@
           <button type="button" class="serial-led-test" id="serial-txd-blink-test" aria-pressed="false" aria-label="TXD LED blinken testen" title="TXD LED blinken testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
         </div>
       </div>
-      <div class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR, RTS oder TXD. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Dauerleuchten zieht den Ausgang auf LOW, die LED leuchtet. Blinken wechselt etwa zweimal pro Sekunde zwischen LOW und HIGH. Ist die LED aus, gilt das Ereignis, das zuerst eintrifft. Kommt danach das andere Ereignis dazu, überschreibt es den aktuellen Zustand. Beginnen beide im selben Moment, gewinnt das Dauerleuchten. Endet eines von beiden, zeigt die LED wieder das Ereignis, das noch ansteht. PTT leuchtet, solange du sendest, auch wenn du SENDEN in der Oberfläche drückst, und bleibt an, solange die Sendetaste eingerastet ist. Sind bei Dauerleuchten noch höchstens 15 Sekunden der maximalen Sendezeit übrig, blinkt die PTT-LED statt zu leuchten. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes. Stummgeschaltet heißt: der Empfang ist stumm.</div>
-      <div class="help">Der Lampenknopf neben jeder Auswahl schaltet die LED zum Prüfen ein oder aus, unabhängig von der gewählten Meldung. Beim Verlassen der Seite geht der Test wieder aus.</div>
     </div>
-    <div class="field"><div class="help">USB-Seriell-Adapter am PC anschließen. CTS, DSR, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf und die Stummschaltungen schalten mit jedem Druck um. Die Sprungfunktionen wechseln die TG: nächste und vorherige Favoriten-TG wie die Tasten ◀ TG und TG ▶, nächste aktive Favoriten-TG und die Buddy-Sprünge nur zu TGs, auf denen gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat. Standard-TG wählt die eingestellte Standard-Talkgroup, vorherige TG die zuletzt gewählte TG. Lautstärke lauter und leiser ändern die Empfangslautstärke um 5 Prozent. Nur in Chrome, Edge, Opera und Vivaldi.</div></div>
+    <button id="serial-info" class="btn" type="button">Info</button>
   </div>
 
-  <h2 class="section">Station (Anzeige im Dashboard)</h2>
+  <h2 class="section"><span class="list-head"><span class="list-ico list-ico-station" aria-hidden="true"></span><span>Station (Anzeige im Dashboard)</span></span></h2>
   <div class="row2">
     <div class="field">
       <label for="lat">Breitengrad</label>
@@ -603,7 +600,7 @@
     <div class="field-error" data-for="website"></div>
   </div>
 
-  <h2 class="section" id="web_title">Weboberfläche</h2>
+  <h2 class="section" id="web_title"><span class="list-head"><span class="list-ico list-ico-web" aria-hidden="true"></span><span>Weboberfläche</span></span></h2>
   <div class="field">
     <label for="web_port">Web-Port (HTTPS)</label>
     <input id="web_port" name="web_port" type="text" inputmode="numeric">
@@ -631,7 +628,7 @@
     <div class="help" id="lang_help">Die Sprache gilt für alle Browser dieser Station.</div>
   </div>
 
-  <h2 class="section">APRS</h2>
+  <h2 class="section"><span class="list-head"><span class="list-ico list-ico-aprs" aria-hidden="true"></span><span>APRS</span></span></h2>
   <div class="field check">
     <label><input id="aprs_enabled" type="checkbox"> APRS-Positionsmeldung aktivieren</label>
     <div class="help">Meldet die Station regelmäßig an APRS-IS (z. B. sichtbar auf aprs.fi).</div>
@@ -663,7 +660,7 @@
   </div>
   <div id="aprs_status" class="status-line" role="status"></div>
 
-  <h2 class="section">Audio-API</h2>
+  <h2 class="section"><span class="list-head"><span class="list-ico list-ico-api" aria-hidden="true"></span><span>Audio-API</span></span></h2>
   <div class="field check">
     <label><input id="api_enabled" type="checkbox"> TCP-Schnittstelle für andere Software einschalten</label>
     <div class="help">Andere Programme im Netz können dann die TG abfragen und setzen und Ton empfangen oder senden. Beschreibung: docs/AUDIO-API.md.</div>
@@ -682,7 +679,7 @@
   </div>
 
   <details class="expert">
-    <summary>Experten</summary>
+    <summary><span class="list-head"><span class="list-ico list-ico-expert" aria-hidden="true"></span><span>Experten</span></span></summary>
     <div class="field">
       <label for="ca_port">Zertifikats-Port (HTTP)</label>
       <input id="ca_port" name="ca_port" type="text" inputmode="numeric">
@@ -713,7 +710,7 @@
 </form>
 
 <section id="network" class="network" aria-labelledby="network_title">
-  <h2 class="section" id="network_title">Netzwerk</h2>
+  <h2 class="section" id="network_title"><span class="list-head"><span class="list-ico list-ico-net" aria-hidden="true"></span><span>Netzwerk</span></span></h2>
   <div class="help" id="net-help">IP, Gateway und DNS gelten für den Linux-PC. Eine Änderung kann die Verbindung zu dieser Seite trennen.</div>
   <div class="help" id="net-link" role="status"></div>
   <div class="field">
@@ -754,7 +751,7 @@
   <button id="net-apply" class="btn primary" type="button">Netzwerk übernehmen</button>
   <div id="net-status" class="help" role="status"></div>
   <div id="net-wifi" hidden>
-    <h3 class="net-wifi-title">WLAN</h3>
+    <h3 class="net-wifi-title"><span class="list-head"><span class="list-ico list-ico-wifi" aria-hidden="true"></span><span>WLAN</span></span></h3>
     <div class="help">Gefundene Netze. Zum Verbinden ein Netz wählen und das Passwort eingeben.</div>
     <button id="net-scan" class="btn" type="button">WLAN suchen</button>
     <div id="net-list" class="net-list"></div>
@@ -771,7 +768,7 @@
 </section>
 
 <section id="sstv-clean" class="sstv-clean" aria-labelledby="sstv_clean_title">
-  <h2 class="section" id="sstv_clean_title">SSTV-Galerie</h2>
+  <h2 class="section" id="sstv_clean_title"><span class="list-head"><span class="list-ico list-ico-sstv" aria-hidden="true"></span><span>SSTV-Galerie</span></span></h2>
   <div class="help">Löscht Bilder auf dem Linux-PC, die vor dem gewählten Datum empfangen oder gesendet wurden. Bilder von diesem Tag bleiben.</div>
   <div class="field">
     <label for="sstv-clean-date">Älter als</label>
@@ -782,7 +779,7 @@
 </section>
 
 <section class="about" aria-labelledby="about_title">
-  <h2 class="section" id="about_title">Über FMNetWeb</h2>
+  <h2 class="section" id="about_title"><span class="list-head"><span class="list-ico list-ico-about" aria-hidden="true"></span><span>Über FMNetWeb</span></span></h2>
   <dl class="about-facts">
     <dt>Version</dt><dd id="about_version">–</dd>
     <dt>Autoren</dt><dd>Frank, DF6AX (Lamspringe)<br>Jörg, DK8DE (Farb-Skins, Favoriten, eigene TG-Namen)</dd>
@@ -810,6 +807,18 @@
 </section>
 </main>
 
+<dialog id="serial-info-dialog" aria-labelledby="serial_info_title">
+  <div class="st-head">
+    <h2 id="serial_info_title">HW-PTT über Serial</h2>
+    <button id="serial-info-close" class="st-close" type="button" aria-label="Schließen">✕</button>
+  </div>
+  <div class="serial-info-body">
+    <p class="help">Einrasten gilt nur bei PTT und gilt gemeinsam für SENDEN, die Leertaste und die Hardware-Tasten. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her. Der Schalter oben rechts auf SENDEN stellt dieselbe Wahl ein. RI ist ohne Einstellung aus. Der Doppelklick ist der zweite Druck innerhalb von etwa 0,4 Sekunden. Solange dafür eine Funktion gewählt ist, führt ein einzelner Druck seine Funktion erst nach dieser kurzen Wartezeit aus. PTT ohne Einrasten sendet dann nur, wenn die Taste danach noch gedrückt ist. PTT als Doppelklick schaltet zwischen Dauersenden und Aus.</p>
+    <p class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR, RTS oder TXD. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Dauerleuchten zieht den Ausgang auf LOW, die LED leuchtet. Blinken wechselt etwa zweimal pro Sekunde zwischen LOW und HIGH. Ist die LED aus, gilt das Ereignis, das zuerst eintrifft. Kommt danach das andere Ereignis dazu, überschreibt es den aktuellen Zustand. Beginnen beide im selben Moment, gewinnt das Dauerleuchten. Endet eines von beiden, zeigt die LED wieder das Ereignis, das noch ansteht. PTT leuchtet, solange du sendest, auch wenn du SENDEN in der Oberfläche drückst, und bleibt an, solange die Sendetaste eingerastet ist. Sind bei Dauerleuchten noch höchstens 15 Sekunden der maximalen Sendezeit übrig, blinkt die PTT-LED statt zu leuchten. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes. Stummgeschaltet heißt: der Empfang ist stumm.</p>
+    <p class="help">Der Lampenknopf neben jeder Auswahl schaltet die LED zum Prüfen ein oder aus, unabhängig von der gewählten Meldung. Beim Verlassen der Seite geht der Test wieder aus.</p>
+    <p class="help">USB-Seriell-Adapter am PC anschließen. CTS, RSD, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf und die Stummschaltungen schalten mit jedem Druck um. Die Sprungfunktionen wechseln die TG: nächste und vorherige Favoriten-TG wie die Tasten ◀ TG und TG ▶, nächste aktive Favoriten-TG und die Buddy-Sprünge nur zu TGs, auf denen gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat. Standard-TG wählt die eingestellte Standard-Talkgroup, vorherige TG die zuletzt gewählte TG. Lautstärke lauter und leiser ändern die Empfangslautstärke um 5 Prozent. Nur in Chrome, Edge, Opera und Vivaldi.</p>
+  </div>
+</dialog>
 <dialog id="power-dialog" class="power-dialog" aria-labelledby="power_dialog_title">
   <h2 id="power_dialog_title">Linux-PC</h2>
   <p>Herunterfahren oder neu starten?</p>

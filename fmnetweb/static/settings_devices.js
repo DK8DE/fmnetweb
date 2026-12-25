@@ -288,9 +288,22 @@
     if ($('serial-disconnect')) $('serial-disconnect').classList.toggle('hidden', !on);
   }
 
+  function setupSerialInfo() {
+    const dlg = $('serial-info-dialog');
+    const open = $('serial-info');
+    if (!dlg || !open) return;
+    const close = () => { if (dlg.open) dlg.close(); };
+    open.addEventListener('click', () => {
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+    });
+    if ($('serial-info-close')) $('serial-info-close').addEventListener('click', close);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  }
+
   function setupSerialPtt() {
     const box = $('serial-ptt');
     const api = window.FMNW_SERIAL;
+    setupSerialInfo();
     if (!box || !api || !api.SerialPtt.supported()) return;
     box.classList.remove('hidden');
     const lines = [

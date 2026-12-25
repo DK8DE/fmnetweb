@@ -179,6 +179,7 @@ def test_pages_load_serial_ptt():
     assert 'id="serial-ptt"' in settings and 'id="serial-connect"' in settings
     assert 'id="serial-disconnect"' in settings
     assert 'id="serial-cts"' in settings and 'id="serial-dsr"' in settings and 'id="serial-dcd"' in settings
+    assert 'id="serial-dsr-name"' in settings and '>RSD<' in settings
     assert 'id="serial-ri"' in settings
     assert 'id="serial-dtr"' in settings and 'id="serial-rts"' in settings and 'id="serial-txd"' in settings
     assert 'id="serial-dtr-blink"' in settings and 'id="serial-rts-blink"' in settings and 'id="serial-txd-blink"' in settings
