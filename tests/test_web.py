@@ -1722,7 +1722,7 @@ def test_index_volume_dialog_has_level_meters():
     assert 'id="vol-rx"' in dialog
     assert 'id="vol-mic"' in dialog
     assert dialog.index('id="vol-mic"') < dialog.index('id="vol-rx-meter"') < dialog.index('id="vol-mic-meter"')
-    assert dialog.index('id="vol-mic-meter"') < dialog.index('id="vol-eq"') < dialog.index('id="vol-eq-view"')
+    assert dialog.index('id="vol-mic-meter"') < dialog.index('id="vol-mic-peak"') < dialog.index('id="vol-eq"') < dialog.index('id="vol-eq-view"')
     assert dialog.index('id="vol-eq-view"') < dialog.index('id="vol-gate"') < dialog.index('id="vol-comp"')
     assert dialog.index('id="vol-comp-out"') < dialog.index('id="vol-mic-sel"') < dialog.index('id="vol-spk-sel"')
     assert 'id="vol-gate-db"' in dialog and 'id="vol-gate-ms"' in dialog

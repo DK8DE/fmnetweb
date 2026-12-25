@@ -183,4 +183,21 @@ for (let i = 0; i < loudIdle.length; i += 128) {
 }
 if (openPeak < 0.1) fail('ohne Gate muss der Pegelausgang den Mikrofonton zeigen');
 
+const onset = new ctx._cls();
+onset.port.onmessage({ data: { type: 'dyn', gate: true, gateDb: -45, gateMs: 2, comp: false } });
+const burst = tone(48000, 1000, 0.04, 0.4);
+let meterEarly = 0;
+const earlyN = Math.round(48000 * 0.008);
+let seen = 0;
+for (let i = 0; i < burst.length && seen < earlyN; i += 128) {
+  const frame = new Float32Array(128);
+  const out = new Float32Array(128);
+  frame.set(burst.subarray(i, Math.min(burst.length, i + 128)));
+  onset.process([[frame]], [[out]]);
+  for (let k = 0; k < out.length && seen < earlyN; k++, seen++) {
+    meterEarly = Math.max(meterEarly, Math.abs(out[k]));
+  }
+}
+if (meterEarly < 0.05) fail('Pegelanzeige muss beim Sprechbeginn sofort ausschlagen');
+
 console.log('ok');

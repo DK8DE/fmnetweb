@@ -60,11 +60,10 @@
 
     <div class="ptt-area">
       <div class="ptt-wrap">
-        <button id="ptt" class="ptt" type="button">SENDEN</button>
+        <button id="ptt" class="ptt" type="button"><span id="ptt-label">SENDEN</span><span id="ptt-count" class="ptt-count"></span></button>
         <button id="ptt-mode" class="ptt-mode" type="button" aria-pressed="false" title="Zwischen Tasten und Rasten umschalten">Tasten</button>
       </div>
       <div class="ptt-hint" id="ptt-hint">gedrückt halten · am PC: Leertaste</div>
-      <div id="ptt-count" class="ptt-count"></div>
     </div>
 
     <!-- Buddy-Hinweis direkt unter SENDEN, im Steuerungsabschnitt -->
@@ -228,7 +227,7 @@
       </div>
       <div class="vol-level">
         <span>Mikrofon</span>
-        <div class="mini-meter" role="meter" aria-label="Mikrofonpegel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="vol-mic-meter"></div></div>
+        <div class="mini-meter" role="meter" aria-label="Mikrofonpegel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="vol-mic-meter"></div><i id="vol-mic-peak" class="meter-peak" hidden></i></div>
       </div>
     </div>
     <label class="vol-check"><input id="vol-eq" type="checkbox"> EQ</label>

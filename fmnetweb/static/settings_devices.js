@@ -18,6 +18,14 @@
   let micGain = null;
   let micFilters = null;
   let micDyn = null;
+  let micTestPeak = 0;
+  let micTestPeakColor = '#2fbf55';
+  let micTestShown = 0;
+  function peakZoneColor(pct) {
+    if (pct >= 88.889) return '#d63a3a';
+    if (pct >= 66.667) return '#e0b400';
+    return '#2fbf55';
+  }
 
   function lsGet(k) {
     try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
@@ -75,6 +83,15 @@
     micDyn = null;
     const bar = $('mic-test-bar');
     if (bar) bar.style.width = '0';
+    micTestPeak = 0;
+    micTestPeakColor = '#2fbf55';
+    micTestShown = 0;
+    const peak = $('mic-test-peak');
+    if (peak) {
+      peak.style.left = '0';
+      peak.style.background = '';
+      peak.hidden = true;
+    }
   }
 
   async function startMicTest() {
@@ -99,13 +116,14 @@
     }
     micCtx = new AudioContext();
     if (micCtx.audioWorklet) {
-      try { await micCtx.audioWorklet.addModule('/static/tx-dyn-worklet.js?v=eq3'); } catch (e) { /* Test ohne Gate */ }
+      try { await micCtx.audioWorklet.addModule('/static/tx-dyn-worklet.js?v=gate2'); } catch (e) { /* Test ohne Gate */ }
     }
     const src = micCtx.createMediaStreamSource(micStream);
     micGain = micCtx.createGain();
     micGain.gain.value = savedMicVol() / 100;
     micAnalyser = micCtx.createAnalyser();
-    micAnalyser.fftSize = 512;
+    micAnalyser.fftSize = 256;
+    micAnalyser.smoothingTimeConstant = 0;
     micBuf = new Float32Array(micAnalyser.fftSize);
     src.connect(micGain);
     micFilters = [];
@@ -149,9 +167,10 @@
     return true;
   }
 
-  function meterPct(rms) {
-    if (rms <= 0.0001) return 0;
-    const db = 20 * Math.log10(rms);
+  function meterPct(peak) {
+    if (peak <= 0.0001) return 0;
+    if (peak >= 0.99) return 100;
+    const db = 20 * Math.log10(peak);
     return Math.max(0, Math.min(100, (db + 50) * 2));
   }
 
@@ -159,9 +178,26 @@
     const bar = $('mic-test-bar');
     if (bar && micAnalyser) {
       micAnalyser.getFloatTimeDomainData(micBuf);
-      let s = 0;
-      for (let i = 0; i < micBuf.length; i++) s += micBuf[i] * micBuf[i];
-      bar.style.width = meterPct(Math.sqrt(s / micBuf.length)).toFixed(1) + '%';
+      let peak = 0;
+      for (let i = 0; i < micBuf.length; i++) {
+        const a = Math.abs(micBuf[i]);
+        if (a > peak) peak = a;
+      }
+      const pct = meterPct(peak);
+      micTestShown = pct >= micTestShown ? pct : Math.max(pct, micTestShown * 0.93);
+      bar.style.width = micTestShown.toFixed(1) + '%';
+      if (pct > micTestPeak) {
+        micTestPeak = pct;
+        micTestPeakColor = peakZoneColor(pct);
+      } else {
+        micTestPeak = Math.max(pct, micTestPeak * 0.992);
+      }
+      const peakMark = $('mic-test-peak');
+      if (peakMark) {
+        peakMark.style.left = micTestPeak.toFixed(1) + '%';
+        peakMark.style.background = micTestPeakColor;
+        peakMark.hidden = micTestPeak < 0.5;
+      }
     }
     requestAnimationFrame(drawMicTest);
   }

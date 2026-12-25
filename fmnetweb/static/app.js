@@ -36,6 +36,7 @@
   let micPromise = null;
   let rxBufferMs = null;
   let rxLevel = 0;
+  let rxPeak = 0;
   let micLevel = 0;
   const rxMutes = new Set();   // Gründe für stummen Empfang (z. B. 'sstv')
 
@@ -634,10 +635,17 @@
     const pcm = new Int16Array(buf, 0, buf.byteLength >> 1);
     if (hooks.audio.length) emit('audio', pcm.slice());   // Kopie: buf geht an den Worklet
     let sum = 0;
-    for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
-    const rms = Math.sqrt(sum / pcm.length) / 32768;
+    let peak = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const s = pcm[i] / 32768;
+      sum += s * s;
+      const a = Math.abs(s);
+      if (a > peak) peak = a;
+    }
+    const rms = Math.sqrt(sum / pcm.length);
     if (pttDown && !pttRefused) return;   // Halbduplex: während der eigenen Sendung kein Empfang
     rxLevel = Math.max(rxLevel, rms);
+    rxPeak = Math.max(rxPeak, peak);
     if (audioStarted && rxNode) rxNode.port.postMessage(buf, [buf]);
   }
 
@@ -768,7 +776,8 @@
     const ptt = $('ptt');
     ptt.disabled = !wsOpen;
     ptt.classList.toggle('on', pttDown);
-    ptt.textContent = pttDown && mine ? 'SENDET' : 'SENDEN';
+    const pttLabel = $('ptt-label');
+    if (pttLabel) pttLabel.textContent = pttDown && mine ? 'SENDET' : 'SENDEN';
 
     // eigene TG in „Jetzt aktiv“ hervorheben
     const cur = st ? st.tg : null;
@@ -1177,35 +1186,79 @@
     const db = 20 * Math.log10(rms);
     return Math.max(0, Math.min(100, (db + 50) * 2));
   }
-  let volMicLevel = 0;
+  function peakPct(peak) {
+    if (peak <= 0.0001) return 0;
+    if (peak >= 0.99) return 100;
+    const db = 20 * Math.log10(peak);
+    return Math.max(0, Math.min(100, (db + 50) * 2));
+  }
+  const BAR_FALL = 0.93;
+  const PEAK_FALL = 0.992;
+  let volMicPeak = 0;
+  let volMicPeakColor = '#2fbf55';
+  let volMicShown = 0;
+  let volRxShown = 0;
+  function peakZoneColor(pct) {
+    if (pct >= 88.889) return '#d63a3a';
+    if (pct >= 66.667) return '#e0b400';
+    return '#2fbf55';
+  }
+  function holdFall(shown, target, fall) {
+    if (target >= shown) return target;
+    return Math.max(target, shown * fall);
+  }
   function sampleMicLevel() {
     if (!micAnalyser || !micBuf || !micStream) return 0;
     micAnalyser.getFloatTimeDomainData(micBuf);
-    let sum = 0;
-    for (let i = 0; i < micBuf.length; i++) sum += micBuf[i] * micBuf[i];
-    return Math.sqrt(sum / micBuf.length);
+    let peak = 0;
+    for (let i = 0; i < micBuf.length; i++) {
+      const a = Math.abs(micBuf[i]);
+      if (a > peak) peak = a;
+    }
+    return peak;
   }
-  function paintVolMeter(barId, rms) {
+  function paintVolMeter(barId, pct) {
     const bar = $(barId);
     if (!bar) return;
-    const pct = meterPct(rms);
     bar.style.width = pct.toFixed(1) + '%';
     const meter = bar.parentElement;
     if (meter) meter.setAttribute('aria-valuenow', String(Math.round(pct)));
   }
+  function paintMicPeak(peakId, pct, color) {
+    const peak = $(peakId);
+    if (!peak) return;
+    peak.style.left = pct.toFixed(1) + '%';
+    if (color) peak.style.background = color;
+    peak.hidden = pct < 0.5;
+  }
   function paintVolMeters() {
     const dlg = $('vol-dialog');
-    if (!dlg || !dlg.open) return;
-    paintVolMeter('vol-rx-meter', rxLevel);
-    volMicLevel = Math.max(volMicLevel, sampleMicLevel());
-    paintVolMeter('vol-mic-meter', volMicLevel);
-    volMicLevel *= 0.88;
+    if (!dlg || !dlg.open) {
+      volMicPeak = 0;
+      volMicPeakColor = '#2fbf55';
+      volMicShown = 0;
+      volRxShown = 0;
+      return;
+    }
+    volRxShown = holdFall(volRxShown, peakPct(rxPeak), BAR_FALL);
+    paintVolMeter('vol-rx-meter', volRxShown);
+    const micPct = peakPct(sampleMicLevel());
+    volMicShown = holdFall(volMicShown, micPct, BAR_FALL);
+    paintVolMeter('vol-mic-meter', volMicShown);
+    if (micPct > volMicPeak) {
+      volMicPeak = micPct;
+      volMicPeakColor = peakZoneColor(micPct);
+    } else {
+      volMicPeak = Math.max(micPct, volMicPeak * PEAK_FALL);
+    }
+    paintMicPeak('vol-mic-peak', volMicPeak, volMicPeakColor);
   }
   function animate() {
     const level = (txConfirmed() || txPending()) ? micLevel : rxLevel;
     $('d-meter').style.width = meterPct(level).toFixed(1) + '%';
     paintVolMeters();
     rxLevel *= 0.88;
+    rxPeak *= 0.88;
     micLevel *= 0.88;
     requestAnimationFrame(animate);
   }
@@ -1221,6 +1274,7 @@
 
   function flushRx() {
     rxLevel = 0;
+    rxPeak = 0;
     if (rxNode) rxNode.port.postMessage({ type: 'flush' });
   }
 
@@ -1385,7 +1439,8 @@
       node.connect(mute);
       mute.connect(ctx.destination);
       micAnalyser = ctx.createAnalyser();
-      micAnalyser.fftSize = 1024;
+      micAnalyser.fftSize = 256;
+      micAnalyser.smoothingTimeConstant = 0;
       micBuf = new Float32Array(micAnalyser.fftSize);
       txNode = node;
       applyToneFilter(prefs);
@@ -1422,7 +1477,7 @@
         updateMute();
         if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
         await ctx.audioWorklet.addModule('/static/rx-worklet.js');
-        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=gate1');
+        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=gate2');
         gain = ctx.createGain();
         gain.gain.value = rxGain();
         if (sinkMode === 'element') {

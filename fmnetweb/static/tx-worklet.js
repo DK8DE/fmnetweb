@@ -249,6 +249,7 @@ class TxDynamics {
     this.compGain = 1;
     this.lookI = 0;
     this.lookFill = 0;
+    this.meter = 0;
     if (this.look) this.look.fill(0);
   }
   follow(prev, sample, atk, rel) {
@@ -258,6 +259,7 @@ class TxDynamics {
   }
   process(x) {
     let y = x;
+    let meter = x;
     if (this.gateOn) {
       this.env = this.follow(this.env, x, this.envAtk, this.envRel);
       if (this.env >= this.gateLin) this.hold = this.holdN;
@@ -270,6 +272,8 @@ class TxDynamics {
       this.lookI = (this.lookI + 1) % this.look.length;
       if (this.lookFill < this.look.length) this.lookFill++;
       y = delayed * this.gateGain;
+      // Die Anzeige folgt dem aktuellen Ton, nicht der 20-ms-Vorausschau.
+      meter = x * this.gateGain;
       if (this.gateGain < 0.5) {
         this.compEnv = 0;
         this.compGain = this.outLin;
@@ -286,9 +290,13 @@ class TxDynamics {
       const c = want < this.compGain ? this.compAtk : this.compRel;
       this.compGain = c * this.compGain + (1 - c) * want;
       y *= this.compGain;
+      meter *= this.compGain;
     }
     if (y > 1) y = 1;
     else if (y < -1) y = -1;
+    if (meter > 1) meter = 1;
+    else if (meter < -1) meter = -1;
+    this.meter = meter;
     return y;
   }
 }
@@ -423,14 +431,14 @@ class TxCapture extends AudioWorkletProcessor {
     if (this.mode === 'copy') {
       for (let i = 0; i < x.length; i++) {
         const y = this.dyn.process(this.eq.process(this.voice.process(x[i])));
-        if (out) out[i] = y;
+        if (out) out[i] = this.dyn.meter;
         if (this.active) this.emit(y);
       }
       return true;
     }
     for (let i = 0; i < x.length; i++) {
       const y = this.dyn.process(this.eq.process(this.voice.process(x[i])));
-      if (out) out[i] = y;
+      if (out) out[i] = this.dyn.meter;
       if (this.active) this.rs.push(y, (v) => this.emit(v));
     }
     return true;

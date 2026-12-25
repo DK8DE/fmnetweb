@@ -191,7 +191,7 @@
       }
       if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
       await ctx.audioWorklet.addModule('/static/rx-worklet.js');
-      await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=gate1');
+      await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=gate2');
       gain = ctx.createGain();
       gain.gain.value = savedVol() / 100;
       if (sinkMode === 'element') {

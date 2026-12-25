@@ -13,9 +13,10 @@
   const LS_OFF = 'fmnw-serial-ptt-off';
   const LS_MAP = 'fmnw-serial-map';
   const LS_LATCH = 'fmnw-serial-latch';
-  const POLL_MS = 25;
+  const POLL_MS = 8;
   const STABLE_N = 4;
-  const DEBOUNCE_MS = 30;
+  const DEBOUNCE_MS = 10;
+  const SHORT_MS = 6;
   const BAUD = 9600;
 
   function lineMap(signals) {
@@ -242,7 +243,14 @@
     this.pending = blankDown();
     this.pendingAt = blankAt();
     this.timer = 0;
+    this.watch = 0;
+    this.tick = null;
+    this.lastPollAt = 0;
+    this.pollStartedAt = 0;
+    this.pollGen = 0;
+    this.pollRun = 0;
     this.busy = false;
+    this.bindWake();
     this.wantOut = blankOut();
     this.out = null;
     this.outBusy = false;
@@ -396,34 +404,108 @@
       try { reader.releaseLock(); } catch (e) { /* schon frei */ }
     })();
   };
+  SerialPtt.prototype.bindWake = function () {
+    if (this.wakeBound) return;
+    this.wakeBound = true;
+    const wake = () => {
+      if (!this.port) return;
+      if (root.document && root.document.visibilityState === 'hidden') return;
+      this.wake();
+    };
+    if (root.document) root.document.addEventListener('visibilitychange', wake);
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('focus', wake);
+      root.addEventListener('pageshow', wake);
+    }
+  };
   SerialPtt.prototype.startPoll = function () {
     this.stopPoll();
     const tick = async () => {
       this.timer = 0;
-      if (!this.port || this.busy) {
-        if (this.port) this.timer = root.setTimeout(tick, POLL_MS);
-        return;
-      }
+      if (!this.port) return;
+      if (this.busy) return;
       this.busy = true;
+      this.pollStartedAt = Date.now();
+      const started = this.pollStartedAt;
+      const run = ++this.pollRun;
       try {
         await this.poll();
       } finally {
-        this.busy = false;
-        if (this.port) this.timer = root.setTimeout(tick, POLL_MS);
+        if (run === this.pollRun) {
+          this.busy = false;
+          this.lastPollAt = Date.now();
+          if (this.port && !this.timer) {
+            const wait = Math.max(2, POLL_MS - (Date.now() - started));
+            this.timer = root.setTimeout(tick, wait);
+          }
+        }
       }
     };
+    this.tick = tick;
     this.timer = root.setTimeout(tick, POLL_MS);
+    if (!this.watch) {
+      this.watch = root.setInterval(() => {
+        if (!this.port) return;
+        if (root.document && root.document.visibilityState === 'hidden') return;
+        if (this.busy) {
+          if (Date.now() - this.pollStartedAt > 800) this.wake();
+          return;
+        }
+        if (!this.lastPollAt || Date.now() - this.lastPollAt > 250) this.wake();
+      }, 250);
+    }
+  };
+  SerialPtt.prototype.wake = function () {
+    if (!this.port || !this.tick) return;
+    if (this.busy) {
+      if (Date.now() - this.pollStartedAt < 800) return;
+      this.pollGen += 1;
+      this.pollRun += 1;
+      this.busy = false;
+    }
+    this.stopPoll();
+    this.tick();
   };
   SerialPtt.prototype.stopPoll = function () {
     if (this.timer) root.clearTimeout(this.timer);
     this.timer = 0;
   };
+  SerialPtt.prototype.readSignals = function (port, gen) {
+    const pending = port.getSignals();
+    const hidden = root.document && root.document.visibilityState === 'hidden';
+    if (hidden) return pending;
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const timer = root.setTimeout(() => {
+        if (done) return;
+        done = true;
+        if (gen === this.pollGen) this.pollGen += 1;
+        resolve(null);
+      }, 800);
+      pending.then((value) => {
+        if (done) return;
+        done = true;
+        root.clearTimeout(timer);
+        resolve(value);
+      }, (err) => {
+        if (done) return;
+        done = true;
+        root.clearTimeout(timer);
+        reject(err);
+      });
+    });
+  };
   SerialPtt.prototype.poll = async function () {
     if (!this.port) return;
+    const gen = this.pollGen;
     let now;
     try {
-      now = lineMap(await this.port.getSignals());
+      const signals = await this.readSignals(this.port, gen);
+      if (gen !== this.pollGen || !this.port) return;
+      if (!signals) return;
+      now = lineMap(signals);
     } catch (e) {
+      if (gen !== this.pollGen) return;
       await this.lost(this.port);
       return;
     }
@@ -449,6 +531,17 @@
       if (!(k in this.idle)) continue;
       const want = lineDown(now, this.idle, k);
       if (want !== this.pending[k]) {
+        // Kurzer Druck: Loslassen vor der Entprellzeit trotzdem als Klick werten.
+        if (!want && this.pending[k] && !this.down[k] && t - this.pendingAt[k] >= SHORT_MS) {
+          this.down[k] = true;
+          changed = true;
+          if (this.h.onLine) this.h.onLine(k, true);
+          this.down[k] = false;
+          if (this.h.onLine) this.h.onLine(k, false);
+          this.pending[k] = false;
+          this.pendingAt[k] = t;
+          continue;
+        }
         this.pending[k] = want;
         this.pendingAt[k] = t;
       }
@@ -471,6 +564,13 @@
   };
   SerialPtt.prototype.close = async function () {
     this.stopPoll();
+    if (this.watch) root.clearInterval(this.watch);
+    this.watch = 0;
+    this.tick = null;
+    this.lastPollAt = 0;
+    this.pollGen += 1;
+    this.pollRun += 1;
+    this.busy = false;
     if (this.blinkTimer) root.clearInterval(this.blinkTimer);
     this.blinkTimer = 0;
     this.blinkOn = false;
