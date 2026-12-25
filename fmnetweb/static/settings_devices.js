@@ -17,6 +17,7 @@
   let micBuf = null;
   let micGain = null;
   let micFilters = null;
+  let micDyn = null;
 
   function lsGet(k) {
     try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
@@ -71,6 +72,7 @@
     micAnalyser = null;
     micGain = null;
     micFilters = null;
+    micDyn = null;
     const bar = $('mic-test-bar');
     if (bar) bar.style.width = '0';
   }
@@ -96,6 +98,9 @@
       return false;
     }
     micCtx = new AudioContext();
+    if (micCtx.audioWorklet) {
+      try { await micCtx.audioWorklet.addModule('/static/tx-dyn-worklet.js?v=eq2'); } catch (e) { /* Test ohne Gate */ }
+    }
     const src = micCtx.createMediaStreamSource(micStream);
     micGain = micCtx.createGain();
     micGain.gain.value = savedMicVol() / 100;
@@ -125,6 +130,19 @@
       node.connect(f);
       node = f;
       micFilters.push(f);
+    }
+    if (micCtx.audioWorklet) {
+      try {
+        micDyn = new AudioWorkletNode(micCtx, 'tx-dyn-preview', {
+          numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+        });
+        node.connect(micDyn);
+        node = micDyn;
+        applyTxDyn(readTxDyn());
+        applyTxEq(readTxEq());
+      } catch (e) {
+        micDyn = null;
+      }
     }
     node.connect(micAnalyser);
     if (micCtx.state !== 'running') micCtx.resume().catch(() => {});
@@ -248,18 +266,24 @@
     return dev.pressed ? 'verbunden · Taste gedrückt' : 'verbunden';
   }
 
-  function serialLinesText(dev) {
-    const s = dev && dev.last;
-    if (!s) return '';
-    const bit = (v) => (v ? '1' : '0');
-    return 'CTS ' + bit(s.clearToSend) + ' · DSR ' + bit(s.dataSetReady)
-      + ' · DCD ' + bit(s.dataCarrierDetect) + ' · RI ' + bit(s.ringIndicator);
+  function paintSerialNames(dev) {
+    const names = [
+      ['clearToSend', 'serial-cts-name'],
+      ['dataSetReady', 'serial-dsr-name'],
+      ['dataCarrierDetect', 'serial-dcd-name'],
+      ['ringIndicator', 'serial-ri-name'],
+    ];
+    const live = !!(dev && dev.port && dev.down);
+    for (const [key, id] of names) {
+      const el = $(id);
+      if (el) el.classList.toggle('serial-on', live && !!dev.down[key]);
+    }
   }
 
   function paintSerial(dev) {
     const on = !!(dev && dev.port);
     $('serial-status').textContent = serialStatusText(dev);
-    if ($('serial-lines')) $('serial-lines').textContent = on ? serialLinesText(dev) : '';
+    paintSerialNames(dev);
     $('serial-connect').classList.toggle('hidden', on);
     if ($('serial-disconnect')) $('serial-disconnect').classList.toggle('hidden', !on);
   }
@@ -280,6 +304,41 @@
       ['requestToSend', 'serial-rts'],
       ['txd', 'serial-txd'],
     ];
+    const ledTest = { dataTerminalReady: 'off', requestToSend: 'off', txd: 'off' };
+    const testBtns = [
+      ['serial-dtr-test', 'dataTerminalReady', 'steady'],
+      ['serial-dtr-blink-test', 'dataTerminalReady', 'blink'],
+      ['serial-rts-test', 'requestToSend', 'steady'],
+      ['serial-rts-blink-test', 'requestToSend', 'blink'],
+      ['serial-txd-test', 'txd', 'steady'],
+      ['serial-txd-blink-test', 'txd', 'blink'],
+    ];
+    function paintLedTest() {
+      const on = !!(dev && dev.port);
+      for (const [id, pin, mode] of testBtns) {
+        const btn = $(id);
+        if (!btn) continue;
+        const pressed = on && ledTest[pin] === mode;
+        btn.disabled = false;
+        btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        btn.classList.toggle('blink', mode === 'blink');
+      }
+    }
+    function ensureSerial() {
+      // requestPort braucht die Klick-Geste, deshalb ohne vorheriges await.
+      if (dev.port) return Promise.resolve(true);
+      return dev.request();
+    }
+    function applyLedTest() {
+      if (dev && dev.port) dev.wantOutputs(ledTest);
+      paintLedTest();
+    }
+    function clearLedTest() {
+      ledTest.dataTerminalReady = 'off';
+      ledTest.requestToSend = 'off';
+      ledTest.txd = 'off';
+      applyLedTest();
+    }
     function paintMap() {
       const map = api.readMap();
       for (const [key, id] of lines) {
@@ -290,6 +349,7 @@
         sel.value = map[key].action;
         if (latch) latch.checked = !!map[key].latch;
         if (wrap) wrap.classList.toggle('hidden', map[key].action !== 'ptt');
+        if ($(id + '-double')) $(id + '-double').value = map[key].double || 'off';
       }
       for (const [key, id] of outs) {
         if ($(id)) $(id).value = (map.outputs && map.outputs[key]) || 'off';
@@ -301,8 +361,13 @@
       for (const [key, id] of lines) {
         const sel = $(id);
         const latch = $(id + '-latch');
+        const dbl = $(id + '-double');
         if (!sel) continue;
-        map[key] = { action: sel.value, latch: sel.value === 'ptt' && !!(latch && latch.checked) };
+        map[key] = {
+          action: sel.value,
+          latch: sel.value === 'ptt' && !!(latch && latch.checked),
+          double: dbl ? dbl.value : 'off',
+        };
       }
       map.outputs = map.outputs || {};
       map.blinks = map.blinks || {};
@@ -317,6 +382,7 @@
     for (const [, id] of lines) {
       if ($(id)) $(id).addEventListener('change', saveMap);
       if ($(id + '-latch')) $(id + '-latch').addEventListener('change', saveMap);
+      if ($(id + '-double')) $(id + '-double').addEventListener('change', saveMap);
     }
     for (const [, id] of outs) {
       if ($(id)) $(id).addEventListener('change', saveMap);
@@ -325,22 +391,148 @@
     window.addEventListener('storage', (ev) => {
       if (ev.key === api.LS_MAP || ev.key === 'fmnw-serial-latch') paintMap();
     });
-    const dev = new api.SerialPtt({ onChange: () => paintSerial(dev) });
+    const dev = new api.SerialPtt({
+      onChange: () => {
+        if (!dev.port) {
+          ledTest.dataTerminalReady = 'off';
+          ledTest.requestToSend = 'off';
+          ledTest.txd = 'off';
+        }
+        paintSerial(dev);
+        paintLedTest();
+      },
+      onOpen: () => applyLedTest(),
+    });
+    for (const [id, pin, mode] of testBtns) {
+      const btn = $(id);
+      if (!btn) continue;
+      btn.addEventListener('click', async () => {
+        if (!(await ensureSerial())) {
+          paintSerial(dev);
+          paintLedTest();
+          return;
+        }
+        ledTest[pin] = ledTest[pin] === mode ? 'off' : mode;
+        applyLedTest();
+      });
+    }
     $('serial-connect').addEventListener('click', async () => {
       if (!(await dev.request())) paintSerial(dev);
+      applyLedTest();
     });
     if ($('serial-disconnect')) {
-      $('serial-disconnect').addEventListener('click', () => dev.disconnect());
+      $('serial-disconnect').addEventListener('click', () => { clearLedTest(); dev.disconnect(); });
     }
     navigator.serial.addEventListener('connect', () => dev.autoConnect());
     navigator.serial.addEventListener('disconnect', (e) => dev.lost(e.target));
-    window.addEventListener('pagehide', () => dev.close());
-    dev.autoConnect().then(() => paintSerial(dev));
+    window.addEventListener('pagehide', () => { clearLedTest(); dev.close(); });
+    paintLedTest();
+    dev.autoConnect().then(() => { paintSerial(dev); applyLedTest(); });
   }
 
   function paintHz() {
     if ($('hp-hz') && $('hp-hz-out')) $('hp-hz-out').textContent = $('hp-hz').value + ' Hz';
     if ($('lp-hz') && $('lp-hz-out')) $('lp-hz-out').textContent = $('lp-hz').value + ' Hz';
+  }
+
+  function readTxDyn() {
+    const api = window.FMNW_TXDYN;
+    const raw = {
+      gate: !!($('tx-gate') && $('tx-gate').checked),
+      gateDb: $('tx-gate-db') ? Number($('tx-gate-db').value) : -45,
+      gateMs: $('tx-gate-ms') ? Number($('tx-gate-ms').value) : 2,
+      comp: !!($('tx-comp') && $('tx-comp').checked),
+      compDb: $('tx-comp-db') ? Number($('tx-comp-db').value) : -18,
+      ratio: $('tx-comp-ratio') ? Number($('tx-comp-ratio').value) : 3,
+      outDb: $('tx-comp-out') ? Number($('tx-comp-out').value) : 0,
+    };
+    return api ? api.normalize(raw) : raw;
+  }
+
+  function paintTxDyn(prefs) {
+    const api = window.FMNW_TXDYN;
+    const p = api ? api.normalize(prefs) : prefs;
+    if ($('tx-gate')) $('tx-gate').checked = !!p.gate;
+    if ($('tx-comp')) $('tx-comp').checked = !!p.comp;
+    if ($('tx-gate-db')) $('tx-gate-db').value = String(p.gateDb);
+    if ($('tx-gate-ms')) $('tx-gate-ms').value = String(p.gateMs);
+    if ($('tx-comp-db')) $('tx-comp-db').value = String(p.compDb);
+    if ($('tx-comp-ratio')) $('tx-comp-ratio').value = String(p.ratio);
+    if ($('tx-comp-out')) $('tx-comp-out').value = String(p.outDb);
+    if ($('tx-gate-db-out')) $('tx-gate-db-out').textContent = p.gateDb + ' dB';
+    if ($('tx-gate-ms-out')) $('tx-gate-ms-out').textContent = p.gateMs + ' ms';
+    if ($('tx-comp-db-out')) $('tx-comp-db-out').textContent = p.compDb + ' dB';
+    if ($('tx-comp-ratio-out')) $('tx-comp-ratio-out').textContent = p.ratio + ':1';
+    if ($('tx-comp-out-out')) $('tx-comp-out-out').textContent = p.outDb + ' dB';
+  }
+
+  function applyTxDyn(prefs) {
+    if (!micDyn) return;
+    const p = window.FMNW_TXDYN ? window.FMNW_TXDYN.normalize(prefs) : prefs;
+    micDyn.port.postMessage({
+      type: 'dyn', gate: p.gate, gateDb: p.gateDb, gateMs: p.gateMs, comp: p.comp,
+      compDb: p.compDb, ratio: p.ratio, outDb: p.outDb,
+    });
+  }
+
+  function readTxEq() {
+    const api = window.FMNW_TXEQ;
+    return api ? api.readCookie() : { on: false, bands: [] };
+  }
+
+  function applyTxEq(prefs) {
+    if (!micDyn) return;
+    const p = window.FMNW_TXEQ ? window.FMNW_TXEQ.normalize(prefs) : prefs;
+    micDyn.port.postMessage({ type: 'eq', on: !!p.on, bands: p.bands || [] });
+  }
+
+  function setupTxEq() {
+    const api = window.FMNW_TXEQ;
+    const box = $('tx-eq');
+    const canvas = $('tx-eq-view');
+    if (!api || !box || !canvas) return;
+    const view = api.mount(canvas, (prefs) => {
+      const next = api.normalize(prefs);
+      next.on = api.shaped(next) ? true : !!box.checked;
+      if (next.on) box.checked = true;
+      api.writeCookie(next);
+      applyTxEq(next);
+    });
+    const paint = () => {
+      const before = api.readCookie();
+      const p = api.forTransmit(before);
+      if (p.on !== before.on) api.writeCookie(p);
+      box.checked = !!p.on;
+      if (view) view.set(p);
+      applyTxEq(p);
+    };
+    paint();
+    box.addEventListener('change', () => {
+      const next = view ? view.prefs() : api.readCookie();
+      next.on = !!box.checked;
+      api.forTransmit(next);
+      api.writeCookie(next);
+      if (view) view.set(next);
+      applyTxEq(next);
+    });
+  }
+
+  function setupTxDyn() {
+    const api = window.FMNW_TXDYN;
+    if (!api || !$('tx-gate') || !$('tx-comp') || !$('tx-gate-db') || !$('tx-gate-ms')
+        || !$('tx-comp-db') || !$('tx-comp-ratio') || !$('tx-comp-out')) return;
+    paintTxDyn(api.readCookie());
+    applyTxDyn(readTxDyn());
+    const save = () => {
+      const next = readTxDyn();
+      paintTxDyn(next);
+      api.writeCookie(next);
+      applyTxDyn(next);
+    };
+    for (const id of ['tx-gate', 'tx-comp']) $(id).addEventListener('change', save);
+    for (const id of ['tx-gate-db', 'tx-gate-ms', 'tx-comp-db', 'tx-comp-ratio', 'tx-comp-out']) {
+      $(id).addEventListener('input', save);
+    }
   }
 
   function applyMicFilters(hp, lp) {
@@ -432,10 +624,21 @@
     }
   }
 
+  window.FMNW_SETTINGS_MIC = {
+    pause: stopMicTest,
+    resume() {
+      const perm = $('dev-perm');
+      if (perm && !perm.classList.contains('hidden')) return;
+      if ($('mic-sel')) startMicTest();
+    },
+  };
+
   if (!$('vol') || !$('mic-vol') || !$('mic-sel')) return;
   setupVolume();
   setupDevices();
   setupAudioProc();
+  setupTxDyn();
+  setupTxEq();
   setupRc28();
   setupSerialPtt();
 })();

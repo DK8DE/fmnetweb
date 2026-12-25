@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* Senden: Mikrofon (sampleRate des AudioContext) -> Hochpass/Tiefpass ->
- * Kaiser-FIR-Tiefpass -> 16 kHz, Blöcke zu genau 320 Samples Int16 (20 ms)
- * an den Hauptthread. Nur aktiv, solange der Hauptthread {active:true} gemeldet hat.
- * 48 kHz läuft als Polyphase 3:1, andere Raten als gebrochene FIR-Umrechnung.
- * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}. */
+ * Noise Gate -> Kompressor -> Kaiser-FIR-Tiefpass -> 16 kHz, Blöcke zu genau
+ * 320 Samples Int16 (20 ms) an den Hauptthread. Nur aktiv, solange der
+ * Hauptthread {active:true} gemeldet hat. 48 kHz läuft als Polyphase 3:1,
+ * andere Raten als gebrochene FIR-Umrechnung.
+ * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}.
+ * Der 7-Band-EQ kommt als {type:'eq', on, bands}.
+ * Gate und Kompressor kommen als {type:'dyn', gate, gateDb, comp, compDb, ratio, outDb}. */
 'use strict';
 
 const OUT_RATE = 16000;
@@ -194,6 +197,159 @@ class VoiceFilter {
   }
 }
 
+function dbToLin(db) {
+  return Math.pow(10, Number(db) / 20);
+}
+
+function dynCoeff(fs, seconds) {
+  const tau = Math.max(0.0005, Number(seconds) || 0.01);
+  return Math.exp(-1 / (tau * fs));
+}
+
+function dynClamp(value, fallback, lo, hi, step) {
+  const n = Number(value);
+  if (!isFinite(n)) return fallback;
+  const snapped = step ? Math.round(n / step) * step : Math.round(n);
+  return Math.max(lo, Math.min(hi, snapped));
+}
+
+class TxDynamics {
+  constructor(fs) {
+    this.fs = fs || 48000;
+    this.set({});
+    this.reset();
+  }
+  set(prefs) {
+    const src = prefs || {};
+    this.gateOn = src.gate === true;
+    this.compOn = src.comp === true;
+    this.gateLin = dbToLin(dynClamp(src.gateDb, -45, -60, -20, 1));
+    this.compDb = dynClamp(src.compDb, -18, -40, 0, 1);
+    this.ratio = dynClamp(src.ratio, 3, 1, 8, 0.5);
+    this.outLin = dbToLin(dynClamp(src.outDb, 0, -12, 12, 1));
+    this.gateAtk = dynCoeff(this.fs, dynClamp(src.gateMs, 2, 1, 50, 1) / 1000);
+    this.gateRel = dynCoeff(this.fs, 0.040);
+    this.holdN = Math.max(1, Math.round(this.fs * 0.200));
+    const lookN = Math.max(1, Math.round(this.fs * 0.020));
+    if (!this.look || this.look.length !== lookN) {
+      this.look = new Float32Array(lookN);
+      this.lookI = 0;
+      this.lookFill = 0;
+    }
+    this.envAtk = dynCoeff(this.fs, 0.003);
+    this.envRel = dynCoeff(this.fs, 0.050);
+    this.compAtk = dynCoeff(this.fs, 0.005);
+    this.compRel = dynCoeff(this.fs, 0.100);
+  }
+  reset() {
+    this.env = 0;
+    this.gateGain = this.gateOn ? 0 : 1;
+    this.hold = 0;
+    this.compEnv = 0;
+    this.compGain = 1;
+    this.lookI = 0;
+    this.lookFill = 0;
+    if (this.look) this.look.fill(0);
+  }
+  follow(prev, sample, atk, rel) {
+    const a = Math.abs(sample);
+    const c = a > prev ? atk : rel;
+    return c * prev + (1 - c) * a;
+  }
+  process(x) {
+    let y = x;
+    if (this.gateOn) {
+      this.env = this.follow(this.env, x, this.envAtk, this.envRel);
+      if (this.env >= this.gateLin) this.hold = this.holdN;
+      else if (this.hold > 0) this.hold--;
+      const want = this.hold > 0 ? 1 : 0;
+      const c = want > this.gateGain ? this.gateAtk : this.gateRel;
+      this.gateGain = c * this.gateGain + (1 - c) * want;
+      const delayed = this.lookFill >= this.look.length ? this.look[this.lookI] : 0;
+      this.look[this.lookI] = x;
+      this.lookI = (this.lookI + 1) % this.look.length;
+      if (this.lookFill < this.look.length) this.lookFill++;
+      y = delayed * this.gateGain;
+      if (this.gateGain < 0.5) {
+        this.compEnv = 0;
+        this.compGain = this.outLin;
+      }
+    }
+    if (this.compOn) {
+      this.compEnv = this.follow(this.compEnv, y, this.compAtk, this.compRel);
+      const level = 20 * Math.log10(Math.max(this.compEnv, 1e-8));
+      let gainDb = 0;
+      if (level > this.compDb && this.ratio > 1) {
+        gainDb = -(level - this.compDb) * (1 - 1 / this.ratio);
+      }
+      const want = dbToLin(gainDb) * this.outLin;
+      const c = want < this.compGain ? this.compAtk : this.compRel;
+      this.compGain = c * this.compGain + (1 - c) * want;
+      y *= this.compGain;
+    }
+    if (y > 1) y = 1;
+    else if (y < -1) y = -1;
+    return y;
+  }
+}
+
+function eqClamp(value, fallback, lo, hi) {
+  const n = Number(value);
+  if (!isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function makePeak(fs, hz, db, q) {
+  const f0 = Math.max(20, Math.min(fs * 0.45, eqClamp(hz, 1000, 60, 7000)));
+  const gain = eqClamp(db, 0, -15, 15);
+  const qq = Math.max(0.2, eqClamp(q, 1.4, 0.3, 8));
+  const a = Math.pow(10, gain / 40);
+  const w0 = 2 * Math.PI * f0 / fs;
+  const cos = Math.cos(w0);
+  const sin = Math.sin(w0);
+  const alpha = sin / (2 * qq);
+  const a0 = 1 + alpha / a;
+  return {
+    b0: (1 + alpha * a) / a0, b1: (-2 * cos) / a0, b2: (1 - alpha * a) / a0,
+    a1: (-2 * cos) / a0, a2: (1 - alpha / a) / a0,
+    z1: 0, z2: 0,
+  };
+}
+
+class TxEq {
+  constructor(fs) {
+    this.fs = fs || 48000;
+    this.set({});
+  }
+  set(prefs) {
+    const src = prefs || {};
+    this.on = src.on === true;
+    this.stages = [];
+    if (!this.on) return;
+    const bands = Array.isArray(src.bands) ? src.bands : [];
+    for (let i = 0; i < bands.length && i < 7; i++) {
+      const b = bands[i] || {};
+      const db = eqClamp(b.db, 0, -15, 15);
+      if (!db) continue;
+      this.stages.push(makePeak(this.fs, b.hz, db, b.q));
+    }
+  }
+  reset() {
+    for (let i = 0; i < this.stages.length; i++) {
+      this.stages[i].z1 = 0;
+      this.stages[i].z2 = 0;
+    }
+  }
+  process(x) {
+    if (!this.on || !this.stages.length) return x;
+    let y = x;
+    for (let i = 0; i < this.stages.length; i++) y = biquadStep(this.stages[i], y);
+    if (y > 1) y = 1;
+    else if (y < -1) y = -1;
+    return y;
+  }
+}
+
 class TxCapture extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -203,6 +359,8 @@ class TxCapture extends AudioWorkletProcessor {
     this.sum = 0;
     this.rs = null;
     this.voice = new VoiceFilter(sampleRate, 80, 7000);
+    this.eq = new TxEq(sampleRate);
+    this.dyn = new TxDynamics(sampleRate);
     if (sampleRate === OUT_RATE) {
       this.mode = 'copy';
     } else if (sampleRate === 48000) {
@@ -218,11 +376,21 @@ class TxCapture extends AudioWorkletProcessor {
         this.voice.set(d.highpass, d.lowpass);
         return;
       }
+      if (d && d.type === 'eq') {
+        this.eq.set(d);
+        return;
+      }
+      if (d && d.type === 'dyn') {
+        this.dyn.set(d);
+        return;
+      }
       if (typeof d.active === 'boolean') {
         this.active = d.active;
         this.fill = 0;
         this.sum = 0;
         this.voice.reset();
+        this.eq.reset();
+        this.dyn.reset();
         if (this.rs) this.rs.reset();
       }
     };
@@ -248,10 +416,10 @@ class TxCapture extends AudioWorkletProcessor {
     if (!x) return true;
     if (!this.active) return true;
     if (this.mode === 'copy') {
-      for (let i = 0; i < x.length; i++) this.emit(this.voice.process(x[i]));
+      for (let i = 0; i < x.length; i++) this.emit(this.dyn.process(this.eq.process(this.voice.process(x[i]))));
       return true;
     }
-    for (let i = 0; i < x.length; i++) this.rs.push(this.voice.process(x[i]), (v) => this.emit(v));
+    for (let i = 0; i < x.length; i++) this.rs.push(this.dyn.process(this.eq.process(this.voice.process(x[i]))), (v) => this.emit(v));
     return true;
   }
 }

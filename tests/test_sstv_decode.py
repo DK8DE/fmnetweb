@@ -296,6 +296,19 @@ def test_active_flag_for_muting():
     assert r["st"] == [False, False, True, False]
 
 
+def test_digital_silence_is_not_a_vis_leader():
+    # Noise Gate des Senders: exakte Nullen zwischen Sprache. Sie ergaben rechnerisch
+    # 1900 Hz, der Decoder meldete SSTV, und der Empfang war stumm geschaltet.
+    r = run_js("""const d = new FMNW_SSTV_DEC.Decoder({}); let hits = 0;
+      const voice = new Int16Array(16000);
+      for (let i = 0; i < voice.length; i++)
+        voice[i] = Math.round(8000 * (Math.sin(2 * Math.PI * 220 * i / 16000) + 0.5 * Math.sin(2 * Math.PI * 660 * i / 16000)));
+      for (const part of [new Int16Array(32000), voice, new Int16Array(16000), voice])
+        for (let i = 0; i < part.length; i += 320) { d.push(part.subarray(i, i + 320)); if (d.active) hits++; }
+      out(hits);""", "modes", "dec")
+    assert r == 0
+
+
 # --- Weitere Modi (Abschnitt A) ------------------------------------------------
 
 def _edge_col(row: bytes, ch: int, lo: int, hi: int) -> int:

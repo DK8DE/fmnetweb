@@ -155,6 +155,11 @@
     </div>
   </div>
   <div class="field check">
+    <label><input id="tx-eq" type="checkbox"> EQ gesamt aktiv</label>
+    <canvas id="tx-eq-view" class="tx-eq" width="320" height="168" aria-label="7-Band-EQ für das Senden"></canvas>
+    <div class="help">Der EQ wirkt auf das Mikrofon, bevor der Ton gesendet wird. Den Punkt hoch oder runter ziehen ändert die Anhebung, nach links oder rechts die Frequenz. Die Balken links und rechts stellen die Bandbreite ein. Doppelklick setzt das Band auf 0 dB. Sobald ein Band nicht auf 0 dB steht, ist der EQ eingeschaltet. Mit dem Häkchen lässt er sich wieder ausschalten. Dieser Browser merkt sich die Einstellung im Cookie.</div>
+  </div>
+  <div class="field check">
     <label><input id="mic-echo" type="checkbox" checked> Echounterdrückung</label>
   </div>
   <div class="field check">
@@ -179,6 +184,50 @@
       <output id="lp-hz-out" for="lp-hz">7000 Hz</output>
     </div>
     <div class="help">Schneidet hohe Anteile über dieser Frequenz. Vorgabe 7000 Hz. Die Abtastrate bleibt 16 kHz.</div>
+  </div>
+  <div class="field check">
+    <label><input id="tx-gate" type="checkbox"> Noise Gate</label>
+    <div class="help">Nur beim Senden. Unter der Schwelle geht der Mikrofonton gegen Stille. Dieser Browser merkt sich die Einstellung im Cookie.</div>
+  </div>
+  <div class="field">
+    <label for="tx-gate-db">Gate-Schwelle (dB)</label>
+    <div class="vol">
+      <input id="tx-gate-db" type="range" min="-60" max="-20" step="1" value="-45" aria-label="Gate-Schwelle in Dezibel">
+      <output id="tx-gate-db-out" for="tx-gate-db">-45 dB</output>
+    </div>
+  </div>
+  <div class="field">
+    <label for="tx-gate-ms">Gate-Attack (ms)</label>
+    <div class="vol">
+      <input id="tx-gate-ms" type="range" min="1" max="50" step="1" value="2" aria-label="Gate-Attack in Millisekunden">
+      <output id="tx-gate-ms-out" for="tx-gate-ms">2 ms</output>
+    </div>
+    <div class="help">Wie schnell das Noise Gate aufmacht. Kleinere Werte öffnen schneller. Vorgabe 2 ms.</div>
+  </div>
+  <div class="field check">
+    <label><input id="tx-comp" type="checkbox"> Kompressor</label>
+    <div class="help">Nur beim Senden. Über der Schwelle wird der Pegel gedrückt und danach um den Ausgangspegel angehoben. Dieser Browser merkt sich die Einstellung im Cookie.</div>
+  </div>
+  <div class="field">
+    <label for="tx-comp-db">Kompressor-Schwelle (dB)</label>
+    <div class="vol">
+      <input id="tx-comp-db" type="range" min="-40" max="0" step="1" value="-18" aria-label="Kompressor-Schwelle in Dezibel">
+      <output id="tx-comp-db-out" for="tx-comp-db">-18 dB</output>
+    </div>
+  </div>
+  <div class="field">
+    <label for="tx-comp-ratio">Kompressor-Verhältnis</label>
+    <div class="vol">
+      <input id="tx-comp-ratio" type="range" min="1" max="8" step="0.5" value="3" aria-label="Kompressor-Verhältnis">
+      <output id="tx-comp-ratio-out" for="tx-comp-ratio">3:1</output>
+    </div>
+  </div>
+  <div class="field">
+    <label for="tx-comp-out">Kompressor-Ausgangspegel (dB)</label>
+    <div class="vol">
+      <input id="tx-comp-out" type="range" min="-12" max="12" step="1" value="0" aria-label="Kompressor-Ausgangspegel in Dezibel">
+      <output id="tx-comp-out-out" for="tx-comp-out">0 dB</output>
+    </div>
   </div>
   <div class="field check">
     <label><input id="audio-shared" type="checkbox"> Für alle Browser dieser Station</label>
@@ -217,136 +266,304 @@
   <h2 class="section" id="serial-title">HW-PTT über Serial</h2>
   <div id="serial-ptt" class="hidden">
     <div id="serial-status" class="muted">nicht verbunden</div>
-    <div id="serial-lines" class="help"></div>
     <button id="serial-connect" class="btn" type="button">Verbinden</button>
     <button id="serial-disconnect" class="btn hidden" type="button">Verbindung trennen</button>
     <div class="field serial-line">
-      <label for="serial-cts">CTS</label>
-      <div class="serial-pick">
+      <label class="serial-name" id="serial-cts-name" for="serial-cts">CTS</label>
+      <div class="serial-pick serial-click">
+        <label for="serial-cts">Einfachklick</label>
         <select id="serial-cts">
           <option value="off">Aus</option>
           <option value="ptt" selected>PTT</option>
           <option value="scan">Suchlauf</option>
           <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
           <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
         </select>
         <label class="serial-latch" id="serial-cts-latch-wrap"><input id="serial-cts-latch" type="checkbox"> Einrasten</label>
       </div>
+      <div class="serial-pick serial-double">
+        <label for="serial-cts-double">Doppelklick</label>
+        <select id="serial-cts-double">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
+          <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
+        </select>
+      </div>
     </div>
     <div class="field serial-line">
-      <label for="serial-dsr">DSR</label>
-      <div class="serial-pick">
+      <label class="serial-name" id="serial-dsr-name" for="serial-dsr">DSR</label>
+      <div class="serial-pick serial-click">
+        <label for="serial-dsr">Einfachklick</label>
         <select id="serial-dsr">
           <option value="off">Aus</option>
           <option value="ptt" selected>PTT</option>
           <option value="scan">Suchlauf</option>
           <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
           <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
         </select>
         <label class="serial-latch" id="serial-dsr-latch-wrap"><input id="serial-dsr-latch" type="checkbox"> Einrasten</label>
       </div>
+      <div class="serial-pick serial-double">
+        <label for="serial-dsr-double">Doppelklick</label>
+        <select id="serial-dsr-double">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
+          <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
+        </select>
+      </div>
     </div>
     <div class="field serial-line">
-      <label for="serial-dcd">DCD</label>
-      <div class="serial-pick">
+      <label class="serial-name" id="serial-dcd-name" for="serial-dcd">DCD</label>
+      <div class="serial-pick serial-click">
+        <label for="serial-dcd">Einfachklick</label>
         <select id="serial-dcd">
           <option value="off">Aus</option>
           <option value="ptt" selected>PTT</option>
           <option value="scan">Suchlauf</option>
           <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
           <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
         </select>
         <label class="serial-latch" id="serial-dcd-latch-wrap"><input id="serial-dcd-latch" type="checkbox"> Einrasten</label>
       </div>
+      <div class="serial-pick serial-double">
+        <label for="serial-dcd-double">Doppelklick</label>
+        <select id="serial-dcd-double">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
+          <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
+        </select>
+      </div>
     </div>
     <div class="field serial-line">
-      <label for="serial-ri">RI</label>
-      <div class="serial-pick">
+      <label class="serial-name" id="serial-ri-name" for="serial-ri">RI</label>
+      <div class="serial-pick serial-click">
+        <label for="serial-ri">Einfachklick</label>
         <select id="serial-ri">
           <option value="off" selected>Aus</option>
           <option value="ptt">PTT</option>
           <option value="scan">Suchlauf</option>
           <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
           <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
         </select>
         <label class="serial-latch" id="serial-ri-latch-wrap"><input id="serial-ri-latch" type="checkbox"> Einrasten</label>
       </div>
-      <div class="help">Einrasten gilt nur bei PTT. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her. RI ist ohne Einstellung aus.</div>
+      <div class="serial-pick serial-double">
+        <label for="serial-ri-double">Doppelklick</label>
+        <select id="serial-ri-double">
+          <option value="off" selected>Aus</option>
+          <option value="ptt">PTT</option>
+          <option value="scan">Suchlauf</option>
+          <option value="next">Nächste aktive TG</option>
+          <option value="favnext">Nächste Favoriten-TG</option>
+          <option value="favprev">Vorherige Favoriten-TG</option>
+          <option value="favactive">Nächste aktive Favoriten-TG</option>
+          <option value="buddy">Nächster aktiver Buddy</option>
+          <option value="buddy2">Buddy mit zwei Sternen</option>
+          <option value="home">Standard-TG</option>
+          <option value="back">Vorherige TG</option>
+          <option value="mute">Audio stumm</option>
+          <option value="micmute">Mikrofon stumm</option>
+          <option value="sstvmute">SSTV-Töne stumm</option>
+          <option value="volup">Lautstärke lauter</option>
+          <option value="voldown">Lautstärke leiser</option>
+        </select>
+      </div>
+      <div class="help">Einrasten gilt nur bei PTT. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her. RI ist ohne Einstellung aus. Der Doppelklick ist der zweite Druck innerhalb von etwa 0,4 Sekunden. Solange dafür eine Funktion gewählt ist, führt ein einzelner Druck seine Funktion erst nach dieser kurzen Wartezeit aus. PTT ohne Einrasten sendet dann nur, wenn die Taste danach noch gedrückt ist. PTT als Doppelklick schaltet zwischen Dauersenden und Aus.</div>
     </div>
     <div class="field serial-line">
       <div class="serial-pick serial-led">
-        <label for="serial-dtr">DTR dauer leuchten</label>
-        <select id="serial-dtr">
-          <option value="off" selected>Aus</option>
-          <option value="ptt">PTT</option>
-          <option value="buddy">Buddy spricht</option>
-          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
-          <option value="monitor">Monitor-TG aktiv</option>
-          <option value="jump">Sofort-Wechsel aktiv</option>
-          <option value="sstv">SSTV aktiv</option>
-        </select>
-        <label for="serial-dtr-blink">DTR blinken</label>
-        <select id="serial-dtr-blink">
-          <option value="off" selected>Aus</option>
-          <option value="ptt">PTT</option>
-          <option value="buddy">Buddy spricht</option>
-          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
-          <option value="monitor">Monitor-TG aktiv</option>
-          <option value="jump">Sofort-Wechsel aktiv</option>
-          <option value="sstv">SSTV aktiv</option>
-        </select>
+        <div class="serial-led-row">
+          <div class="serial-led-pick">
+            <label for="serial-dtr">DTR dauer leuchten</label>
+            <select id="serial-dtr">
+              <option value="off" selected>Aus</option>
+              <option value="ptt">PTT</option>
+              <option value="buddy">Buddy spricht</option>
+              <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+              <option value="monitor">Monitor-TG aktiv</option>
+              <option value="jump">Sofort-Wechsel aktiv</option>
+              <option value="sstv">SSTV aktiv</option>
+              <option value="mute">Stummgeschaltet</option>
+            </select>
+          </div>
+          <button type="button" class="serial-led-test" id="serial-dtr-test" aria-pressed="false" aria-label="DTR LED testen" title="DTR LED testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
+        </div>
+        <div class="serial-led-row">
+          <div class="serial-led-pick">
+            <label for="serial-dtr-blink">DTR blinken</label>
+            <select id="serial-dtr-blink">
+              <option value="off" selected>Aus</option>
+              <option value="ptt">PTT</option>
+              <option value="buddy">Buddy spricht</option>
+              <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+              <option value="monitor">Monitor-TG aktiv</option>
+              <option value="jump">Sofort-Wechsel aktiv</option>
+              <option value="sstv">SSTV aktiv</option>
+              <option value="mute">Stummgeschaltet</option>
+            </select>
+          </div>
+          <button type="button" class="serial-led-test" id="serial-dtr-blink-test" aria-pressed="false" aria-label="DTR LED blinken testen" title="DTR LED blinken testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
+        </div>
       </div>
     </div>
     <div class="field serial-line">
       <div class="serial-pick serial-led">
-        <label for="serial-rts">RTS dauer leuchten</label>
-        <select id="serial-rts">
-          <option value="off" selected>Aus</option>
-          <option value="ptt">PTT</option>
-          <option value="buddy">Buddy spricht</option>
-          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
-          <option value="monitor">Monitor-TG aktiv</option>
-          <option value="jump">Sofort-Wechsel aktiv</option>
-          <option value="sstv">SSTV aktiv</option>
-        </select>
-        <label for="serial-rts-blink">RTS blinken</label>
-        <select id="serial-rts-blink">
-          <option value="off" selected>Aus</option>
-          <option value="ptt">PTT</option>
-          <option value="buddy">Buddy spricht</option>
-          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
-          <option value="monitor">Monitor-TG aktiv</option>
-          <option value="jump">Sofort-Wechsel aktiv</option>
-          <option value="sstv">SSTV aktiv</option>
-        </select>
+        <div class="serial-led-row">
+          <div class="serial-led-pick">
+            <label for="serial-rts">RTS dauer leuchten</label>
+            <select id="serial-rts">
+              <option value="off" selected>Aus</option>
+              <option value="ptt">PTT</option>
+              <option value="buddy">Buddy spricht</option>
+              <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+              <option value="monitor">Monitor-TG aktiv</option>
+              <option value="jump">Sofort-Wechsel aktiv</option>
+              <option value="sstv">SSTV aktiv</option>
+              <option value="mute">Stummgeschaltet</option>
+            </select>
+          </div>
+          <button type="button" class="serial-led-test" id="serial-rts-test" aria-pressed="false" aria-label="RTS LED testen" title="RTS LED testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
+        </div>
+        <div class="serial-led-row">
+          <div class="serial-led-pick">
+            <label for="serial-rts-blink">RTS blinken</label>
+            <select id="serial-rts-blink">
+              <option value="off" selected>Aus</option>
+              <option value="ptt">PTT</option>
+              <option value="buddy">Buddy spricht</option>
+              <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+              <option value="monitor">Monitor-TG aktiv</option>
+              <option value="jump">Sofort-Wechsel aktiv</option>
+              <option value="sstv">SSTV aktiv</option>
+              <option value="mute">Stummgeschaltet</option>
+            </select>
+          </div>
+          <button type="button" class="serial-led-test" id="serial-rts-blink-test" aria-pressed="false" aria-label="RTS LED blinken testen" title="RTS LED blinken testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
+        </div>
       </div>
     </div>
     <div class="field serial-line">
       <div class="serial-pick serial-led">
-        <label for="serial-txd">TXD dauer leuchten</label>
-        <select id="serial-txd">
-          <option value="off" selected>Aus</option>
-          <option value="ptt">PTT</option>
-          <option value="buddy">Buddy spricht</option>
-          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
-          <option value="monitor">Monitor-TG aktiv</option>
-          <option value="jump">Sofort-Wechsel aktiv</option>
-          <option value="sstv">SSTV aktiv</option>
-        </select>
-        <label for="serial-txd-blink">TXD blinken</label>
-        <select id="serial-txd-blink">
-          <option value="off" selected>Aus</option>
-          <option value="ptt">PTT</option>
-          <option value="buddy">Buddy spricht</option>
-          <option value="buddy2">Buddy mit zwei Sternen spricht</option>
-          <option value="monitor">Monitor-TG aktiv</option>
-          <option value="jump">Sofort-Wechsel aktiv</option>
-          <option value="sstv">SSTV aktiv</option>
-        </select>
+        <div class="serial-led-row">
+          <div class="serial-led-pick">
+            <label for="serial-txd">TXD dauer leuchten</label>
+            <select id="serial-txd">
+              <option value="off" selected>Aus</option>
+              <option value="ptt">PTT</option>
+              <option value="buddy">Buddy spricht</option>
+              <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+              <option value="monitor">Monitor-TG aktiv</option>
+              <option value="jump">Sofort-Wechsel aktiv</option>
+              <option value="sstv">SSTV aktiv</option>
+              <option value="mute">Stummgeschaltet</option>
+            </select>
+          </div>
+          <button type="button" class="serial-led-test" id="serial-txd-test" aria-pressed="false" aria-label="TXD LED testen" title="TXD LED testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
+        </div>
+        <div class="serial-led-row">
+          <div class="serial-led-pick">
+            <label for="serial-txd-blink">TXD blinken</label>
+            <select id="serial-txd-blink">
+              <option value="off" selected>Aus</option>
+              <option value="ptt">PTT</option>
+              <option value="buddy">Buddy spricht</option>
+              <option value="buddy2">Buddy mit zwei Sternen spricht</option>
+              <option value="monitor">Monitor-TG aktiv</option>
+              <option value="jump">Sofort-Wechsel aktiv</option>
+              <option value="sstv">SSTV aktiv</option>
+              <option value="mute">Stummgeschaltet</option>
+            </select>
+          </div>
+          <button type="button" class="serial-led-test" id="serial-txd-blink-test" aria-pressed="false" aria-label="TXD LED blinken testen" title="TXD LED blinken testen"><span class="serial-led-lamp" aria-hidden="true"></span></button>
+        </div>
       </div>
-      <div class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR, RTS oder TXD. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Dauerleuchten zieht den Ausgang auf LOW, die LED leuchtet. Blinken wechselt etwa zweimal pro Sekunde zwischen LOW und HIGH. Ist die LED aus, gilt das Ereignis, das zuerst eintrifft. Kommt danach das andere Ereignis dazu, überschreibt es den aktuellen Zustand. Beginnen beide im selben Moment, gewinnt das Dauerleuchten. Endet eines von beiden, zeigt die LED wieder das Ereignis, das noch ansteht. PTT leuchtet, solange du sendest oder die Sendetaste eingerastet ist. Sind bei Dauerleuchten noch höchstens 15 Sekunden der maximalen Sendezeit übrig, blinkt die PTT-LED statt zu leuchten. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes.</div>
+      <div class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR, RTS oder TXD. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Dauerleuchten zieht den Ausgang auf LOW, die LED leuchtet. Blinken wechselt etwa zweimal pro Sekunde zwischen LOW und HIGH. Ist die LED aus, gilt das Ereignis, das zuerst eintrifft. Kommt danach das andere Ereignis dazu, überschreibt es den aktuellen Zustand. Beginnen beide im selben Moment, gewinnt das Dauerleuchten. Endet eines von beiden, zeigt die LED wieder das Ereignis, das noch ansteht. PTT leuchtet, solange du sendest oder die Sendetaste eingerastet ist. Sind bei Dauerleuchten noch höchstens 15 Sekunden der maximalen Sendezeit übrig, blinkt die PTT-LED statt zu leuchten. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes. Stummgeschaltet heißt: der Empfang ist stumm.</div>
+      <div class="help">Der Lampenknopf neben jeder Auswahl schaltet die LED zum Prüfen ein oder aus, unabhängig von der gewählten Meldung. Beim Verlassen der Seite geht der Test wieder aus.</div>
     </div>
-    <div class="field"><div class="help">USB-Seriell-Adapter am PC anschließen. CTS, DSR, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf, nächste aktive TG und Audio stumm schalten mit jedem Druck um. Nur in Chrome, Edge, Opera und Vivaldi.</div></div>
+    <div class="field"><div class="help">USB-Seriell-Adapter am PC anschließen. CTS, DSR, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf und die Stummschaltungen schalten mit jedem Druck um. Die Sprungfunktionen wechseln die TG: nächste und vorherige Favoriten-TG wie die Tasten ◀ TG und TG ▶, nächste aktive Favoriten-TG und die Buddy-Sprünge nur zu TGs, auf denen gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat. Standard-TG wählt die eingestellte Standard-Talkgroup, vorherige TG die zuletzt gewählte TG. Lautstärke lauter und leiser ändern die Empfangslautstärke um 5 Prozent. Nur in Chrome, Edge, Opera und Vivaldi.</div></div>
   </div>
 
   <h2 class="section">Station (Anzeige im Dashboard)</h2>
@@ -491,9 +708,8 @@
   </details>
 
   <div id="result" class="result" role="status"></div>
-  <button id="save" class="btn primary" type="submit">Speichern</button>
   <button id="test" class="btn" type="button">Verbindung testen</button>
-  <button id="echo" class="btn" type="button">Echotest (TG 9990)</button>
+  <button id="echo" class="btn" type="button" title="Gedrückt halten zum Senden auf TG 9990">Echotest (TG 9990)</button>
 </form>
 
 <section id="network" class="network" aria-labelledby="network_title">
@@ -621,6 +837,9 @@
 <script src="/static/rc28.js"></script>
 <script src="/static/serial_ptt.js"></script>
 <script src="/static/audio_prefs.js"></script>
+<script src="/static/tx_dyn.js"></script>
+<script src="/static/tx_eq.js"></script>
 <script src="/static/settings_devices.js"></script>
+<script src="/static/settings_echo.js"></script>
 </body>
 </html>

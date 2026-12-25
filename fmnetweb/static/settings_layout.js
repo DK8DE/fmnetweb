@@ -103,7 +103,7 @@
     actions.className = 'skin-settings-actions';
     const result = document.getElementById('result');
     if (result) actions.appendChild(result);
-    for (const id of ['save', 'test', 'echo']) {
+    for (const id of ['test', 'echo']) {
       const btn = document.getElementById(id);
       if (btn) actions.appendChild(btn);
     }
@@ -115,16 +115,15 @@
       form.insertBefore(net, actions);
     }
 
-    const expert = form.querySelector(':scope > details.expert');
-    if (expert) {
-      const afterNet = net && net.parentNode === form ? net.nextElementSibling : actions;
-      form.insertBefore(card([expert], true), afterNet || actions);
-    }
-
     const sstvClean = document.getElementById('sstv-clean');
     if (sstvClean) {
       sstvClean.classList.add('skin-settings-card', 'skin-settings-wide');
       form.insertBefore(sstvClean, actions);
+    }
+
+    const expert = form.querySelector(':scope > details.expert');
+    if (expert) {
+      form.insertBefore(card([expert], true), actions);
     }
 
     const about = document.querySelector('main.wrap > section.about');

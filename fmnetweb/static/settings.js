@@ -110,6 +110,7 @@
         $('lon').value = pos.coords.longitude.toFixed(6);
         for (const id of ['lat', 'lon']) $(id).dispatchEvent(new Event('input'));
         msg.textContent = '';
+        queueSave();
       }, (err) => {
         done();
         msg.textContent = GEO_ERRORS[err && err.code] ||
@@ -155,20 +156,20 @@
       if (data.version) $('about_version').textContent = String(data.version);
       $('update_send_callsign').checked = data.update_send_callsign !== false;
       const servers = Array.isArray(data.servers) ? data.servers : [];
-      $('server1').value = servers[0] || '';
-      $('server2').value = servers.slice(1).join(', ');
-      for (const k of TEXT) $(k).value = listText(data[k]);
-      $('aprs_enabled').checked = !!data.aprs_enabled;
-      $('sstv_auto_rx').checked = data.sstv_auto_rx !== false;
-      $('sstv_auto_rx_closed').checked = data.sstv_auto_rx_closed !== false;
-      $('api_enabled').checked = !!data.api_enabled;
-      $('api_require_password').checked = !!data.api_require_password;
-      $('opus_bitrate').value = String(data.opus_bitrate || 64000);
+      setValue('server1', servers[0] || '');
+      setValue('server2', servers.slice(1).join(', '));
+      for (const k of TEXT) setValue(k, listText(data[k]));
+      setChecked('aprs_enabled', !!data.aprs_enabled);
+      setChecked('sstv_auto_rx', data.sstv_auto_rx !== false);
+      setChecked('sstv_auto_rx_closed', data.sstv_auto_rx_closed !== false);
+      setChecked('api_enabled', !!data.api_enabled);
+      setChecked('api_require_password', !!data.api_require_password);
+      setValue('opus_bitrate', String(data.opus_bitrate || 64000));
       updateAprsPlaceholder();
       showAprsStatus(data.aprs_status);
-      $('auth_key').value = '';
-      $('web_password').value = '';
-      $('web_password_clear').checked = false;
+      setValue('auth_key', '');
+      setValue('web_password', '');
+      setChecked('web_password_clear', false);
       $('web_password_clear').disabled = !data.web_password_set;
       $('web_password_clear').closest('.field').classList.toggle('hidden', !data.web_password_set);
       if (data.web_password_set) {
@@ -185,9 +186,47 @@
         $('auth_key').placeholder = 'noch nicht gesetzt';
         $('auth_help').textContent = 'Pflichtfeld: das Passwort für den Reflektor eintragen.';
       }
+      markSaved();
     } catch (e) {
       setGeneral('Einstellungen konnten nicht geladen werden: ' + e.message);
     }
+  }
+
+  function setValue(id, value) {
+    const el = $(id);
+    if (!el || document.activeElement === el) return;
+    el.value = value;
+  }
+
+  function setChecked(id, on) {
+    const el = $(id);
+    if (!el || document.activeElement === el) return;
+    el.checked = !!on;
+  }
+
+  let savedKey = '';
+  function markSaved() {
+    savedKey = current ? JSON.stringify(collectCurrent()) : '';
+  }
+
+  function unchanged() {
+    return !!savedKey && JSON.stringify(collect()) === savedKey;
+  }
+
+  // Gespeicherter Stand aus den geladenen Daten, nicht aus dem Formular:
+  // ein Feld, das gerade bearbeitet wird, darf nicht als schon gespeichert gelten.
+  function collectCurrent() {
+    const data = {};
+    const servers = current && Array.isArray(current.servers) ? current.servers : [];
+    data.servers = [String(servers[0] || '').trim(), servers.slice(1).map(String).join(', ').trim()].filter((s) => s);
+    for (const k of TEXT) data[k] = listText(current ? current[k] : '').trim();
+    data.aprs_enabled = !!(current && current.aprs_enabled);
+    data.sstv_auto_rx = !current || current.sstv_auto_rx !== false;
+    data.sstv_auto_rx_closed = !current || current.sstv_auto_rx_closed !== false;
+    data.api_enabled = !!(current && current.api_enabled);
+    data.api_require_password = !!(current && current.api_require_password);
+    data.opus_bitrate = String((current && current.opus_bitrate) || 64000);
+    return data;
   }
 
   function collect() {
@@ -207,23 +246,30 @@
     return data;
   }
 
-  async function save(ev) {
-    ev.preventDefault();
+  let saveChain = Promise.resolve(true);
+  let portRedirect = false;
+
+  function queueSave() {
+    saveChain = saveChain.then(saveNow, saveNow);
+    return saveChain;
+  }
+
+  async function saveNow() {
+    if (!current || unchanged()) return true;
     clearErrors();
     setResult('');
-    const btn = $('save');
-    btn.disabled = true;
     try {
       const payload = collect();
       const before = current;
       const { status, data } = await api('POST', '/api/settings', payload);
       if (data && data.ok) {
-        $('auth_key').value = '';
-        $('web_password').value = '';
+        setValue('auth_key', '');
+        setValue('web_password', '');
         if (data.redirect) {
+          portRedirect = true;
           setResult('Gespeichert. Der Dienst startet neu – weiter in 3 s …');
           setTimeout(() => { location.href = data.redirect; }, 3000);
-          return;
+          return true;
         }
         await load();
         if (payload.auth_key || differs(before, current, REFLECTOR_KEYS)) {
@@ -233,15 +279,14 @@
         } else {
           setResult('Gespeichert.');
         }
-      } else if (data && data.errors) {
-        showErrors(data.errors);
-      } else {
-        setGeneral('Speichern fehlgeschlagen (HTTP ' + status + ').');
+        return true;
       }
+      if (data && data.errors) showErrors(data.errors);
+      else setGeneral('Speichern fehlgeschlagen (HTTP ' + status + ').');
+      return false;
     } catch (e) {
       setGeneral('Speichern fehlgeschlagen: ' + e.message);
-    } finally {
-      btn.disabled = false;
+      return false;
     }
   }
 
@@ -478,11 +523,35 @@
   });
   $('update_send_callsign').addEventListener('change', saveSendCallsign);
 
-  form.addEventListener('submit', save);
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    queueSave();
+  });
   $('test').addEventListener('click', test);
-  $('echo').addEventListener('click', () => { location.href = '/?echotest=1'; });
   $('callsign').addEventListener('input', updateAprsPlaceholder);
   setupGeo();
+  const SAVE_IDS = ['server1', 'server2'].concat(TEXT, [
+    'auth_key', 'web_password', 'web_password_clear',
+    'aprs_enabled', 'sstv_auto_rx', 'sstv_auto_rx_closed',
+    'api_enabled', 'api_require_password', 'opus_bitrate',
+  ]);
+  for (const id of SAVE_IDS) {
+    const el = $(id);
+    if (!el) continue;
+    if (el.type === 'checkbox' || el.tagName === 'SELECT') {
+      el.addEventListener('change', () => { queueSave(); });
+    } else {
+      el.addEventListener('blur', () => { queueSave(); });
+    }
+  }
+  const back = document.querySelector('a.back');
+  if (back) {
+    back.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      const ok = await queueSave();
+      if (ok && !portRedirect) location.href = back.href;
+    });
+  }
   for (const i of form.querySelectorAll('input')) {
     i.addEventListener('input', () => {
       i.removeAttribute('aria-invalid');

@@ -20,6 +20,9 @@
   let stAt = 0;           // performance.now() beim Empfang
   let activeItems = [];
   let lhItems = [];
+  let tgSeen = null;
+  let prevTg = null;
+  let micMuted = false;
   const names = new Map();
   let echotest = new URLSearchParams(location.search).has('echotest');
 
@@ -431,6 +434,7 @@
       if (on === had) return;
       if (on) rxMutes.add(key); else rxMutes.delete(key);
       if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+      serialApplyOutputs();
     },
   };
   window.FMNW = FMNW;
@@ -525,9 +529,19 @@
       .catch(() => {});
   }
 
+  let defaultTg = null;
   function checkLogin() {
     fetch('/api/settings', { cache: 'no-store', credentials: 'same-origin' })
-      .then((r) => { if (r.status === 401) location.href = '/login'; })
+      .then((r) => {
+        if (r.status === 401) {
+          location.href = '/login';
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
+      .then((body) => {
+        if (body && Number.isInteger(body.default_tg) && body.default_tg > 0) defaultTg = body.default_tg;
+      })
       .catch(() => {});
   }
 
@@ -536,6 +550,10 @@
       case 'state':
         st = msg;
         stAt = performance.now();
+        if (typeof st.tg === 'number') {
+          if (tgSeen !== null && tgSeen !== st.tg) prevTg = tgSeen;
+          tgSeen = st.tg;
+        }
         if (st.tg_name) names.set(st.tg, st.tg_name);
         if (st.tg_names && typeof st.tg_names === 'object') {
           for (const k of Object.keys(st.tg_names)) {
@@ -1262,6 +1280,26 @@
     const msg = { type: 'filter', highpass: p.highpassHz, lowpass: p.lowpassHz };
     if (txNode) txNode.port.postMessage(msg);
     if (rxNode) rxNode.port.postMessage(msg);
+    applyTxEq();
+    applyTxDyn();
+  }
+
+  function applyTxEq() {
+    if (!txNode || !window.FMNW_TXEQ) return;
+    const api = window.FMNW_TXEQ;
+    const before = api.readCookie();
+    const p = api.forTransmit ? api.forTransmit(before) : before;
+    if (api.writeCookie && p.on !== before.on) api.writeCookie(p);
+    txNode.port.postMessage({ type: 'eq', on: p.on, bands: p.bands });
+  }
+
+  function applyTxDyn() {
+    if (!txNode || !window.FMNW_TXDYN) return;
+    const p = window.FMNW_TXDYN.readCookie();
+    txNode.port.postMessage({
+      type: 'dyn', gate: p.gate, gateDb: p.gateDb, gateMs: p.gateMs, comp: p.comp,
+      compDb: p.compDb, ratio: p.ratio, outDb: p.outDb,
+    });
   }
 
   function micFlagsSame(a, b) {
@@ -1305,6 +1343,8 @@
       micBuf = new Float32Array(micAnalyser.fftSize);
       txNode = node;
       applyToneFilter(prefs);
+      applyTxEq();
+      applyTxDyn();
     }
     if (micSource) micSource.disconnect();
     if (micStream) micStream.getTracks().forEach((t) => t.stop());
@@ -1334,7 +1374,7 @@
         updateMute();
         if (!ctx.audioWorklet) throw new Error('AudioWorklet fehlt – Seite über https:// öffnen');
         await ctx.audioWorklet.addModule('/static/rx-worklet.js');
-        await ctx.audioWorklet.addModule('/static/tx-worklet.js');
+        await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=eq2');
         gain = ctx.createGain();
         gain.gain.value = rxGain();
         if (sinkMode === 'element') {
@@ -1453,6 +1493,8 @@
     send({ cmd: 'ptt', on: true });
     pttSent = true;
     pttSentAt = performance.now();
+    applyTxEq();
+    applyTxDyn();
     txNode.port.postMessage({ active: true });
     render();
   }
@@ -1523,8 +1565,10 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         releasePtt();
-      } else if (ctx && ctx.state !== 'running') {
-        ctx.resume().catch(() => {});
+      } else {
+        applyTxEq();
+        applyTxDyn();
+        if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
       }
     });
   }
@@ -1706,7 +1750,7 @@
     return 100;
   }
 
-  function micGainValue() { return savedMicVol() / 100; }
+  function micGainValue() { return micMuted ? 0 : savedMicVol() / 100; }
 
   // --- Ton-Freigabe ohne Overlay --------------------------------------------
   // Browser lassen Ton oft erst nach einer Nutzeraktion zu. Die erste Aktion
@@ -1833,10 +1877,9 @@
     return Array.from(seen).sort((a, b) => a - b);
   }
 
-  function serialNextTg() {
-    const tgs = recentActiveTgs();
+  function serialCycleTg(tgs, empty) {
     if (!tgs.length) {
-      showNotice('Keine aktive TG in den letzten 10 Sekunden');
+      showNotice(empty);
       return;
     }
     const cur = st && typeof st.tg === 'number' ? st.tg : null;
@@ -1844,22 +1887,113 @@
     send({ cmd: 'select_tg', tg: tgs[(i + 1) % tgs.length] });
   }
 
-  function serialLine(line, down) {
-    const map = serialMap();
-    const cfg = map && map[line] ? map[line] : { action: line === 'ringIndicator' ? 'off' : 'ptt', latch: false };
-    if (cfg.action === 'ptt' && cfg.latch) {
-      if (!down) return;
-      if (serialLatchWant) {
-        serialLatchWant = false;
-        serialNotice = '';
-        if (!serialHold.size && pttSource === 'serial') releasePtt();
-        return;
-      }
-      serialLatchWant = true;
-      trySerialPtt();
+  function serialNextTg() {
+    serialCycleTg(recentActiveTgs(), 'Keine aktive TG in den letzten 10 Sekunden');
+  }
+
+  function recentBuddyTgs(starOnly) {
+    const now = Date.now() / 1000;
+    const seen = new Set();
+    const take = (it) => {
+      if (!it || typeof it.tg !== 'number' || !it.call) return;
+      if (starOnly ? buddySwitchOf(it.call) : !!buddyOf(it.call)) seen.add(it.tg);
+    };
+    for (const it of activeItems) take(it);
+    if (st && st.talker) take({ tg: st.tg, call: st.talker.call });
+    for (const it of lhItems) {
+      if (it && it.ts && now - it.ts < SERIAL_RECENT_S) take(it);
+    }
+    return Array.from(seen).sort((a, b) => a - b);
+  }
+
+  function activeFavoriteTgs() {
+    const favs = st && Array.isArray(st.favorites) ? st.favorites : [];
+    const live = new Set(recentActiveTgs());
+    return favs.filter((tg) => live.has(tg));
+  }
+
+  function serialHomeTg() {
+    if (!Number.isInteger(defaultTg) || defaultTg < 1) {
+      showNotice('Standard-TG ist noch nicht bekannt');
       return;
     }
-    if (cfg.action === 'ptt') {
+    if (st && st.tg === defaultTg) {
+      showNotice('Schon auf der Standard-TG ' + defaultTg + '.');
+      return;
+    }
+    send({ cmd: 'select_tg', tg: defaultTg });
+  }
+
+  function serialBackTg() {
+    if (!Number.isInteger(prevTg) || prevTg < 0) {
+      showNotice('Keine vorherige TG');
+      return;
+    }
+    send({ cmd: 'select_tg', tg: prevTg });
+  }
+
+  function serialMicMute() {
+    micMuted = !micMuted;
+    if (micGain && ctx) micGain.gain.setTargetAtTime(micGainValue(), ctx.currentTime, 0.02);
+    showNotice(micMuted ? 'Mikrofon stumm' : 'Mikrofon wieder an');
+  }
+
+  function serialSstvMute() {
+    const box = $('sstv-mute');
+    if (!box) {
+      showNotice('SSTV-Töne nicht verfügbar');
+      return;
+    }
+    box.checked = !box.checked;
+    box.dispatchEvent(new Event('change'));
+    showNotice(box.checked ? 'SSTV-Töne stumm' : 'SSTV-Töne wieder an');
+  }
+
+  function serialVolStep(dir) {
+    const cur = readVolPct('fmnw-vol', 70);
+    const next = Math.max(0, Math.min(200, cur + dir * 5));
+    applyVolSlider('rx', next);
+    const slider = $('vol-rx');
+    if (slider) slider.value = String(next);
+    showNotice('Lautstärke ' + next + ' %.');
+  }
+
+  const SERIAL_DBL_MS = 400;
+  const serialTap = {};
+  const serialDown = new Set();
+
+  function serialCfg(line) {
+    const map = serialMap();
+    if (map && map[line]) return map[line];
+    return { action: line === 'ringIndicator' ? 'off' : 'ptt', latch: false, double: 'off' };
+  }
+
+  function serialClearTaps() {
+    for (const line of Object.keys(serialTap)) {
+      clearTimeout(serialTap[line].timer);
+      delete serialTap[line];
+    }
+  }
+
+  function serialToggleLatch() {
+    if (serialLatchWant) {
+      serialLatchWant = false;
+      serialNotice = '';
+      if (!serialHold.size && pttSource === 'serial') releasePtt();
+      return;
+    }
+    serialLatchWant = true;
+    trySerialPtt();
+  }
+
+  function serialApplyAction(line, cfg, down, asDouble) {
+    const action = asDouble ? (cfg.double || 'off') : cfg.action;
+    const latch = action === 'ptt' && (asDouble || cfg.latch);
+    if (action === 'ptt' && latch) {
+      if (down) serialToggleLatch();
+      return;
+    }
+    if (action === 'ptt') {
       if (down) serialHold.add(line);
       else serialHold.delete(line);
       if (!serialWantsTx()) {
@@ -1871,15 +2005,70 @@
       return;
     }
     if (!down) return;
-    if (cfg.action === 'scan') {
+    if (action === 'scan') {
       send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) });
-    } else if (cfg.action === 'next') {
+    } else if (action === 'next') {
       serialNextTg();
-    } else if (cfg.action === 'mute') {
+    } else if (action === 'favnext') {
+      send({ cmd: 'tg_step', dir: 1 });
+    } else if (action === 'favprev') {
+      send({ cmd: 'tg_step', dir: -1 });
+    } else if (action === 'favactive') {
+      serialCycleTg(activeFavoriteTgs(), 'Keine aktive Favoriten-TG in den letzten 10 Sekunden');
+    } else if (action === 'buddy') {
+      serialCycleTg(recentBuddyTgs(false), 'Kein aktiver Buddy in den letzten 10 Sekunden');
+    } else if (action === 'buddy2') {
+      serialCycleTg(recentBuddyTgs(true), 'Kein Buddy mit zwei Sternen in den letzten 10 Sekunden');
+    } else if (action === 'home') {
+      serialHomeTg();
+    } else if (action === 'back') {
+      serialBackTg();
+    } else if (action === 'mute') {
       const on = !rxMutes.has('serial');
       FMNW.muteRx('serial', on);
       showNotice(on ? 'Empfang stumm' : 'Empfang wieder an');
+    } else if (action === 'micmute') {
+      serialMicMute();
+    } else if (action === 'sstvmute') {
+      serialSstvMute();
+    } else if (action === 'volup') {
+      serialVolStep(1);
+    } else if (action === 'voldown') {
+      serialVolStep(-1);
     }
+  }
+
+  function serialLine(line, down) {
+    if (down) serialDown.add(line);
+    else serialDown.delete(line);
+    const cfg = serialCfg(line);
+    const dbl = cfg.double && cfg.double !== 'off' ? cfg.double : 'off';
+    if (dbl === 'off') {
+      serialApplyAction(line, cfg, down, false);
+      return;
+    }
+    if (!down) {
+      if (cfg.action === 'ptt' && !cfg.latch && serialHold.has(line)) serialApplyAction(line, cfg, false, false);
+      return;
+    }
+    const now = Date.now();
+    const tap = serialTap[line];
+    if (tap && now - tap.at <= SERIAL_DBL_MS) {
+      clearTimeout(tap.timer);
+      delete serialTap[line];
+      serialApplyAction(line, cfg, true, true);
+      return;
+    }
+    if (tap) clearTimeout(tap.timer);
+    serialTap[line] = {
+      at: now,
+      timer: setTimeout(() => {
+        delete serialTap[line];
+        const nowCfg = serialCfg(line);
+        if (nowCfg.action === 'ptt' && !nowCfg.latch && !serialDown.has(line)) return;
+        serialApplyAction(line, nowCfg, true, false);
+      }, SERIAL_DBL_MS),
+    };
   }
 
   function trySerialPtt() {
@@ -1941,6 +2130,7 @@
       favoriteSwitch: st && Array.isArray(st.favorite_switch) ? st.favorite_switch : [],
       own: st && st.callsign ? st.callsign : '',
       sstv: sstvTalking(),
+      mute: rxMutes.size > 0,
       ptt: serialLatchWant || (pttDown && !pttRefused),
     };
     const restBlink = serialPttRestBlink();
@@ -1966,6 +2156,8 @@
     navigator.serial.addEventListener('connect', () => serialPtt.autoConnect());
     navigator.serial.addEventListener('disconnect', (e) => {
       serialPtt.lost(e.target);
+      serialClearTaps();
+      serialDown.clear();
       serialLatchWant = false;
       serialHold.clear();
       if (pttSource === 'serial') releasePtt();
@@ -1983,7 +2175,7 @@
       if (!serialWantsTx() && pttSource === 'serial') releasePtt();
       serialApplyOutputs();
     });
-    window.addEventListener('pagehide', () => { if (serialPtt) serialPtt.close(); });
+    window.addEventListener('pagehide', () => { serialClearTaps(); if (serialPtt) serialPtt.close(); });
     const again = (left) => {
       serialPtt.autoConnect().then((ok) => {
         if (!ok && left > 0 && api.SerialPtt.wanted()) setTimeout(() => again(left - 1), 250);

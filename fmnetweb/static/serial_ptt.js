@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* FMNetWeb – Serial-Eingänge CTS, DSR, DCD und RI, Ausgänge DTR, RTS und TXD. */
 'use strict';
 (function (root) {
   const LINES = ['clearToSend', 'dataSetReady', 'dataCarrierDetect', 'ringIndicator'];
-  const ACTIONS = ['off', 'ptt', 'scan', 'next', 'mute'];
+  const ACTIONS = ['off', 'ptt', 'scan', 'next', 'favnext', 'favprev', 'favactive', 'buddy', 'buddy2', 'home', 'back', 'mute', 'micmute', 'sstvmute', 'volup', 'voldown'];
   const OUTS = ['dataTerminalReady', 'requestToSend', 'txd'];
-  const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv'];
+  const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv', 'mute'];
   const BLINK_MS = 250;
   const LS = 'fmnw-serial-ptt';
   const LS_OFF = 'fmnw-serial-ptt-off';
@@ -70,7 +71,7 @@
     const out = {};
     for (const k of LINES) {
       const off = k === 'ringIndicator';
-      out[k] = { action: off ? 'off' : 'ptt', latch: off ? false : latch };
+      out[k] = { action: off ? 'off' : 'ptt', latch: off ? false : latch, double: 'off' };
     }
     out.outputs = {};
     out.blinks = {};
@@ -92,7 +93,11 @@
     for (const k of LINES) {
       const it = data[k];
       if (!it || ACTIONS.indexOf(it.action) < 0) continue;
-      out[k] = { action: it.action, latch: it.action === 'ptt' && !!it.latch };
+      out[k] = {
+        action: it.action,
+        latch: it.action === 'ptt' && !!it.latch,
+        double: ACTIONS.indexOf(it.double) >= 0 ? it.double : 'off',
+      };
     }
     const outs = data.outputs && typeof data.outputs === 'object' ? data.outputs : {};
     const blinks = data.blinks && typeof data.blinks === 'object' ? data.blinks : {};
@@ -109,7 +114,11 @@
     for (const k of LINES) {
       const it = src[k];
       if (!it || ACTIONS.indexOf(it.action) < 0) continue;
-      out[k] = { action: it.action, latch: it.action === 'ptt' && !!it.latch };
+      out[k] = {
+        action: it.action,
+        latch: it.action === 'ptt' && !!it.latch,
+        double: ACTIONS.indexOf(it.double) >= 0 ? it.double : 'off',
+      };
     }
     const outs = src.outputs && typeof src.outputs === 'object' ? src.outputs : {};
     const blinks = src.blinks && typeof src.blinks === 'object' ? src.blinks : {};
@@ -159,6 +168,7 @@
       return false;
     }
     if (action === 'sstv') return !!src.sstv;
+    if (action === 'mute') return !!src.mute;
     if (action === 'ptt') return !!src.ptt;
     return false;
   }

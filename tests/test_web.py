@@ -1618,8 +1618,18 @@ def test_settings_has_network():
     for ident in ("network", "net-iface", "net-method", "net-address", "net-gateway", "net-dns1", "net-apply", "net-scan", "net-connect", "net-link"):
         assert 'id="%s"' % ident in html
     assert html.index('class="expert"') < html.index('id="network"')
+    assert 'id="save"' not in html
+    js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings.js").read_text(encoding="utf-8")
+    assert "queueSave" in js and "a.back" in js and "blur" in js
+    assert "echotest=1" not in js
+    echo = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings_echo.js").read_text(encoding="utf-8")
+    assert 'src="/static/settings_echo.js"' in html
+    assert "ECHO_TG = 9990" in echo and "select_tg" in echo
+    assert "st.tg !== ECHO_TG" in echo and "cmd: 'ptt'" in echo
+    assert "location.href" not in echo
     layout = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings_layout.js").read_text(encoding="utf-8")
-    assert layout.index("getElementById('network')") < layout.index("details.expert")
+    assert layout.index("getElementById('network')") < layout.index("getElementById('sstv-clean')")
+    assert layout.index("getElementById('sstv-clean')") < layout.index("details.expert")
     assert "getElementById('api_port')" in layout
     assert layout.index("getElementById('rc-title')") < layout.index("getElementById('api_port')")
     assert layout.index("getElementById('serial-title')") < layout.index("getElementById('api_port')")
@@ -1971,14 +1981,23 @@ def test_skin_css_keeps_only_colors():
 
 async def test_audio_processing_defaults_on_and_saved(env):
     html = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings.html").read_text(encoding="utf-8")
-    for ident in ("mic-echo", "mic-ns", "mic-agc", "audio-shared", "hp-hz", "lp-hz"):
+    for ident in ("mic-echo", "mic-ns", "mic-agc", "audio-shared", "hp-hz", "lp-hz",
+                  "tx-gate", "tx-gate-db", "tx-gate-ms", "tx-comp", "tx-comp-db", "tx-comp-ratio", "tx-comp-out",
+                  "tx-eq", "tx-eq-view"):
         assert 'id="%s"' % ident in html
+    assert 'id="tx-gate" type="checkbox"' in html
+    assert 'id="tx-comp" type="checkbox"' in html
+    assert "/static/tx_dyn.js" in html
+    assert "/static/tx_eq.js" in html
+    assert 'id="tx-eq" type="checkbox"' in html
     assert 'id="mic-echo" type="checkbox" checked' in html
     assert 'id="mic-ns" type="checkbox" checked' in html
     assert 'id="mic-agc" type="checkbox" checked' in html
     assert "/static/audio_prefs.js" in html
     index = (Path(__file__).resolve().parent.parent / "fmnetweb/static/index.html").read_text(encoding="utf-8")
     assert index.index("/static/audio_prefs.js") < index.index("/static/app.js")
+    assert index.index("/static/tx_dyn.js") < index.index("/static/app.js")
+    assert index.index("/static/tx_eq.js") < index.index("/static/app.js")
     await env.login()
     r = await env.client.get("/api/audio", headers=env.auth)
     assert r.status == 200

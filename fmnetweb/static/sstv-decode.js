@@ -76,10 +76,15 @@
   const LVL_MIN_N = 4;         // ab so vielen Samples außerhalb des Pegels
   // Der Betrag relativ zum Pegel wird nur mit LVL_DEEP, LVL_LO und LVL_HI verglichen:
   // gespeichert wird deshalb nur die Klasse (1 Byte statt 4 je Sample)
-  const AM_DEEP = 0;           // < LVL_DEEP
-  const AM_LOW = 1;            // LVL_DEEP … < LVL_LO
-  const AM_OK = 2;             // LVL_LO … LVL_HI
-  const AM_HIGH = 3;           // > LVL_HI
+  const AM_SILENT = 0;         // Betrag unter SILENT_MAG: Stille, Frequenz ohne Aussage
+  const AM_DEEP = 1;           // < LVL_DEEP
+  const AM_LOW = 2;            // LVL_DEEP … < LVL_LO
+  const AM_OK = 3;             // LVL_LO … LVL_HI
+  const AM_HIGH = 4;           // > LVL_HI
+  // Betrag nach dem Tiefpass (Ton mit Amplitude A: A/2), 5e-4 entspricht rund -60 dBFS.
+  // Bei digitaler Stille (Noise Gate des Senders) ergibt die Phasendifferenz genau
+  // 0 und damit 1900 Hz; ohne diese Grenze gilt jede Sprechpause als VIS-Vorton.
+  const SILENT_MAG = 5e-4;
   function amClass(r) {
     const v = Math.fround(r);  // wie früher als Float32 gespeichert und verglichen
     return v < LVL_DEEP ? AM_DEEP : v < LVL_LO ? AM_LOW : v > LVL_HI ? AM_HIGH : AM_OK;
@@ -183,7 +188,7 @@
         this.fr[k - this.off] = F_CENTER + Math.atan2(im, re) * k2f;
         const mag = Math.sqrt(i * i + q * q);
         if (this.lvl === 0) this.lvl = mag;
-        this.am[k - this.off] = amClass(this.lvl > 0 ? mag / this.lvl : 1);
+        this.am[k - this.off] = mag < SILENT_MAG ? AM_SILENT : amClass(this.lvl > 0 ? mag / this.lvl : 1);
         // Pegel langsam nachführen, Ausreißer nur begrenzt
         this.lvl += (Math.min(Math.max(mag, 0.5 * this.lvl), 2 * this.lvl) - this.lvl) / LVL_TC;
         this.len = k + 1;
@@ -277,7 +282,7 @@
         for (; m < e1 && this.am[m - this.off] <= AM_LOW; m++) {
           const f = this.fr[m - this.off];
           if (f < PIX_MIN || f > PIX_MAX) spike = true;
-          if (this.am[m - this.off] === AM_DEEP) deep = true;
+          if (this.am[m - this.off] <= AM_DEEP) deep = true;
         }
         if ((m - k <= run && deep) || spike) fault.fill(1, k - e0, m - e0);
         k = m;
@@ -346,7 +351,8 @@
           return false;
         }
         const sm = this.mean(this.scan - half, this.scan + half);
-        if (Math.abs(sm - 1900) < 100) {
+        const silent = this.am[Math.round(this.scan) - this.off] === AM_SILENT;
+        if (!silent && Math.abs(sm - 1900) < 100) {
           this.leaderRun += 1;
           this.sinceLeader = 0;
         } else {

@@ -77,20 +77,33 @@ def test_default_map_is_ptt_and_latch_only_for_ptt():
     r = run_js(
         "const d = s.defaultMap();"
         "const w = s.writeMap({"
-        "clearToSend: {action: 'scan', latch: true},"
-        "dataSetReady: {action: 'ptt', latch: true},"
-        "dataCarrierDetect: {action: 'mute', latch: true},"
-        "ringIndicator: {action: 'ptt', latch: true}"
+        "clearToSend: {action: 'scan', latch: true, double: 'mute'},"
+        "dataSetReady: {action: 'ptt', latch: true, double: 'next'},"
+        "dataCarrierDetect: {action: 'mute', latch: true, double: 'nope'},"
+        "ringIndicator: {action: 'ptt', latch: true, double: 'scan'}"
         "});"
         "console.log(JSON.stringify([d.clearToSend, d.dataSetReady, d.ringIndicator, w.clearToSend, w.dataSetReady, w.dataCarrierDetect, w.ringIndicator]));"
     )
-    assert r[0] == {"action": "ptt", "latch": False}
-    assert r[1] == {"action": "ptt", "latch": False}
-    assert r[2] == {"action": "off", "latch": False}
-    assert r[3] == {"action": "scan", "latch": False}
-    assert r[4] == {"action": "ptt", "latch": True}
-    assert r[5] == {"action": "mute", "latch": False}
-    assert r[6] == {"action": "ptt", "latch": True}
+    assert r[0] == {"action": "ptt", "latch": False, "double": "off"}
+    assert r[1] == {"action": "ptt", "latch": False, "double": "off"}
+    assert r[2] == {"action": "off", "latch": False, "double": "off"}
+    assert r[3] == {"action": "scan", "latch": False, "double": "mute"}
+    assert r[4] == {"action": "ptt", "latch": True, "double": "next"}
+    assert r[5] == {"action": "mute", "latch": False, "double": "off"}
+    assert r[6] == {"action": "ptt", "latch": True, "double": "scan"}
+    extra = run_js(
+        "const w = s.writeMap({"
+        "clearToSend: {action: 'micmute', latch: true, double: 'buddy2'},"
+        "dataSetReady: {action: 'favactive', latch: false, double: 'home'},"
+        "dataCarrierDetect: {action: 'volup', latch: false, double: 'voldown'},"
+        "ringIndicator: {action: 'back', latch: false, double: 'sstvmute'}"
+        "});"
+        "console.log(JSON.stringify([w.clearToSend, w.dataSetReady, w.dataCarrierDetect, w.ringIndicator]));"
+    )
+    assert extra[0] == {"action": "micmute", "latch": False, "double": "buddy2"}
+    assert extra[1] == {"action": "favactive", "latch": False, "double": "home"}
+    assert extra[2] == {"action": "volup", "latch": False, "double": "voldown"}
+    assert extra[3] == {"action": "back", "latch": False, "double": "sstvmute"}
 
 
 def test_output_map_defaults_off_and_keeps_chosen_signal():
@@ -110,7 +123,7 @@ def test_output_map_defaults_off_and_keeps_chosen_signal():
     assert r[1] == {"dataTerminalReady": "off", "requestToSend": "off", "txd": "off"}
     assert r[2] == {"dataTerminalReady": "buddy2", "requestToSend": "sstv", "txd": "ptt"}
     assert r[3] == {"dataTerminalReady": "monitor", "requestToSend": "ptt", "txd": "jump"}
-    assert r[4] == {"action": "ptt", "latch": False}
+    assert r[4] == {"action": "ptt", "latch": False, "double": "off"}
     assert r[5] == {"dataTerminalReady": "off", "requestToSend": "monitor", "txd": "off"}
     assert r[6] == {"dataTerminalReady": "off", "requestToSend": "buddy", "txd": "off"}
     assert r[7] == {"dataTerminalReady": "off", "requestToSend": "off", "txd": "off"}
@@ -133,10 +146,12 @@ def test_signal_on_matches_buddy_monitor_and_jump():
         "s.signalOn('buddy', star), s.signalOn('buddy2', star), s.signalOn('monitor', star), s.signalOn('jump', star),"
         "s.signalOn('off', star), s.signalOn('buddy', {active: [{tg: 1, call: 'DK8DE-L'}], buddies: ['DK8DE'], own: 'DK8DE'}),"
         "s.signalOn('sstv', {sstv: true}), s.signalOn('sstv', {sstv: false}), s.signalOn('sstv', star),"
-        "s.signalOn('ptt', {ptt: true}), s.signalOn('ptt', {ptt: false}), s.signalOn('ptt', star)"
+        "s.signalOn('ptt', {ptt: true}), s.signalOn('ptt', {ptt: false}), s.signalOn('ptt', star),"
+        "s.signalOn('mute', {mute: true}), s.signalOn('mute', {mute: false}), s.signalOn('mute', star)"
         "]));"
     )
-    assert r == [True, False, True, False, True, True, True, True, False, False, True, False, False, True, False, False]
+    assert r == [True, False, True, False, True, True, True, True, False, False, True, False, False, True, False, False,
+                 True, False, False]
 
 
 def test_led_mode_priority():
@@ -167,6 +182,9 @@ def test_pages_load_serial_ptt():
     assert 'id="serial-ri"' in settings
     assert 'id="serial-dtr"' in settings and 'id="serial-rts"' in settings and 'id="serial-txd"' in settings
     assert 'id="serial-dtr-blink"' in settings and 'id="serial-rts-blink"' in settings and 'id="serial-txd-blink"' in settings
+    assert 'id="serial-dtr-test"' in settings and 'id="serial-rts-test"' in settings and 'id="serial-txd-test"' in settings
+    assert 'id="serial-dtr-blink-test"' in settings and 'id="serial-rts-blink-test"' in settings and 'id="serial-txd-blink-test"' in settings
+    assert "wantOutputs" in devices and "ledTest" in devices
     assert "DTR dauer leuchten" in settings and "DTR blinken" in settings
     assert "break: !!level.txd" in (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
     assert "api.ledMode(steady, blink, serialLedPrev[pin])" in app
@@ -177,9 +195,25 @@ def test_pages_load_serial_ptt():
     assert "k === 'ringIndicator'" in serial
     assert "RI" in devices
     assert 'id="serial-cts-latch"' in settings
+    assert 'id="serial-cts-double"' in settings and 'id="serial-ri-double"' in settings
+    assert settings.count('>Einfachklick<') == 4 and settings.count('>Doppelklick<') == 4
+    assert 'id="serial-cts-name"' in settings and 'id="serial-ri-name"' in settings
+    assert 'id="serial-lines"' not in settings
+    assert "serial-on" in devices and "dev.down[key]" in devices
+    assert "SERIAL_DBL_MS" in app
     assert "Nächste aktive TG" in settings and "Audio stumm" in settings
+    assert "Mikrofon stumm" in settings and "Nächster aktiver Buddy" in settings
+    assert "Nächste aktive Favoriten-TG" in settings and "Nächste Favoriten-TG" in settings
+    assert "Vorherige Favoriten-TG" in settings and "Standard-TG" in settings
+    assert "Vorherige TG" in settings and "Buddy mit zwei Sternen" in settings
+    assert "Lautstärke lauter" in settings and "Lautstärke leiser" in settings
+    assert "SSTV-Töne stumm" in settings
+    assert settings.count('value="micmute"') == 8 and settings.count('value="favactive"') == 8
+    assert "serialMicMute" in app and "serialHomeTg" in app and "serialBackTg" in app
     assert "Buddy spricht" in settings and "Sofort-Wechsel aktiv" in settings
     assert "SSTV aktiv" in settings and 'value="ptt">PTT' in settings
+    assert settings.count('value="mute">Stummgeschaltet') == 6
+    assert "mute: rxMutes.size > 0" in app
     assert "serialLatchWant || (pttDown && !pttRefused)" in app
     assert "wantOutputs" in app and "serialApplyOutputs" in app
     assert "setSignals" in (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
