@@ -19,7 +19,7 @@ BUILD="$SRC/src/build"
 STAMP="$SRC/src/.fmnetweb-build.stamp"
 LOG=/var/log/fmnetweb-svxlink-build.log
 BUILD_PACKAGES=(
-  git cmake g++ make pkg-config groff
+  git patch cmake g++ make pkg-config groff
   libsigc++-2.0-dev libgsm1-dev libpopt-dev tcl-dev
   libgcrypt20-dev libssl-dev libspeex-dev libopus-dev
   libasound2-dev libjsoncpp-dev libcurl4-openssl-dev libgpiod-dev
@@ -90,30 +90,45 @@ PATCH="$(cd "$(dirname "$0")" && pwd)/svxlink-nofilter.patch"
 [ -f "$PATCH" ] || { echo "Patch fehlt: $PATCH"; exit 1; }
 patch -d "$SRC" -p1 --forward < "$PATCH"
 
+# Ohne Merkliste (Bau vor Build 34) stimmen die Zeitstempel noch: git und patch
+# haben nur die geänderten Dateien angefasst.
 LIBDIR="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 INCREMENTAL=0
-if [ -f "$BUILD/CMakeCache.txt" ] && [ -f "$STAMP" ]; then
+if [ -f "$BUILD/CMakeCache.txt" ]; then
     INCREMENTAL=1
 fi
-if [ "$INCREMENTAL" -eq 0 ]; then
-    echo "SvxLink wird vollständig gebaut"
-    rm -rf "$BUILD"
-    mkdir -p "$BUILD"
-else
+if [ "$INCREMENTAL" -eq 1 ]; then
     echo "SvxLink wird auf dem vorhandenen Baustand weitergebaut"
 fi
-cd "$BUILD"
-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-      -DSYSCONF_INSTALL_DIR=/etc -DLOCAL_STATE_DIR=/var \
-      -DLIB_INSTALL_DIR="$LIBDIR" -DUSE_QT=OFF -DWITH_SYSTEMD=OFF ..
+configure() {
+  cd "$BUILD"
+  cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DSYSCONF_INSTALL_DIR=/etc -DLOCAL_STATE_DIR=/var \
+        -DLIB_INSTALL_DIR="$LIBDIR" -DUSE_QT=OFF -DWITH_SYSTEMD=OFF ..
+}
+if [ "$INCREMENTAL" -eq 1 ]; then
+    configure || INCREMENTAL=0
+fi
 if [ "$INCREMENTAL" -eq 1 ]; then
     restore_source_mtimes || true
 fi
 
 # Pi mit 1 GB RAM: höchstens 2 Compiler gleichzeitig
 JOBS=$(( $(nproc) > 2 ? 2 : $(nproc) ))
-rm -f "$STAMP"
-make -j"$JOBS"
+# Schon vor dem Bau merken: Nach einem Abbruch geht es dort weiter.
+write_stamp
+if [ "$INCREMENTAL" -eq 1 ] && ! make -j"$JOBS"; then
+    echo "Weiterbauen fehlgeschlagen"
+    INCREMENTAL=0
+fi
+if [ "$INCREMENTAL" -eq 0 ]; then
+    echo "SvxLink wird vollständig gebaut"
+    cd "$SRC"
+    rm -rf "$BUILD"
+    mkdir -p "$BUILD"
+    configure
+    make -j"$JOBS"
+fi
 # make install setzt Eigentümer svxlink für Spool-Verzeichnisse
 getent group svxlink >/dev/null || groupadd --system svxlink
 getent passwd svxlink >/dev/null || useradd --system --gid svxlink --no-create-home \
@@ -121,5 +136,4 @@ getent passwd svxlink >/dev/null || useradd --system --gid svxlink --no-create-h
 make install
 ldconfig
 /usr/bin/svxlink --version 2>&1 | head -1 || true
-write_stamp
 echo "=== fertig: $(date) ==="

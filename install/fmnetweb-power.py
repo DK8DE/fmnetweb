@@ -4,8 +4,6 @@
 """Fährt den Linux-PC herunter oder startet ihn neu. Läuft als root."""
 from __future__ import annotations
 
-import json
-import os
 import subprocess
 import sys
 import time
@@ -14,6 +12,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(APP))
 
+from fmnetweb import helper_io  # noqa: E402
 from fmnetweb.power import (  # noqa: E402
     REQUEST_FILE,
     STATUS_FILE,
@@ -22,10 +21,7 @@ from fmnetweb.power import (  # noqa: E402
 
 
 def write_status(data: dict) -> None:
-    tmp = STATUS_FILE.with_name(STATUS_FILE.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o644)
-    tmp.replace(STATUS_FILE)
+    helper_io.write_status(STATUS_FILE, data)
 
 
 def fail(request_id: str, message: str) -> None:
@@ -33,20 +29,8 @@ def fail(request_id: str, message: str) -> None:
 
 
 def main() -> int:
-    try:
-        raw = REQUEST_FILE.read_text(encoding="utf-8")
-    except OSError:
-        return 0
-    try:
-        REQUEST_FILE.unlink()
-    except OSError:
-        pass
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        fail("", "Anfrage ungültig")
-        return 1
-    if not isinstance(data, dict):
+    data = helper_io.take_request(REQUEST_FILE)
+    if data is None:
         fail("", "Anfrage ungültig")
         return 1
     request_id = str(data.get("id") or "")

@@ -1008,6 +1008,15 @@ def make_app(station: Any, cfg: C.Config, *,
             tg = int(q.get("tg") or 26599)
         except ValueError:
             tg = 26599
+        # Umzug alter Bilder aus dem Browser: ursprüngliche Zeit behalten
+        ts = None
+        if q.get("ts"):
+            try:
+                ts = float(q["ts"])
+            except ValueError:
+                ts = -1.0
+            if not 0 < ts <= time.time() + 86400:
+                return web.json_response({"ok": False, "error": "Datum ungültig"}, status=400)
         ext = "jpg" if data[:3] == b"\xff\xd8\xff" else "png"
         if ext == "png" and data[:8] != b"\x89PNG\r\n\x1a\n":
             return web.json_response({"ok": False, "error": "Nur PNG oder JPEG"}, status=400)
@@ -1015,7 +1024,7 @@ def make_app(station: Any, cfg: C.Config, *,
             item = station.sstv_store.save(
                 data, call=str(q.get("call") or ""), mode=str(q.get("mode") or "sstv"),
                 tg=tg, partial=q.get("partial") == "1", sent=q.get("sent") == "1",
-                ext=ext)
+                ext=ext, ts=ts)
         except (OSError, ValueError):
             return web.json_response({"ok": False, "error": "Speichern fehlgeschlagen"}, status=500)
         station._broadcast_state()

@@ -2,6 +2,9 @@
 /* Copyright (C) 2026 Frank, DF6AX (https://df6ax.de) */
 /* Noise Gate und Kompressor für den Sendeton. Werte liegen im Cookie dieses Browsers. */
 'use strict';
+
+// Kompressor: Zielverstärkung alle 32 Samples (0,7 ms bei 48 kHz) neu.
+const COMP_CTRL = 32;
 (function (root) {
   const COOKIE = 'fmnw-txdyn';
   const MAX_AGE = 31536000;
@@ -142,6 +145,9 @@
       this.compDb = p.compDb;
       this.ratio = p.ratio;
       this.outLin = dbToLin(p.outDb);
+      this.compThr = dbToLin(this.compDb);
+      this.compExp = this.ratio > 1 ? 1 - 1 / this.ratio : 0;
+      this.compTick = 0;
       this.gateAtk = coeff(this.fs, p.gateMs / 1000);
       this.gateRel = coeff(this.fs, 0.040);
       this.holdN = Math.max(1, Math.round(this.fs * 0.200));
@@ -162,9 +168,16 @@
       this.hold = 0;
       this.compEnv = 0;
       this.compGain = 1;
+      this.compTick = 0;
+      this.compWant = this.outLin;
       this.lookI = 0;
       this.lookFill = 0;
       if (this.look) this.look.fill(0);
+    }
+    // Wie 20*log10: über der Schwelle (1 - 1/ratio) dB je dB zurück, dann Ausgangspegel.
+    compTarget(env) {
+      if (this.compExp <= 0 || env <= this.compThr) return this.outLin;
+      return this.outLin * Math.pow(this.compThr / env, this.compExp);
     }
     follow(prev, sample, atk, rel) {
       const a = Math.abs(sample);
@@ -192,12 +205,13 @@
       }
       if (this.compOn) {
         this.compEnv = this.follow(this.compEnv, y, this.compAtk, this.compRel);
-        const level = 20 * Math.log10(Math.max(this.compEnv, 1e-8));
-        let gainDb = 0;
-        if (level > this.compDb && this.ratio > 1) {
-          gainDb = -(level - this.compDb) * (1 - 1 / this.ratio);
+        // Zielverstärkung nur alle COMP_CTRL Samples neu: pow ist im Ton-Thread
+        // zu teuer für jedes Sample (Raspberry Pi 3, docs/ENTWICKLUNG.md).
+        if (--this.compTick <= 0) {
+          this.compTick = COMP_CTRL;
+          this.compWant = this.compTarget(this.compEnv);
         }
-        const want = dbToLin(gainDb) * this.outLin;
+        const want = this.compWant;
         const c = want < this.compGain ? this.compAtk : this.compRel;
         this.compGain = c * this.compGain + (1 - c) * want;
         y *= this.compGain;

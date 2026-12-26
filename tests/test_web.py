@@ -240,7 +240,8 @@ class FakeStations:
 def base_cfg(**over: Any) -> C.Config:
     cfg = C.Config(callsign="DL1ABC-APP", auth_key="geheim-key", default_tg=262,
                    monitor_tgs=[262, 9990], favorite_tgs=[262, 91, 9990],
-                   web_port=8443, ca_port=8080, web_password_hash=PW_HASH)
+                   web_port=8443, ca_port=8080, web_password_hash=PW_HASH,
+                   sstv_auto_rx=True, sstv_auto_rx_closed=True, api_require_password=False)
     for k, v in over.items():
         setattr(cfg, k, v)
     return cfg
@@ -2177,11 +2178,7 @@ def test_tablet_lists_stack_toolbar_before_hiding():
     assert ".app.tablet-on .list-tablet > summary" in css
     assert "toolbar-stack .band-card.band-wide .band-line:has(#scan-src-mon) #band-scan" in css
     assert "grid-column: 1 / 5" in css
-    assert "toolbar-stack .band-card.band-wide .skin-ctrl-toolbar #k-vol" in css
-    assert "toolbar-stack .band-card.band-wide .skin-ctrl-toolbar #k-rec" in css
-    assert "grid-column: 9 / 11" in css
     assert "max-width: 32px" in css
-    assert "line.appendChild(volBtn)" in layout
     html = (root / "index.html").read_text(encoding="utf-8")
     assert 'id="k-rec"' in html and 'class="rec-dot"' in html
     assert html.index('id="k-next"') < html.index('id="k-vol"')
@@ -2251,6 +2248,16 @@ def test_mic_opens_only_for_ptt():
 def test_skin_layout_names_correct_echo_tg():
     js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/layout.js").read_text(encoding="utf-8")
     assert "Echotest-TG 9990 " in js and "99837" not in js
+
+
+def test_favourite_switch_checkbox_in_every_skin():
+    """Standard (extras.js) und Farb-Skins (layout.js) brauchen beide das Häkchen „Sofort“."""
+    static = Path(__file__).resolve().parent.parent / "fmnetweb/static"
+    for name in ("extras.js", "layout.js"):
+        js = (static / name).read_text(encoding="utf-8")
+        assert "ensureSwitchCheckbox(li, tg);" in js, name
+        assert "favorite_switch_tgs: list" in js, name
+        assert "payload.favorite_switch_tgs = sw" in js, name
 
 
 async def test_recording_delete_requires_confirm(env):

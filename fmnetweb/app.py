@@ -815,6 +815,9 @@ class Station:
                 self._sstv_tg = auto_tg
                 self._sstv_auto_cancel(reset_decoder=False)
                 self._sstv_prev = (prev, scan)
+            elif self._follow is not None:
+                self._sstv_prev = self._follow[:2]
+                self._follow_keep()
             else:
                 self._sstv_prev = (self.reflector.current_tg, self._scanning())
             self._sstv_clients.add(client_id)
@@ -864,7 +867,8 @@ class Station:
         """Automatischer SSTV-Empfang je nachdem, ob gerade ein Browser verbunden ist."""
         if self._subs:
             return bool(self.cfg.sstv_auto_rx)
-        return bool(self.cfg.sstv_auto_rx_closed)
+        # Ohne Browser dekodiert nur der Linux-PC; ohne Node.js wäre der Wechsel nutzlos.
+        return bool(self.cfg.sstv_auto_rx_closed) and self.sstv_bg.available
 
     def _sstv_auto_recheck(self) -> None:
         """Laufenden Auto-Empfang beenden, wenn der Schalter für den aktuellen Fall aus ist."""
@@ -902,6 +906,10 @@ class Station:
         if cur in self._talkers:
             return
         scan = False if self._sstv_clients else self._scanning()
+        if self._follow is not None:
+            # Schon einem Buddy oder Favoriten gefolgt: zurück zur ursprünglichen TG
+            cur, scan, _tg = self._follow
+            self._follow_keep()
         self._sstv_auto = (cur, scan, tg)
         self.sstv_bg.reset()
         self._select(tg)

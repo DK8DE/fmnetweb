@@ -24,6 +24,9 @@ TYPE_AUDIO = 2
 MAX_JSON = 4096
 MAX_AUDIO = 4000
 FRAME_BYTES = 640
+MAX_SESSIONS = 8
+AUTH_FAIL_DELAY_S = 1.0
+AUTH_MAX_FAILS = 3
 
 
 def pack(kind: int, payload: bytes) -> bytes:
@@ -38,6 +41,7 @@ class ApiTcpServer:
         self._server: Optional[asyncio.AbstractServer] = None
         self._sessions: set = set()
         self._bound: Optional[tuple] = None
+        self.auth_lock = asyncio.Lock()  # höchstens eine Passwortprüfung gleichzeitig
 
     async def sync(self) -> None:
         cfg = self.station.cfg
@@ -71,7 +75,10 @@ class ApiTcpServer:
 
     async def _accept(self, reader: asyncio.StreamReader,
                       writer: asyncio.StreamWriter) -> None:
-        sess = _Session(self.station, reader, writer)
+        if len(self._sessions) >= MAX_SESSIONS:
+            writer.close()
+            return
+        sess = _Session(self.station, reader, writer, self.auth_lock)
         self._sessions.add(sess)
         try:
             await sess.run()
@@ -82,8 +89,10 @@ class ApiTcpServer:
 
 class _Session:
     def __init__(self, station: Any, reader: asyncio.StreamReader,
-                 writer: asyncio.StreamWriter) -> None:
+                 writer: asyncio.StreamWriter, auth_lock: asyncio.Lock) -> None:
         self.station = station
+        self._auth_lock = auth_lock
+        self._auth_fails = 0
         self.reader = reader
         self.writer = writer
         self.owner = "api-%d" % id(self)
@@ -286,9 +295,20 @@ class _Session:
             await self._send_json({"type": "ok", "cmd": "auth"})
             return
         pw = password if isinstance(password, str) else ""
-        if C.check_password(pw, self.station.cfg.web_password_hash):
+        async with self._auth_lock:
+            # PBKDF2 im Thread, sonst stockt der Ton; nach Fehlern warten alle
+            ok = await asyncio.get_running_loop().run_in_executor(
+                None, C.check_password, pw, self.station.cfg.web_password_hash)
+            if not ok:
+                await asyncio.sleep(AUTH_FAIL_DELAY_S)
+        if ok:
             self.authed = True
             await self._send_json({"type": "ok", "cmd": "auth"})
+            return
+        self._auth_fails += 1
+        log.warning("Audio-API: falsches Passwort von %s", self.writer.get_extra_info("peername"))
+        if self._auth_fails >= AUTH_MAX_FAILS:
+            self.close()
             return
         await self._send_json({"type": "error", "text": "Passwort falsch"})
 

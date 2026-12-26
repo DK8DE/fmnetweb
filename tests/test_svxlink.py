@@ -61,7 +61,7 @@ def test_conf_uses_pty_squelch_and_udp_audio_no_vox(tmp_path: Path) -> None:
     assert "DEFAULT_TG=20" in conf
     assert "DTMF_DEC_TYPE=NONE" in conf
     assert "CARD_SAMPLE_RATE=16000" in conf and "CARD_CHANNELS=1" in conf
-    assert "OPUS_ENC_BITRATE=64000" in conf
+    assert "OPUS_ENC_BITRATE=20000" in conf
     assert "OPUS_ENC_VBR=1" in conf
     assert "OPUS_ENC_COMPLEXITY=10" in conf
     assert "OPUS_ENC_FRAME_SIZE=20" in conf

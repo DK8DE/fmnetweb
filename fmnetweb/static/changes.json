@@ -1,5 +1,48 @@
 [
   {
+    "build": 36, "version": "2.3.0", "date": "2026-12-26",
+    "de": [
+      "Hardware-Tasten über einen USB-Seriell-Adapter: PTT, Suchlauf, TG-Sprünge, Stummschalten, Lautstärke und Aufnahme, mit Doppelklick und LEDs (von Jörg, DK8DE)",
+      "Gesprächsaufnahmen der aktuellen TG als MP3 zum Anhören, Herunterladen und Löschen (von Jörg, DK8DE)",
+      "5-Band-EQ, Noise Gate und Kompressor für den Sendeton, Pegelanzeigen mit Spitzenwert (von Jörg, DK8DE)",
+      "Tastenkürzel am PC, Geräteauswahl im Lautstärke-Dialog, eigene Namen für Buddys, Einstellungen mit Symbolen und Hilfe als Dialog (von Jörg, DK8DE)"
+    ],
+    "en": [
+      "Hardware keys via a USB serial adapter: PTT, scan, TG jumps, mute, volume and recording, with double click and LEDs (by Jörg, DK8DE)",
+      "Recordings of the current TG as MP3 to listen to, download and delete (by Jörg, DK8DE)",
+      "5-band EQ, noise gate and compressor for the transmit audio, level meters with peak hold (by Jörg, DK8DE)",
+      "Keyboard shortcuts on the PC, device selection in the volume dialog, custom names for buddies, settings with icons and help as dialogs (by Jörg, DK8DE)"
+    ]
+  },
+  {
+    "build": 35, "version": "2.2.1", "date": "2026-12-26",
+    "de": [
+      "Empfang auf Raspberry Pi 3 und 4 wieder hörbar: Seit 2.2.0 brauchte der neue Klangfilter im Browser so viel Rechenzeit, dass kleine Geräte keinen Ton mehr ausgaben. Der Klang bleibt gleich, die Rechenlast ist etwa 40-mal kleiner"
+    ],
+    "en": [
+      "Receive audio works again on Raspberry Pi 3 and 4: since 2.2.0 the new sound filter in the browser needed so much processing time that small devices played no sound. The sound is unchanged, the processing load is about 40 times lower"
+    ]
+  },
+  {
+    "build": 34, "version": "2.2.0", "date": "2026-12-24",
+    "de": [
+      "Wichtig: Dieses Update baut SvxLink neu. Meist dauert das nur wenige Minuten, auf manchen kleinen Geräten aber mehrere Stunden. Bitte nicht ausschalten, auch wenn die Seite „Keine Rückmeldung“ meldet; so lange läuft die alte Version weiter",
+      "Vollerer Klang: feste Tonfilter entfernt, Hochpass, Tiefpass und Sende-Bitrate einstellbar (von Jörg, DK8DE)",
+      "Auf Wunsch von selbst zu Favoriten („Sofort“) und Buddys (zwei Sterne) wechseln und zurückkehren (von Jörg, DK8DE)",
+      "SSTV-Bilder in einer gemeinsamen Galerie, auf Wunsch auch ohne offenen Browser (von Jörg, DK8DE)",
+      "Acht Carbon-Skins statt Grün, Blau und Orange, dazu Tablet-Ansicht und Lautstärke auf der Funkseite (von Jörg, DK8DE)",
+      "Neu in den Einstellungen: Systemüberwachung, Netzwerk und WLAN, Herunterfahren und Neustart, Audio-API für andere Programme (von Jörg, DK8DE)"
+    ],
+    "en": [
+      "Important: this update rebuilds SvxLink. This usually takes only a few minutes, but several hours on some small devices. Please do not switch it off, even if the page reports “no response”; the old version keeps running meanwhile",
+      "Fuller sound: fixed audio filters removed; high-pass, low-pass and transmit bitrate can be set (by Jörg, DK8DE)",
+      "Optionally switch to favourites (“Auto”) and buddies (two stars) automatically and return afterwards (by Jörg, DK8DE)",
+      "SSTV pictures in one shared gallery, optionally even without an open browser (by Jörg, DK8DE)",
+      "Eight carbon skins instead of green, blue and orange, plus a tablet view and volume control on the radio page (by Jörg, DK8DE)",
+      "New in the settings: system monitor, network and Wi-Fi, shutdown and restart, audio API for other programs (by Jörg, DK8DE)"
+    ]
+  },
+  {
     "build": 33, "version": "2.1.0", "date": "2026-12-23",
     "de": [
       "Das Auge zeigt jetzt auch auf ruhigen TGs, wer dort eingestellt ist (vorher stand dort oft 0)",

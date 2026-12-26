@@ -833,6 +833,32 @@
     if (Array.isArray(all)) mem = all.filter((e) => e && e.blob).sort((a, b) => b.ts - a.ts);
   }
 
+  // Bilder aus der früheren Galerie dieses Browsers einmalig zum Gerät kopieren.
+  // Die Originale bleiben im Browser liegen; bei einem Fehler geht es beim
+  // nächsten Öffnen mit dem ersten noch fehlenden Bild weiter.
+  const MOVED = 'fmnw-gallery-moved';
+  async function moveOld() {
+    let done;
+    try {
+      done = localStorage.getItem(MOVED);
+      if (done === 'all') return;
+    } catch (e) { return; }
+    db = db || await openDb();
+    if (!db) return;
+    const all = await tx('readonly', (s) => s.getAll());
+    if (!Array.isArray(all)) return;
+    const last = Number(done) || 0;
+    const old = all.filter((e) => e && e.blob && Number(e.id) > last).sort((a, b) => a.id - b.id);
+    try {
+      for (const e of old) {
+        await upload(e.blob, e, e.ts);
+        localStorage.setItem(MOVED, String(e.id));
+      }
+      localStorage.setItem(MOVED, 'all');
+    } catch (e) { /* später erneut */ }
+    if (old.length) await load();
+  }
+
   async function load() {
     const keepId = shown && shown.id;
     try {
@@ -859,11 +885,12 @@
     return !!(s && s.sstv && s.sstv.bg && s.sstv.bg.on);
   }
 
-  async function upload(blob, e) {
+  async function upload(blob, e, ts) {
     const q = new URLSearchParams({
       call: e.call || '', mode: e.mode || 'sstv', tg: String(e.tg || 26599),
       partial: e.partial ? '1' : '0', sent: e.sent ? '1' : '0',
     });
+    if (ts) q.set('ts', String(ts));
     const r = await fetch('/api/sstv-images?' + q.toString(), {
       method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'image/png' },
     });
@@ -1325,7 +1352,7 @@
     }).observe(sstvView, { attributes: true, attributeFilter: ['class'] });
   }
   render();
-  load();
+  load().then(moveOld);
   setInterval(() => { if (fromPi) load(); }, 5000);
 })();
 

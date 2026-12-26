@@ -89,6 +89,7 @@
   async function saveMonitorTgs(list) {
     await postSettings({ monitor_tgs: list });
     monitorTgs = list.slice();
+    syncMonChecks();   // die Liste kann inzwischen neu gezeichnet sein
   }
 
   async function removeFavorite(tg) {
@@ -161,6 +162,7 @@
     }
     await postSettings({ favorite_switch_tgs: list });
     switchTgs = list;
+    syncMonChecks();   // die Liste kann inzwischen neu gezeichnet sein
   }
 
   function ensureMonitorCheckbox(li, tg) {

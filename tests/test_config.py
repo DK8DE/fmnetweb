@@ -17,9 +17,9 @@ def test_defaults_when_missing(tmp_path):
     assert cfg.favorite_tgs == [262, 20]
     assert cfg.api_enabled is False
     assert cfg.api_port == 4242
-    assert cfg.api_require_password is False
+    assert cfg.api_require_password is True
     assert cfg.idle_s == 120
-    assert cfg.opus_bitrate == 64000
+    assert cfg.opus_bitrate == 20000
     assert cfg.recordings_max == 20
 
 
@@ -62,7 +62,7 @@ def test_recordings_max_range():
 def test_opus_bitrate_default_and_steps():
     cfg, errors = validate({"callsign": "DL1ABC"})
     assert errors == {}
-    assert cfg.opus_bitrate == 64000
+    assert cfg.opus_bitrate == 20000
     for rate in (20000, 32000, 48000, 64000, "32000"):
         cfg, errors = validate({"callsign": "DL1ABC", "opus_bitrate": rate})
         assert errors == {}
@@ -101,7 +101,7 @@ def test_load_old_file_without_api_fields(tmp_path):
     cfg = load(p)
     assert cfg.api_enabled is False
     assert cfg.api_port == 4242
-    assert cfg.api_require_password is False
+    assert cfg.api_require_password is True
     assert cfg.idle_s == 120
 
 
@@ -320,13 +320,13 @@ def test_aprs_validation_ok():
     assert cfg.aprs_symbol == "\\r"
     assert _ok(aprs_enabled="on", locator="JO62").aprs_enabled is True
     assert _ok(aprs_enabled=False).aprs_enabled is False
-    assert Config().sstv_auto_rx is True
-    assert Config().sstv_auto_rx_closed is True
+    assert Config().sstv_auto_rx is False
+    assert Config().sstv_auto_rx_closed is False
     assert _ok(sstv_auto_rx=False).sstv_auto_rx is False
     assert _ok(sstv_auto_rx_closed=False).sstv_auto_rx_closed is False
     assert _ok(sstv_auto_rx="on").sstv_auto_rx is True
-    assert _ok().sstv_auto_rx is True
-    assert _ok().sstv_auto_rx_closed is True
+    assert _ok().sstv_auto_rx is False
+    assert _ok().sstv_auto_rx_closed is False
     assert _ok(aprs_symbol="Dr").aprs_symbol == "Dr"
     assert _ok(aprs_callsign="").aprs_callsign == ""
 
@@ -376,10 +376,10 @@ def test_public_dict_contains_new_fields():
               "aprs_server", "sstv_auto_rx", "sstv_auto_rx_closed", "idle_s",
               "api_enabled", "api_port", "api_require_password", "opus_bitrate"):
         assert k in d, k
-    assert d["opus_bitrate"] == 64000
+    assert d["opus_bitrate"] == 20000
     assert d["aprs_enabled"] is True
-    assert d["sstv_auto_rx"] is True
-    assert d["sstv_auto_rx_closed"] is True
+    assert d["sstv_auto_rx"] is False
+    assert d["sstv_auto_rx_closed"] is False
     assert d["idle_s"] == 120
     assert d["api_enabled"] is False
     assert d["api_port"] == 4242

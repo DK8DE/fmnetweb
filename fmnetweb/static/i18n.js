@@ -238,7 +238,7 @@
     // Ton
     'Ton': 'Audio',
     'Sende-Bitrate': 'Transmit bitrate',
-    'Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden.': 'The bitrate applies only to your own transmission, including the echo test. The sample rate stays 16 kHz. Other stations are heard at the bitrate they transmit.',
+    'Vorgabe 20 kbit/s. Mehr klingt voller, belastet aber auch das Funknetz stärker. Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden.': 'Default 20 kbit/s. More sounds fuller but also puts more load on the FM-Funknetz. The bitrate applies only to your own transmission, including the echo test. The sample rate stays 16 kHz. Other stations are heard at the bitrate they transmit.',
     'Lautstärke': 'Volume',
     'Empfangspegel': 'Receive level',
     'Mikrofonpegel': 'Microphone level',
@@ -576,7 +576,7 @@
     'Automatischer SSTV-Empfang bei offener Seite': 'Automatic SSTV reception while the page is open',
     'Gilt, solange die Funkseite in einem Browser offen ist. Nach der Wartezeit ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibt die Station auf der gewählten TG; der SSTV-Reiter und der Hinweis zum Umschalten bleiben.': 'Applies while the radio page is open in a browser. After the wait time without your own transmission, FMNetWeb switches to an SSTV TG, receives the picture and then returns. When off, the station stays on the selected TG; the SSTV tab and the switch notice remain.',
     'Automatischer SSTV-Empfang bei geschlossener Seite': 'Automatic SSTV reception while the page is closed',
-    'Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Ausgeschaltet bleibt die Station auf der gewählten TG.': 'Applies when no browser is connected and only the Linux PC is running. The Linux PC then receives the picture and stores it in the gallery. When off, the station stays on the selected TG.',
+    'Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Dafür braucht er Node.js, der Installer richtet es ein. Ausgeschaltet bleibt die Station auf der gewählten TG.': 'Applies when no browser is connected and only the Linux PC is running. The Linux PC then receives the picture and stores it in the gallery. This needs Node.js, which the installer sets up. When off, the station stays on the selected TG.',
     'Wartezeit nach eigener Sendung (s)': 'Wait after own transmission (s)',
     'Vorgabe 120, also 2 Minuten. So lange bleibt FMNetWeb nach der eigenen letzten Sendung auf der gewählten TG. Danach dürfen automatischer SSTV-Empfang sowie Buddy- und Favoritenwechsel umschalten. 0 schaltet sofort um.': 'Default 120, that is 2 minutes. For this long after your last transmission FMNetWeb stays on the selected TG. After that, automatic SSTV reception and buddy or favourite switching may change TG. 0 switches immediately.',
     'Wartezeit': 'Wait time',
@@ -609,7 +609,7 @@
     'API-Port (TCP)': 'API port (TCP)',
     'Vorgabe 4242. Die Änderung gilt ohne Neustart der Weboberfläche.': 'Default 4242. The change applies without restarting the web interface.',
     'API mit dem Web-Passwort schützen': 'Protect the API with the web password',
-    'Wirkt nur, wenn ein Web-Passwort gesetzt ist. Dann muss die TCP-Verbindung dasselbe Passwort schicken.': 'Only applies when a web password is set. The TCP connection must then send the same password.',
+    'Vorgabe an. Wirkt nur, wenn ein Web-Passwort gesetzt ist. Dann muss die TCP-Verbindung dasselbe Passwort schicken.': 'On by default. Only applies when a web password is set. The TCP connection must then send the same password.',
     'API-Port': 'API port',
     'API-Port und Web-Port müssen verschieden sein.': 'API port and web port must be different.',
     'API-Port und Zertifikats-Port müssen verschieden sein.': 'API port and certificate port must be different.',
@@ -707,6 +707,8 @@
     'z. B. DL1ABC-W': 'e.g. DL1ABC-W',
     'z. B. DL1ABC-10': 'e.g. DL1ABC-10',
     'z. B. JO41ca': 'e.g. JO41ca',
+    'z. B. 51.0061': 'e.g. 51.0061',
+    'z. B. 8.2106': 'e.g. 8.2106',
     'z. B. dl1abc.de': 'e.g. dl1abc.de',
 
     // Einstellungen – Meldungen (settings.js)

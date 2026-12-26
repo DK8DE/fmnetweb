@@ -14,11 +14,11 @@ In den Einstellungen, Abschnitt **Audio-API**:
 
 - **TCP-Schnittstelle für andere Software einschalten**
 - **API-Port (TCP)**, Vorgabe 4242
-- optional **API mit dem Web-Passwort schützen**
+- **API mit dem Web-Passwort schützen** (Vorgabe an)
 
 Die Portänderung startet nur den TCP-Listener neu, nicht die Weboberfläche.
 
-Ohne Passwort-Option reicht das lokale Netz. Ist die Option an und ein Web-Passwort gesetzt, muss die Verbindung dasselbe Passwort schicken. Ohne Web-Passwort wirkt die Option nicht.
+Ist ein Web-Passwort gesetzt, muss die Verbindung dasselbe Passwort schicken. Nach drei falschen Passwörtern trennt FMNetWeb die Verbindung. Wer das nicht möchte, schaltet die Option aus. **Ohne Web-Passwort oder mit ausgeschalteter Option kann jeder im lokalen Netz unter deinem Rufzeichen senden.** Gleichzeitig sind höchstens acht Verbindungen möglich.
 
 ## Rahmen
 

@@ -60,9 +60,9 @@ class Config:
     scan_net: bool = False  # Suchlauf über das ganze Netz statt nur die Monitor-TGs
     sstv_capture: bool = False  # Rohmitschnitt des SSTV-Empfangs (nur per Konfigdatei)
     # Automatisch auf SSTV-TGs wechseln, solange die Funkseite in einem Browser offen ist
-    sstv_auto_rx: bool = True
+    sstv_auto_rx: bool = False
     # Dasselbe, wenn kein Browser verbunden ist und nur der Linux-PC läuft
-    sstv_auto_rx_closed: bool = True
+    sstv_auto_rx_closed: bool = False
     # Pause nach der eigenen letzten Sendung, bevor SSTV, Buddy oder Favorit umschalten
     idle_s: int = 120
     # Zweites, nur empfangendes Rufzeichen für SSTV im Hintergrund. Leer = aus.
@@ -72,8 +72,8 @@ class Config:
     # Höchstzahl gespeicherter Gesprächsaufnahmen. Die älteste weicht der nächsten.
     recordings_max: int = 20
     rx_buffer_ms: int = 120
-    # Sende-Bitrate von SvxLink in bit/s. Fehlt der Wert, gilt 64000.
-    opus_bitrate: int = 64000
+    # Sende-Bitrate von SvxLink in bit/s. 20000 ist die Vorgabe von SvxLink.
+    opus_bitrate: int = 20000
     locator: str = ""
     lat: str = ""
     lon: str = ""
@@ -92,8 +92,8 @@ class Config:
     # TCP-Audio-API für andere Software im Netz. Vorgabe aus.
     api_enabled: bool = False
     api_port: int = 4242
-    # Wenn gesetzt und ein Web-Passwort existiert, verlangt die API dasselbe Passwort
-    api_require_password: bool = False
+    # Existiert ein Web-Passwort, verlangt die API dasselbe Passwort (abschaltbar)
+    api_require_password: bool = True
     # Rufzeichen bei der Update-Prüfung an df6ax.de mitsenden (update.sh liest es)
     update_send_callsign: bool = True
     # Server des FM-Funknetzes (Experten)

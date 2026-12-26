@@ -26,7 +26,7 @@ TITLE = "FMNetWeb – Installations- und Bedienungsanleitung"
 AUTHOR = "Frank, DF6AX"
 COPYRIGHT = "Copyright (C) 2026 Frank, DF6AX (https://df6ax.de)"
 # Datum der Ausgabe; fest, damit die PDF-Datei reproduzierbar bleibt.
-ISSUED = "2026-12-22"
+ISSUED = "2026-12-24"
 
 # Zeichen ohne Glyphe in den eingebetteten Schriften durch Text ersetzen.
 REPLACE = {

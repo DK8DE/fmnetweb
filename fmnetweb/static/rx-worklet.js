@@ -5,7 +5,12 @@
  * danach Hochpass und Tiefpass. Wiedergabe startet erst bei Zielfüllstand
  * (rx_buffer_ms); bei Unterlauf Stille und erneutes Vorpuffern; über Ziel
  * + 200 ms werden die ältesten Samples bis auf den Zielstand verworfen.
- * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}. */
+ * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}.
+ *
+ * Läuft im Ton-Thread des Browsers, auch auf Raspberry Pi 3/4: process()
+ * darf pro Sample nur Tabellen lesen, multiplizieren und addieren. Build 34
+ * hat die FIR-Gewichte pro Sample neu berechnet und war auf dem Pi 3
+ * 5,7-mal zu langsam (kein Ton). tests/test_resample.js prüft das. */
 'use strict';
 
 const IN_RATE = 16000;
@@ -34,6 +39,31 @@ function kaiserAt(t, half, beta) {
 function sincLp(t, fc) {
   if (Math.abs(t) < 1e-12) return 2 * fc;
   return Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
+}
+
+/* Filtertabelle für die gebrochene Umrechnung: PHASES+1 Zeilen zu je 2*half
+ * Gewichten, jede Zeile auf Summe 1 normiert. Zeile p gilt für den Bruchteil
+ * p/PHASES; dazwischen wird linear gemischt. Wird EINMAL im Konstruktor
+ * berechnet: sin() und Bessel-Reihen haben in process() nichts zu suchen
+ * (siehe docs/ENTWICKLUNG.md, „Ton-Thread“). */
+const PHASES = 256;
+
+function makeFracTable(fc, half, beta) {
+  const taps = 2 * half;
+  const table = new Float32Array((PHASES + 1) * taps);
+  for (let p = 0; p <= PHASES; p++) {
+    const frac = p / PHASES;
+    const row = p * taps;
+    let sum = 0;
+    for (let j = 0; j < taps; j++) {
+      const t = frac + half - 1 - j;   // Abstand zwischen Lesestelle und Sample
+      const w = sincLp(t, fc) * kaiserAt(t, half, beta);
+      table[row + j] = w;
+      sum += w;
+    }
+    if (sum !== 0) for (let j = 0; j < taps; j++) table[row + j] /= sum;
+  }
+  return table;
 }
 
 const HP_Q = [0.541196100146197, 1.3065629648763766];
@@ -106,6 +136,7 @@ class RxPlayer extends AudioWorkletProcessor {
     this.r = 0;          // Leseposition (gesamt, mit Nachkommaanteil)
     this.step = IN_RATE / sampleRate;
     this.fc = Math.min(CUTOFF_HZ, IN_RATE * 0.45) / IN_RATE;
+    this.table = makeFracTable(this.fc, HALF, KAISER_BETA);
     this.target = Math.round(IN_RATE * 0.12);
     this.playing = false;
     this.voice = new VoiceFilter(sampleRate, 80, 7000);
@@ -146,16 +177,32 @@ class RxPlayer extends AudioWorkletProcessor {
   }
 
   firAt(pos) {
-    let acc = 0, wsum = 0;
-    const i0 = Math.ceil(pos - HALF);
-    const i1 = Math.floor(pos + HALF);
-    for (let k = i0; k <= i1; k++) {
-      const t = pos - k;
-      const w = sincLp(t, this.fc) * kaiserAt(t, HALF, KAISER_BETA);
-      acc += this.sampleAt(k) * w;
-      wsum += w;
+    const base = Math.floor(pos);
+    const p = (pos - base) * PHASES;
+    const pi = Math.floor(p);
+    const a = p - pi;
+    const t = this.table;
+    const taps = 2 * HALF;
+    const r0 = pi * taps;
+    const r1 = r0 + taps;
+    const k0 = base - HALF + 1;
+    let acc = 0;
+    if (k0 >= 0 && k0 + taps <= this.w && k0 > this.w - CAPACITY) {
+      // Normalfall: alle Samples im Ringpuffer
+      let idx = k0 % CAPACITY;
+      const buf = this.buf;
+      for (let j = 0; j < taps; j++) {
+        const w0 = t[r0 + j];
+        acc += buf[idx] * (w0 + a * (t[r1 + j] - w0));
+        if (++idx === CAPACITY) idx = 0;
+      }
+    } else {
+      for (let j = 0; j < taps; j++) {
+        const w0 = t[r0 + j];
+        acc += this.sampleAt(k0 + j) * (w0 + a * (t[r1 + j] - w0));
+      }
     }
-    return wsum !== 0 ? acc / wsum : 0;
+    return acc;
   }
 
   process(inputs, outputs) {

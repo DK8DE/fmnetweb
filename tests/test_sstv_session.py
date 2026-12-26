@@ -617,3 +617,63 @@ async def test_view_off_from_265990_restores_prev_26599(tmp_path):
         await ws.close()
     finally:
         await e.close()
+
+
+async def _followed(tmp_path, monkeypatch):
+    """Station folgt gerade von TG 262 aus einem Sofort-Favoriten auf TG 91."""
+    from fmnetweb import app as A
+    monkeypatch.setattr(A, "SSTV_AUTO_TAIL_S", 0.02)
+    monkeypatch.setattr(A, "FOLLOW_TAIL_S", 5.0)
+    e = Env(tmp_path, favorite_switch_tgs=[91])
+    await e.start()
+    act = [{"tg": 91, "call": "DL9QQQ", "since": 5.0}]
+    e.station.activity.active = lambda: act
+    e.station._follow_consider(act)
+    assert e.refl.current_tg == 91
+    act.clear()
+    return e
+
+
+async def test_sstv_auto_during_follow_returns_to_origin(tmp_path, monkeypatch):
+    e = await _followed(tmp_path, monkeypatch)
+    try:
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL8QQQ"})
+        assert e.refl.current_tg == SSTV_TG
+        e.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL8QQQ"})
+        assert await wait_for(lambda: e.refl.current_tg == 262)
+    finally:
+        await e.close()
+
+
+async def test_sstv_view_during_follow_returns_to_origin(tmp_path, monkeypatch):
+    e = await _followed(tmp_path, monkeypatch)
+    try:
+        ws = await e.ws()
+        await _view(ws, True)
+        st = await _view(ws, False)
+        assert st["tg"] == 262
+        await ws.close()
+    finally:
+        await e.close()
+
+
+async def test_closed_page_without_node_stays(tmp_path, monkeypatch):
+    from fmnetweb import sstv_bg
+    monkeypatch.setattr(sstv_bg, "find_node", lambda: None)
+    e = Env(tmp_path)
+    await e.start()
+    try:
+        e.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL8QQQ"})
+        assert e.refl.current_tg == 262
+    finally:
+        await e.close()
+
+
+async def test_old_gallery_image_keeps_time(env):
+    await env.login()
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+    r = await env.client.post("/api/sstv-images?call=DL8QQQ&ts=1700000000.5", data=png, headers=env.auth)
+    assert r.status == 200 and (await r.json())["image"]["ts"] == 1700000000.5
+    for bad in ("x", "-1", "nan", "99999999999"):
+        r = await env.client.post("/api/sstv-images?ts=" + bad, data=png, headers=env.auth)
+        assert r.status == 400

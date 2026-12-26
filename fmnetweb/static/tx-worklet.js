@@ -7,8 +7,15 @@
  * andere Raten als gebrochene FIR-Umrechnung.
  * Hochpass und Tiefpass kommen als {type:'filter', highpass, lowpass}.
  * Der 5-Band-EQ kommt als {type:'eq', on, bands}.
- * Gate und Kompressor kommen als {type:'dyn', gate, gateDb, comp, compDb, ratio, outDb}. */
+ * Gate und Kompressor kommen als {type:'dyn', gate, gateDb, comp, compDb, ratio, outDb}.
+ *
+ * Läuft im Ton-Thread des Browsers, auch auf Raspberry Pi 3/4: Filter-
+ * gewichte nur im Konstruktor berechnen, in process() nur Tabellen lesen
+ * (siehe docs/ENTWICKLUNG.md). tests/test_resample.js prüft das. */
 'use strict';
+
+// Kompressor: Zielverstärkung alle 32 Samples (0,7 ms bei 48 kHz) neu.
+const COMP_CTRL = 32;
 
 const OUT_RATE = 16000;
 const BLOCK = 320;
@@ -58,6 +65,31 @@ function sincLp(t, fc) {
   return Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
 }
 
+/* Filtertabelle für die gebrochene Umrechnung: PHASES+1 Zeilen zu je 2*half
+ * Gewichten, jede Zeile auf Summe 1 normiert. Zeile p gilt für den Bruchteil
+ * p/PHASES; dazwischen wird linear gemischt. Wird EINMAL im Konstruktor
+ * berechnet: sin() und Bessel-Reihen haben in process() nichts zu suchen
+ * (siehe docs/ENTWICKLUNG.md, „Ton-Thread“). */
+const PHASES = 256;
+
+function makeFracTable(fc, half, beta) {
+  const taps = 2 * half;
+  const table = new Float32Array((PHASES + 1) * taps);
+  for (let p = 0; p <= PHASES; p++) {
+    const frac = p / PHASES;
+    const row = p * taps;
+    let sum = 0;
+    for (let j = 0; j < taps; j++) {
+      const t = frac + half - 1 - j;   // Abstand zwischen Lesestelle und Sample
+      const w = sincLp(t, fc) * kaiserAt(t, half, beta);
+      table[row + j] = w;
+      sum += w;
+    }
+    if (sum !== 0) for (let j = 0; j < taps; j++) table[row + j] /= sum;
+  }
+  return table;
+}
+
 class PolyDecim {
   constructor(factor, h) {
     this.factor = factor;
@@ -94,6 +126,7 @@ class FracFir {
     this.fc = Math.min(CUTOFF_HZ, Math.min(inRate, outRate) * 0.45) / inRate;
     this.half = 32;
     this.beta = KAISER_BETA;
+    this.table = makeFracTable(this.fc, this.half, this.beta);
     this.reset();
   }
   reset() {
@@ -107,16 +140,22 @@ class FracFir {
     return this.x[i - this.base];
   }
   interp(pos) {
-    let acc = 0, wsum = 0;
-    const i0 = Math.ceil(pos - this.half);
-    const i1 = Math.floor(pos + this.half);
-    for (let i = i0; i <= i1; i++) {
-      const t = pos - i;
-      const w = sincLp(t, this.fc) * kaiserAt(t, this.half, this.beta);
-      acc += this.sampleAt(i) * w;
-      wsum += w;
+    const half = this.half;
+    const taps = 2 * half;
+    const base = Math.floor(pos);
+    const p = (pos - base) * PHASES;
+    const pi = Math.floor(p);
+    const a = p - pi;
+    const t = this.table;
+    const r0 = pi * taps;
+    const r1 = r0 + taps;
+    const k0 = base - half + 1;
+    let acc = 0;
+    for (let j = 0; j < taps; j++) {
+      const w0 = t[r0 + j];
+      acc += this.sampleAt(k0 + j) * (w0 + a * (t[r1 + j] - w0));
     }
-    return wsum !== 0 ? acc / wsum : 0;
+    return acc;
   }
   push(x, emit) {
     this.x.push(x);
@@ -227,6 +266,9 @@ class TxDynamics {
     this.compDb = dynClamp(src.compDb, -18, -40, 0, 1);
     this.ratio = dynClamp(src.ratio, 3, 1, 8, 0.5);
     this.outLin = dbToLin(dynClamp(src.outDb, 0, -12, 12, 1));
+    this.compThr = dbToLin(this.compDb);
+    this.compExp = this.ratio > 1 ? 1 - 1 / this.ratio : 0;
+    this.compTick = 0;
     this.gateAtk = dynCoeff(this.fs, dynClamp(src.gateMs, 2, 1, 50, 1) / 1000);
     this.gateRel = dynCoeff(this.fs, 0.040);
     this.holdN = Math.max(1, Math.round(this.fs * 0.200));
@@ -247,10 +289,17 @@ class TxDynamics {
     this.hold = 0;
     this.compEnv = 0;
     this.compGain = 1;
+    this.compTick = 0;
+    this.compWant = this.outLin;
     this.lookI = 0;
     this.lookFill = 0;
     this.meter = 0;
     if (this.look) this.look.fill(0);
+  }
+  // Wie 20*log10: über der Schwelle (1 - 1/ratio) dB je dB zurück, dann Ausgangspegel.
+  compTarget(env) {
+    if (this.compExp <= 0 || env <= this.compThr) return this.outLin;
+    return this.outLin * Math.pow(this.compThr / env, this.compExp);
   }
   follow(prev, sample, atk, rel) {
     const a = Math.abs(sample);
@@ -281,12 +330,13 @@ class TxDynamics {
     }
     if (this.compOn) {
       this.compEnv = this.follow(this.compEnv, y, this.compAtk, this.compRel);
-      const level = 20 * Math.log10(Math.max(this.compEnv, 1e-8));
-      let gainDb = 0;
-      if (level > this.compDb && this.ratio > 1) {
-        gainDb = -(level - this.compDb) * (1 - 1 / this.ratio);
+      // Zielverstärkung nur alle COMP_CTRL Samples neu: pow ist im Ton-Thread
+      // zu teuer für jedes Sample (Raspberry Pi 3, docs/ENTWICKLUNG.md).
+      if (--this.compTick <= 0) {
+        this.compTick = COMP_CTRL;
+        this.compWant = this.compTarget(this.compEnv);
       }
-      const want = dbToLin(gainDb) * this.outLin;
+      const want = this.compWant;
       const c = want < this.compGain ? this.compAtk : this.compRel;
       this.compGain = c * this.compGain + (1 - c) * want;
       y *= this.compGain;

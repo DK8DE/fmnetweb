@@ -6,7 +6,7 @@ FMNetWeb bringt das [FM-Funknetz](https://fm-funknetz.de) in den Browser: Am Han
 
 Die Verbindung zum Funknetz hält [SvxLink](https://github.com/sm0svx/svxlink) 24.02. Für den Browser-Ton sind die festen Sprachfilter entfernt. FMNetWeb startet es und ist die Bedienoberfläche dazu.
 
-![Hauptseite am PC: links Display mit TG 262, Historie, TG-Tasten und SENDEN, rechts Scanner, „Jetzt aktiv“, Buddy-Hinweis und „Zuletzt gehört“](docs/img/fmnetweb-pc-funk.png)
+![Hauptseite am PC: links Display mit TG 262, Historie, TG-Tasten und SENDEN, rechts Scanner, „Jetzt aktiv“ und „Zuletzt gehört“](docs/img/fmnetweb-pc-funk.png)
 
 ## Eine Installation, mehrere Geräte
 
@@ -22,12 +22,16 @@ Die Verbindung zum Funknetz hält [SvxLink](https://github.com/sm0svx/svxlink) 2
 - **Hören und Senden** direkt im Browser, gesendet wird nur bei gedrückter Taste (kein VOX)
 - **Live-Übersicht:** „Jetzt aktiv“, „Zuletzt gehört“ und die Stationen, die gerade auf der eigenen TG eingestellt sind
 - **Suchlauf und Scanner:** Wasserfall über alle Talkgroups des Netzes
-- **Favoriten und Buddys** mit Hinweis, wenn ein Buddy auf einer anderen TG spricht
-- **SSTV** senden und empfangen: Robot, Martin, Scottie, PD, Pasokon, MP und Schwarzweiß, auf Wunsch mit Kamera
+- **Favoriten und Buddys** mit Hinweis, wenn ein Buddy auf einer anderen TG spricht, auf Wunsch mit automatischem Wechsel
+- **SSTV** senden und empfangen: Robot, Martin, Scottie, PD, Pasokon, MP und Schwarzweiß, auf Wunsch mit Kamera und mit gemeinsamer Galerie für alle Geräte
 - **EasyPal (HamDRM):** digitale Bildübertragung. Das Zusammenspiel mit EasyPal und QSSTV ist noch nicht bestätigt
 - **Icom RC-28** als Bedienteil am PC (Chrome, Edge, Opera, Vivaldi)
-- **HW-PTT über Serial** über USB-Seriell-Adapter am PC (Chrome, Edge, Opera, Vivaldi)
+- **Hardware-Tasten** über USB-Seriell-Adapter am PC: PTT, Suchlauf, TG-Sprünge, Stummschalten, Lautstärke, Aufnahme (Chrome, Edge, Opera, Vivaldi)
+- **Gesprächsaufnahmen** der aktuellen TG als MP3: anhören, herunterladen, senden
+- **Sendeton:** Hochpass, Tiefpass, 5-Band-EQ, Noise Gate und Kompressor, Bitrate wählbar
 - **APRS-Positionsmeldung**, standardmäßig aus
+- **Audio-API** (TCP) für andere Programme, standardmäßig aus
+- **Acht Farb-Skins** und Tablet-Ansicht
 - Oberfläche auf **Deutsch und Englisch**
 
 | Am Handy | SSTV |
@@ -72,6 +76,8 @@ python tools/devserver.py    # https://127.0.0.1:8443, Passwort: test
 python -m pytest
 ```
 
+Vor Änderungen bitte [`docs/ENTWICKLUNG.md`](docs/ENTWICKLUNG.md) lesen. Wichtigste Regel: Die Tonverarbeitung im Browser muss auf einem Raspberry Pi 3 in Echtzeit laufen.
+
 | Ordner | Inhalt |
 |---|---|
 | `fmnetweb/` | Dienst und Weboberfläche |
@@ -81,7 +87,7 @@ python -m pytest
 ## Autoren
 
 - Frank, DF6AX ([df6ax.de](https://df6ax.de))
-- Jörg, DK8DE: Farb-Skins, Favoritenverwaltung und eigene TG-Namen
+- Jörg, DK8DE: Farb-Skins, Favoritenverwaltung und eigene TG-Namen, Tonfilter, EQ und Dynamik, Hardware-Tasten, Gesprächsaufnahmen, SSTV-Galerie, Audio-API
 
 ## Lizenz
 

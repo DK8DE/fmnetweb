@@ -4,18 +4,18 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 import os
 import re
 import shutil
 import subprocess
-import time
 from pathlib import Path
 from typing import Any, Optional
 
+from . import helper_io
+
 DATA_DIR = Path("/var/lib/fmnetweb")
 REQUEST_FILE = DATA_DIR / "network-request.json"
-STATUS_FILE = DATA_DIR / "network-status.json"
+STATUS_FILE = helper_io.RUN_DIR / "network-status.json"
 NETPLAN_DIR = Path("/etc/netplan")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,16}$")
 SSID_MAX = 32
@@ -403,27 +403,9 @@ def connect_wifi(data: dict) -> str:
     return "WLAN verbunden."
 
 
-def read_status() -> dict[str, Any]:
-    try:
-        data = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def write_request(data_dir: Path, payload: dict) -> None:
-    path = Path(data_dir) / "network-request.json"
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.chmod(0o600)
-    tmp.replace(path)
+    helper_io.write_request(Path(data_dir) / REQUEST_FILE.name, payload)
 
 
 def wait_status(request_id: str, timeout: float) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        status = read_status()
-        if status.get("id") == request_id and status.get("state") in ("done", "error"):
-            return status
-        time.sleep(0.25)
-    return {"ok": False, "state": "error", "error": "Netzwerkänderung hat nicht geantwortet"}
+    return helper_io.wait_status(STATUS_FILE, request_id, timeout, "Netzwerkänderung hat nicht geantwortet")

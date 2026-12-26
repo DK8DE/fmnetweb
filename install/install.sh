@@ -27,7 +27,7 @@
 set -euo pipefail
 
 # Wird von make-release.sh mit der Programmversion abgeglichen.
-INSTALLER_VERSION="2.1.0"
+INSTALLER_VERSION="2.3.0"
 
 BASE_URL="${FMNW_BASE_URL:-https://df6ax.de/fmnetweb}"
 BASE_URL="${BASE_URL%/}"
@@ -294,6 +294,25 @@ packages_installed() {
     done
 }
 
+# Node.js dekodiert SSTV-Bilder, wenn kein Browser offen ist. Ohne geht alles andere.
+install_node() {
+    if command -v node >/dev/null 2>&1 || command -v nodejs >/dev/null 2>&1; then return 0; fi
+    info "Node.js für den SSTV-Empfang ohne Browser installieren"
+    apt-get -o DPkg::Lock::Timeout=600 update -q || true
+    apt-get -o DPkg::Lock::Timeout=600 install -y -q --no-install-recommends nodejs \
+        || warn "Node.js nicht installierbar – SSTV-Bilder kommen dann nur bei offenem Browser an."
+}
+
+# lame wandelt Gesprächsaufnahmen in MP3 (32 kbit/s). Ohne bleiben sie WAV,
+# etwa achtmal so groß; alles andere geht.
+install_lame() {
+    if command -v lame >/dev/null 2>&1; then return 0; fi
+    info "lame für Gesprächsaufnahmen als MP3 installieren"
+    apt-get -o DPkg::Lock::Timeout=600 update -q || true
+    apt-get -o DPkg::Lock::Timeout=600 install -y -q --no-install-recommends lame \
+        || warn "lame nicht installierbar – Aufnahmen bleiben WAV-Dateien."
+}
+
 install_packages() {
     export DEBIAN_FRONTEND=noninteractive
     if packages_installed "${APT_PACKAGES[@]}"; then
@@ -474,6 +493,16 @@ svxlink_is_current() {
     ! svxlink_has_radio_filters "$bin"
 }
 
+# Ein Update per Knopf läuft in fmnetweb-update-install.service, bis Build 33 mit
+# 90 min Zeitlimit. Ein Neubau kann länger dauern. systemd übernimmt das neue
+# Limit nach daemon-reload auch für den schon laufenden Dienst.
+extend_update_timeout() {
+    local unit=fmnetweb-update-install.service
+    [ -f "$UNIT_DIR/$unit" ] || return 0
+    install_file "$APP_DIR/app.new/install/$unit" "$UNIT_DIR/$unit" 644
+    systemctl daemon-reload
+}
+
 install_svxlink() {
     if svxlink_is_current "$SVXLINK_BIN"; then
         info "SvxLink $SVXLINK_TAG ohne die alten Sprachfilter ist vorhanden"
@@ -484,6 +513,7 @@ install_svxlink() {
     else
         info "SvxLink $SVXLINK_TAG aus dem Quellcode bauen ($SVXLINK_BUILD_TIME)"
     fi
+    extend_update_timeout
     bash "$APP_DIR/app.new/install/build-svxlink.sh" "$SVXLINK_TAG" \
         || die "SvxLink konnte nicht gebaut werden (Protokoll: /var/log/fmnetweb-svxlink-build.log)."
     hash -r 2>/dev/null || true
@@ -738,6 +768,8 @@ do_install() {
     if systemctl is-active --quiet "$SVC" 2>/dev/null; then SVC_WAS_ACTIVE=1; fi
     TMP="$(mktemp -d)"
     install_packages
+    install_node
+    install_lame
     download_release
     # Alles Folgende bis stop_and_swap läuft, während die alte Version weiterläuft.
     create_user_and_dirs

@@ -112,13 +112,13 @@
     <div class="field-error" data-for="rx_buffer_ms"></div>
   </div>
   <div class="field check">
-    <label><input id="sstv_auto_rx" type="checkbox" checked> Automatischer SSTV-Empfang bei offener Seite</label>
+    <label><input id="sstv_auto_rx" type="checkbox"> Automatischer SSTV-Empfang bei offener Seite</label>
     <div class="help">Gilt, solange die Funkseite in einem Browser offen ist. Nach der Wartezeit ohne eigene Sendung wechselt FMNetWeb selbst auf eine SSTV-TG, holt das Bild und kehrt danach zurück. Ausgeschaltet bleibt die Station auf der gewählten TG; der SSTV-Reiter und der Hinweis zum Umschalten bleiben.</div>
     <div class="field-error" data-for="sstv_auto_rx"></div>
   </div>
   <div class="field check">
-    <label><input id="sstv_auto_rx_closed" type="checkbox" checked> Automatischer SSTV-Empfang bei geschlossener Seite</label>
-    <div class="help">Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Ausgeschaltet bleibt die Station auf der gewählten TG.</div>
+    <label><input id="sstv_auto_rx_closed" type="checkbox"> Automatischer SSTV-Empfang bei geschlossener Seite</label>
+    <div class="help">Gilt, wenn kein Browser verbunden ist und nur der Linux-PC läuft. Dann holt der Linux-PC das Bild und legt es in die Galerie. Dafür braucht er Node.js, der Installer richtet es ein. Ausgeschaltet bleibt die Station auf der gewählten TG.</div>
     <div class="field-error" data-for="sstv_auto_rx_closed"></div>
   </div>
   <div class="field">
@@ -143,7 +143,7 @@
       <option value="48000">48 kbit/s</option>
       <option value="64000">64 kbit/s</option>
     </select>
-    <div class="help">Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden.</div>
+    <div class="help">Vorgabe 20 kbit/s. Mehr klingt voller, belastet aber auch das Funknetz stärker. Die Bitrate gilt nur für das eigene Senden, auch für den Echotest. Die Abtastrate bleibt 16 kHz. Andere Stationen hörst du in der Bitrate, mit der sie senden.</div>
     <div class="field-error" data-for="opus_bitrate"></div>
   </div>
   <div class="field">
@@ -736,7 +736,7 @@
   </div>
   <div class="field check">
     <label><input id="api_require_password" type="checkbox"> API mit dem Web-Passwort schützen</label>
-    <div class="help">Wirkt nur, wenn ein Web-Passwort gesetzt ist. Dann muss die TCP-Verbindung dasselbe Passwort schicken.</div>
+    <div class="help">Vorgabe an. Wirkt nur, wenn ein Web-Passwort gesetzt ist. Dann muss die TCP-Verbindung dasselbe Passwort schicken.</div>
     <div class="field-error" data-for="api_require_password"></div>
   </div>
 

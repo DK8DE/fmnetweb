@@ -160,11 +160,11 @@
       setValue('server2', servers.slice(1).join(', '));
       for (const k of TEXT) setValue(k, listText(data[k]));
       setChecked('aprs_enabled', !!data.aprs_enabled);
-      setChecked('sstv_auto_rx', data.sstv_auto_rx !== false);
-      setChecked('sstv_auto_rx_closed', data.sstv_auto_rx_closed !== false);
+      setChecked('sstv_auto_rx', !!data.sstv_auto_rx);
+      setChecked('sstv_auto_rx_closed', !!data.sstv_auto_rx_closed);
       setChecked('api_enabled', !!data.api_enabled);
       setChecked('api_require_password', !!data.api_require_password);
-      setValue('opus_bitrate', String(data.opus_bitrate || 64000));
+      setValue('opus_bitrate', String(data.opus_bitrate || 20000));
       updateAprsPlaceholder();
       showAprsStatus(data.aprs_status);
       setValue('auth_key', '');
@@ -221,11 +221,11 @@
     data.servers = [String(servers[0] || '').trim(), servers.slice(1).map(String).join(', ').trim()].filter((s) => s);
     for (const k of TEXT) data[k] = listText(current ? current[k] : '').trim();
     data.aprs_enabled = !!(current && current.aprs_enabled);
-    data.sstv_auto_rx = !current || current.sstv_auto_rx !== false;
-    data.sstv_auto_rx_closed = !current || current.sstv_auto_rx_closed !== false;
+    data.sstv_auto_rx = !!(current && current.sstv_auto_rx);
+    data.sstv_auto_rx_closed = !!(current && current.sstv_auto_rx_closed);
     data.api_enabled = !!(current && current.api_enabled);
     data.api_require_password = !!(current && current.api_require_password);
-    data.opus_bitrate = String((current && current.opus_bitrate) || 64000);
+    data.opus_bitrate = String((current && current.opus_bitrate) || 20000);
     return data;
   }
 
@@ -315,7 +315,7 @@
   const UPD_FAST_MS = 2000;
   const UPD_SLOW_MS = 30000;
   const UPD_CHECK_TIMEOUT_MS = 2 * 60 * 1000;
-  const UPD_INSTALL_TIMEOUT_MS = 20 * 60 * 1000;
+  const UPD_INSTALL_TIMEOUT_MS = 8 * 60 * 60 * 1000;  // SvxLink-Neubau auf kleinem Pi
   let busySince = 0;       // seit wann "wird geprüft/installiert" angezeigt wird
   let upd = null;          // letzter Status von /api/update
   let installing = false;  // dieser Browser hat die Installation angestoßen

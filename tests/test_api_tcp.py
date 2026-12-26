@@ -235,3 +235,18 @@ async def _wait(pred, timeout: float = 2.0) -> bool:
             return True
         await asyncio.sleep(0.02)
     return False
+
+
+async def test_repeated_wrong_password_disconnects(tmp_path, monkeypatch):
+    from fmnetweb import api_tcp
+    monkeypatch.setattr(api_tcp, "AUTH_FAIL_DELAY_S", 0.0)
+    env, port = await start_api(tmp_path, api_require_password=True)
+    client = await connect(port)
+    try:
+        for _ in range(api_tcp.AUTH_MAX_FAILS - 1):
+            assert (await client.cmd({"cmd": "auth", "password": "falsch"}))["type"] == "error"
+        with pytest.raises((asyncio.IncompleteReadError, ConnectionError)):
+            await client.cmd({"cmd": "auth", "password": "falsch"})
+    finally:
+        await client.close()
+        await env.close()
