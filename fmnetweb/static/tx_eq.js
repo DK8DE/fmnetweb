@@ -87,6 +87,7 @@
   }
 
   const LIVE = 'fmnw-txeq-live';
+  const OFF = 'fmnw-txeq-off';
   let live = false;
 
   function adopted() {
@@ -99,14 +100,23 @@
     try { if (root.localStorage) root.localStorage.setItem(LIVE, '1'); } catch (e) { /* ohne Speicher */ }
   }
 
-  // Eine schon eingestellte Kurve muss den Sendeton ändern. Einmalig wird ein
-  // bisher nur gezeichneter EQ eingeschaltet. Danach gilt das Häkchen wieder.
+  // Nach einem Update gilt wieder die Vorgabe: EQ aus. Die Kurve bleibt erhalten.
+  function defaultOff(prefs) {
+    const p = normalize(prefs);
+    try {
+      if (!root.localStorage || root.localStorage.getItem(OFF) === '1') return p;
+      p.on = false;
+      root.localStorage.setItem(OFF, '1');
+      markAdopted();
+      writeCookie(p);
+    } catch (e) { /* ohne Speicher bleibt das Cookie */ }
+    return p;
+  }
+
+  // Der EQ bleibt aus, bis das Häkchen ihn einschaltet.
   function forTransmit(prefs) {
     const p = normalize(prefs);
-    if (!adopted()) {
-      if (!p.on && shaped(p)) p.on = true;
-      markAdopted();
-    }
+    markAdopted();
     return p;
   }
 
@@ -173,9 +183,9 @@
   function readCookie() {
     try {
       const raw = cookieValue(root.document && root.document.cookie);
-      const prefs = parse(raw);
-      if (cookieBandCount(raw) >= OLD_BANDS) writeCookie(prefs);
-      return prefs;
+      let prefs = parse(raw);
+      if (cookieBandCount(raw) >= OLD_BANDS) prefs = writeCookie(prefs);
+      return defaultOff(prefs);
     } catch (e) { return defaults(); }
   }
 
@@ -538,6 +548,7 @@
     defaults: defaults,
     normalize: normalize,
     shaped: shaped,
+    defaultOff: defaultOff,
     forTransmit: forTransmit,
     serialize: serialize,
     parse: parse,

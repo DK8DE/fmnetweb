@@ -353,6 +353,7 @@
     sstvmute: 'Schaltet nur die SSTV-Töne stumm. Sprache bleibt hörbar.',
     volup: 'Erhöht die Empfangslautstärke um 5 Prozent.',
     voldown: 'Verringert die Empfangslautstärke um 5 Prozent.',
+    record: 'Startet die Aufnahme des Empfangs auf der aktuellen TG. Der nächste Druck beendet sie.',
   };
   const LED_TIPS = {
     off: 'Diese LED bleibt aus.',

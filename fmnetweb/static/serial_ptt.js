@@ -4,7 +4,7 @@
 'use strict';
 (function (root) {
   const LINES = ['clearToSend', 'dataSetReady', 'dataCarrierDetect', 'ringIndicator'];
-  const ACTIONS = ['off', 'ptt', 'scan', 'next', 'favnext', 'favprev', 'favactive', 'buddy', 'buddy2', 'home', 'back', 'mute', 'micmute', 'sstvmute', 'volup', 'voldown'];
+  const ACTIONS = ['off', 'ptt', 'scan', 'next', 'favnext', 'favprev', 'favactive', 'buddy', 'buddy2', 'home', 'back', 'mute', 'micmute', 'sstvmute', 'volup', 'voldown', 'record'];
   const OUTS = ['dataTerminalReady', 'requestToSend', 'txd'];
   const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv', 'mute',
     'buddyhold', 'scanhold', 'sstvtx', 'sstvmute', 'micmute', 'rx', 'link', 'scan'];

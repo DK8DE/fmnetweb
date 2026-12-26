@@ -16,6 +16,7 @@ from . import config as C
 from .activity import NetActivity, TgNames
 from .aprs import AprsBeacon
 from .capture import SstvCapture
+from .recordings import Recordings
 from .sstv_bg import SstvBackground
 from .sstv_store import SstvStore
 from .scanner import Scanner
@@ -79,6 +80,15 @@ class Station:
         # Rohmitschnitt des SSTV-Empfangs (aus; nur per Konfigdatei einschaltbar)
         self.capture: Optional[SstvCapture] = (
             SstvCapture(self.data_dir / "capture") if self.cfg.sstv_capture else None)
+        self.recordings = Recordings(self.data_dir / "recordings",
+                                     max_files=self.cfg.recordings_max, clock=wall)
+        self.recordings.trim()
+        self.recordings.compress_old()
+        self.recordings.trim()
+        self._rec_jobs: Set[asyncio.Task] = set()
+        self._rec_play: Optional[asyncio.Task] = None
+        self._rec_play_owner: Optional[str] = None
+        self._rec_play_name = ""
         self.sstv_store = SstvStore(self.data_dir / "sstv-images")
         self.reflector = reflector_factory(self.cfg, self._on_reflector_event,
                                            work_dir=self.data_dir / "svxlink")
@@ -157,6 +167,12 @@ class Station:
         finally:
             if self.capture is not None:
                 self.capture.close()  # WAV-Kopf auch dann nachtragen, wenn ein stop() oben wirft
+            path = self.recordings.stop()
+            if path is not None:
+                await asyncio.to_thread(self.recordings.compress, path)
+            if self._rec_jobs:
+                await asyncio.gather(*self._rec_jobs, return_exceptions=True)
+            self._rec_play_cancel()
 
     async def _tick_loop(self) -> None:
         while True:
@@ -168,6 +184,8 @@ class Station:
 
     def tick(self) -> None:
         self.txguard.tick()
+        if self.recordings.due():
+            self._rec_stop("Aufnahme nach 10 Minuten beendet")
         self.scanner.tick(self.reflector.current_tg)
         r = self.reflector
         scanning = self._scanning()
@@ -362,6 +380,8 @@ class Station:
             "history": self._history_items(tg),
             "link": self.link_enabled,
             "chat_url": self.cfg.chat_url,
+            "rec": dict(self.recordings.status(), play=self._rec_play_owner is not None,
+                        play_name=self._rec_play_name),
             "sstv": {"tg": self._sstv_tg, "tgs": list(SSTV_TGS),
                      "session": bool(self._sstv_clients),
                      "in_session": client_id is not None
@@ -404,6 +424,10 @@ class Station:
 
     def client_gone(self, client_id: str) -> None:
         self.txguard.owner_gone(client_id)
+        owner = self._rec_play_owner
+        if owner == "rec:" + client_id:
+            self._rec_play_cancel()
+            self.txguard.owner_gone(owner)
         self._sstv_leave(client_id)
         if not self._subs:
             self._sstv_auto_recheck()
@@ -477,6 +501,8 @@ class Station:
                         self.capture.close()
                 if cap_tg in SSTV_TGS:
                     self.sstv_bg.feed(raw, cap_tg, self._talkers.get(cap_tg, ""))
+                if self.recordings.active:
+                    self.recordings.audio(cap_tg, self._rec_heard_call(cap_tg), raw)
                 self._send_all(raw)
                 for listen in list(self._api_listeners):
                     try:
@@ -494,6 +520,8 @@ class Station:
             if _is_int(tg):
                 if tg in SSTV_TGS and self.reflector.current_tg == tg:
                     self.sstv_bg.talker_start(tg, data.get("callsign", ""))
+                if self.recordings.active:
+                    self.recordings.audio(tg, data.get("callsign", ""), b"")
                 self._sstv_auto_begin(tg)
         elif name == "talker_stop":
             tg = data.get("tg")
@@ -551,6 +579,8 @@ class Station:
     def _scan_select(self, tg: int) -> None:
         if self.capture is not None:
             self.capture.close()
+        if self.recordings.active and tg != self.recordings.tg:
+            self._rec_stop("Aufnahme beendet: TG gewechselt")
         self.reflector.select_tg(tg)
 
     def _on_tx_stop(self, reason: str) -> None:
@@ -558,6 +588,8 @@ class Station:
         self._follow_keep()  # selbst gesprochen: auf der Ziel-TG bleiben
         self.reflector.end_tx()
         self.reflector.set_tx_profile("voice")
+        if self._rec_play_owner is not None:
+            self._rec_play_cancel()
         if reason != RELEASED:
             self.notice("Sendung beendet: %s" % reason)
         self._broadcast_state()
@@ -577,6 +609,10 @@ class Station:
         self.scanner.on_manual_select()
         if old != tg and self.capture is not None:
             self.capture.close()
+        if old != tg and self.recordings.active:
+            self._rec_stop("Aufnahme beendet: TG gewechselt")
+        if old != tg and self._rec_play_owner is not None:
+            self.txguard.stop(self._rec_play_owner, "TG gewechselt")
         if old != tg and old in SSTV_TGS and tg not in SSTV_TGS:
             self.sstv_bg.reset()
         elif old != tg and tg in SSTV_TGS:
@@ -745,6 +781,20 @@ class Station:
                 self._select(tg)
             else:
                 self._broadcast_state()
+            return None
+        if cmd == "rec":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                return "Ungültige Nachricht"
+            return self._rec_set(on)
+        if cmd == "rec_play":
+            if msg.get("confirm") is not True:
+                return "Senden der Aufnahme nicht bestätigt"
+            return self._rec_play_start(client_id, msg.get("name"))
+        if cmd == "rec_play_stop":
+            if self._rec_play_owner is None:
+                return None
+            self.txguard.stop(self._rec_play_owner, "Wiedergabe beendet")
             return None
         if cmd == "ptt":
             if msg.get("on"):
@@ -1085,6 +1135,108 @@ class Station:
         self._broadcast_state()
         return None
 
+    def _rec_heard_call(self, tg: int) -> str:
+        """Rufzeichen für den Dateinamen, auch wenn der Durchgang schon lief."""
+        call = self._talkers.get(tg) or ""
+        if call:
+            return call
+        if tg != self.reflector.current_tg:
+            return ""
+        info = self._talker()
+        return ((info or {}).get("call") or "")
+
+    def _rec_set(self, on: bool) -> Optional[str]:
+        if on:
+            if self._rec_play_owner is not None:
+                return "Aufnahme nicht möglich: Wiedergabe läuft"
+            tg = self.reflector.current_tg
+            err = self.recordings.start(tg if isinstance(tg, int) else 0)
+            if err:
+                return err
+            self.notice("Aufnahme läuft")
+            self._broadcast_state()
+            return None
+        return self._rec_stop("Aufnahme gespeichert")
+
+    def _rec_stop(self, saved_text: str) -> Optional[str]:
+        if not self.recordings.active:
+            return None
+        path = self.recordings.stop()
+        if path is None:
+            self.notice("Kein Empfangston aufgenommen")
+        else:
+            self._rec_later(path, saved_text)
+        self._broadcast_state()
+        return None
+
+    def _rec_later(self, path: Path, saved_text: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            done = self.recordings.compress(path)
+            self.notice(saved_text + ": " + done.name)
+            return
+        task = loop.create_task(self._rec_finish(path, saved_text))
+        self._rec_jobs.add(task)
+        task.add_done_callback(self._rec_jobs.discard)
+
+    async def _rec_finish(self, path: Path, saved_text: str) -> None:
+        done = await asyncio.to_thread(self.recordings.compress, path)
+        self.notice(saved_text + ": " + done.name)
+        self._broadcast_state()
+
+    def _rec_play_start(self, client_id: str, name: Any) -> Optional[str]:
+        if not isinstance(name, str) or self.recordings.path_of(name) is None:
+            return "Aufnahme nicht gefunden"
+        if self.recordings.active:
+            return "Senden nicht möglich: Aufnahme läuft"
+        if self._sstv_clients or (self.reflector.current_tg in SSTV_TGS):
+            return "Senden der Aufnahme nicht auf einer SSTV-TG"
+        if self._rec_play_owner is not None:
+            return "Es wird schon eine Aufnahme gesendet"
+        err = self._ptt_on("rec:" + client_id)
+        if err:
+            return err
+        self._rec_play_owner = "rec:" + client_id
+        self._rec_play_name = name
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self.txguard.stop(self._rec_play_owner, "Wiedergabe beendet")
+            return "Senden der Aufnahme nicht möglich"
+        self._rec_play = loop.create_task(self._rec_play_run(name))
+        self._broadcast_state()
+        return None
+
+    def _rec_play_cancel(self) -> None:
+        task, self._rec_play = self._rec_play, None
+        self._rec_play_owner = None
+        self._rec_play_name = ""
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _rec_play_run(self, name: str) -> None:
+        owner = self._rec_play_owner
+        pcm = self.recordings.pcm(name) or b""
+        try:
+            for off in range(0, len(pcm), FRAME_BYTES):
+                if owner is None or self.txguard.owner != owner:
+                    return
+                chunk = pcm[off:off + FRAME_BYTES]
+                if len(chunk) < FRAME_BYTES:
+                    chunk = chunk + b"\x00" * (FRAME_BYTES - len(chunk))
+                self.txguard.audio(owner)
+                self.reflector.send_audio(chunk)
+                await asyncio.sleep(FRAME_BYTES / (16000 * 2))
+            if owner is not None and self.txguard.owner == owner:
+                self.txguard.stop(owner, "Wiedergabe beendet")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Aufnahme konnte nicht gesendet werden")
+            if owner is not None and self.txguard.owner == owner:
+                self.txguard.stop(owner, "Wiedergabe fehlgeschlagen")
+
     def mic_audio(self, client_id: str, pcm: bytes) -> None:
         if len(pcm) != FRAME_BYTES or self.txguard.owner != client_id:
             return
@@ -1181,6 +1333,7 @@ class Station:
         self.scanner.set_hold(cfg.scan_hold_s)
         self.scanner.set_net(cfg.scan_net)
         self.txguard.max_tx_s = cfg.max_tx_s
+        self.recordings.set_max_files(cfg.recordings_max)
         if changed(_POS_FIELDS):
             self._resend_lists()
         if self._apply_endpoints(cfg):

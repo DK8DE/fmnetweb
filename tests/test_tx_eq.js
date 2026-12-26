@@ -43,11 +43,11 @@ const missing = eq.readFrom('');
 if (missing.on) fail('fehlendes Cookie muss den EQ aus lassen');
 if (eq.shaped(missing)) fail('flache Kurve darf nicht als eingestellt gelten');
 const storedOff = eq.parse('e0_120:-15:1_250:-15:1.4_500:-15:1.4_1000:-15:0.4_2000:-15:1.4_3500:12:1.4_6000:14:1.4');
-if (storedOff.on || !eq.shaped(storedOff) || !eq.forTransmit(storedOff).on) {
-  fail('eingestellte Kurve muss vor dem Senden eingeschaltet werden');
+if (storedOff.on || !eq.shaped(storedOff) || eq.forTransmit(storedOff).on) {
+  fail('eingestellte Kurve darf den EQ nicht von selbst einschalten');
 }
 const laterOff = eq.forTransmit(storedOff);
-if (laterOff.on) fail('nach dem Einschalten muss das Häkchen den EQ wieder ausschalten können');
+if (laterOff.on) fail('ausgeschalteter EQ muss aus bleiben');
 if (eq.forTransmit(missing).on) fail('flache Kurve darf den EQ nicht einschalten');
 if (missing.bands.length !== 5 || missing.bands[2].hz !== 1000 || missing.bands[2].db !== 0) {
   fail('fehlendes Cookie muss die flachen Vorgaben behalten');

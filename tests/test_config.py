@@ -20,6 +20,7 @@ def test_defaults_when_missing(tmp_path):
     assert cfg.api_require_password is False
     assert cfg.idle_s == 120
     assert cfg.opus_bitrate == 64000
+    assert cfg.recordings_max == 20
 
 
 def test_unknown_keys_ignored(tmp_path):
@@ -41,6 +42,21 @@ def test_validate_rejects_bad_values():
     cfg, errors = validate({"callsign": "", "default_tg": "abc", "web_port": "70000", "rx_buffer_ms": "5"})
     assert cfg is None
     assert set(errors) == {"callsign", "default_tg", "web_port", "rx_buffer_ms"}
+
+
+def test_recordings_max_range():
+    cfg, errors = validate({"callsign": "DL1ABC"})
+    assert errors == {}
+    assert cfg.recordings_max == 20
+    cfg, errors = validate({"callsign": "DL1ABC", "recordings_max": "7"})
+    assert errors == {}
+    assert cfg.recordings_max == 7
+    cfg, errors = validate({"callsign": "DL1ABC", "recordings_max": 0})
+    assert cfg is None
+    assert "recordings_max" in errors
+    cfg, errors = validate({"callsign": "DL1ABC", "recordings_max": 101})
+    assert cfg is None
+    assert "recordings_max" in errors
 
 
 def test_opus_bitrate_default_and_steps():

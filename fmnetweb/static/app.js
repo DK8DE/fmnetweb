@@ -29,6 +29,7 @@
   // Ton
   let ctx = null;
   let gain = null;
+  let recGain = null;
   let rxNode = null;
   let txNode = null;
   let audioStarted = false;
@@ -219,39 +220,64 @@
     buddyNameSent.add(call);
     send({ cmd: 'buddy_name', call: call, name: clean });
   }
-  function startBuddyNameEdit(li, call) {
+  let buddyNameDraft = null;
+  let buddyNameHold = false;
+  function rememberBuddyNameDraft(input) {
+    if (!input) return;
+    buddyNameDraft = {
+      call: input.dataset.call || '',
+      value: input.value,
+      start: input.selectionStart,
+      end: input.selectionEnd,
+    };
+  }
+  function startBuddyNameEdit(li, call, draft) {
     if (!li || li.querySelector('.buddy-name-edit')) return;
     const shown = li.querySelector('.buddy-note');
     const input = el('input', 'buddy-name-edit');
     input.type = 'text';
     input.maxLength = 40;
-    input.value = buddyNameOf(call);
+    input.dataset.call = call;
+    input.value = draft && typeof draft.value === 'string' ? draft.value : buddyNameOf(call);
     input.setAttribute('aria-label', 'Name für ' + call);
     let done = false;
     const finish = (save) => {
       if (done) return;
       done = true;
+      buddyNameDraft = null;
       if (save) send({ cmd: 'buddy_name', call: call, name: input.value });
       if (input.parentNode) input.remove();
       buddyListKey = '';
       renderBuddyList();
     };
+    input.addEventListener('input', () => rememberBuddyNameDraft(input));
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
       else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
     });
-    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('blur', () => {
+      if (buddyNameHold) return;
+      finish(true);
+    });
     input.addEventListener('click', (ev) => ev.stopPropagation());
     if (shown) shown.replaceWith(input);
     else li.insertBefore(input, li.querySelector('.buddy-name-btn'));
     input.focus();
-    input.select();
+    if (draft && typeof draft.start === 'number') {
+      const end = typeof draft.end === 'number' ? draft.end : draft.start;
+      input.setSelectionRange(draft.start, end);
+    } else input.select();
+    rememberBuddyNameDraft(input);
   }
   function renderBuddyList() {
     const box = $('buddy-items');
     const empty = $('buddy-empty');
     if (!box || !empty) return;
-    if (box.querySelector('.buddy-name-edit')) return;
+    const openEdit = box.querySelector('.buddy-name-edit');
+    if (openEdit) {
+      rememberBuddyNameDraft(openEdit);
+      return;
+    }
     const list = st && Array.isArray(st.buddies) ? st.buddies : [];
     const switches = st && Array.isArray(st.buddy_switch) ? st.buddy_switch : [];
     const talks = list.map((call) => {
@@ -262,9 +288,12 @@
     const notes = list.map((call) => buddyNameOf(call));
     const key = JSON.stringify([list, switches, talks, notes]);
     if (key === buddyListKey) return;
+    const draft = buddyNameDraft;
     buddyListKey = key;
     const scrollBox = box.closest('.buddy-box');
     const scrollTop = scrollBox ? scrollBox.scrollTop : 0;
+    buddyNameHold = true;
+    try {
     box.textContent = '';
     // Sprechende Buddys stehen oben, die gespeicherte Reihenfolge bleibt darunter erhalten.
     const ordered = [];
@@ -329,6 +358,18 @@
     }
     empty.classList.toggle('hidden', list.length > 0);
     if (scrollBox) scrollBox.scrollTop = scrollTop;
+    } finally {
+      buddyNameHold = false;
+    }
+    if (draft && draft.call) {
+      let row = null;
+      for (const li of box.children) {
+        const callEl = li.querySelector('.buddy-call');
+        if (callEl && callEl.textContent === draft.call) { row = li; break; }
+      }
+      if (row) startBuddyNameEdit(row, draft.call, draft);
+      else buddyNameDraft = null;
+    }
   }
 
   // Hinweis „Buddy spricht auf TG …“ – antippen wechselt dorthin
@@ -447,7 +488,7 @@
       const had = rxMutes.has(key);
       if (on === had) return;
       if (on) rxMutes.add(key); else rxMutes.delete(key);
-      if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+      applyRxGain();
       serialApplyOutputs();
     },
   };
@@ -774,6 +815,13 @@
     const scanOn = !!(st && st.scan && st.scan.enabled);
     $('k-scan').setAttribute('aria-pressed', scanOn ? 'true' : 'false');
     $('k-scan').textContent = scanOn ? 'Suchlauf an' : 'Suchlauf';
+    const recOn = !!(st && st.rec && st.rec.on);
+    if ($('k-rec')) {
+      $('k-rec').setAttribute('aria-pressed', recOn ? 'true' : 'false');
+      $('k-rec').setAttribute('aria-label', recOn ? 'Aufnahme an' : 'Aufnahme');
+      $('k-rec').title = recOn ? 'Aufnahme an' : 'Gespräch auf der aktuellen TG aufnehmen';
+    }
+    if ($('rec-stop')) $('rec-stop').classList.toggle('hidden', !(st && st.rec && st.rec.play));
     const ptt = $('ptt');
     ptt.disabled = !wsOpen;
     ptt.classList.toggle('on', pttDown);
@@ -1481,16 +1529,20 @@
         await ctx.audioWorklet.addModule('/static/tx-worklet.js?v=gate2');
         gain = ctx.createGain();
         gain.gain.value = rxGain();
+        recGain = ctx.createGain();
+        recGain.gain.value = savedVol() / 100;
         if (sinkMode === 'element') {
           // Ausgabe über ein <audio>-Element, dessen Ausgabegerät wählbar ist
           const dest = ctx.createMediaStreamDestination();
           gain.connect(dest);
+          recGain.connect(dest);
           sinkAudio = new Audio();
           sinkAudio.autoplay = true;
           sinkAudio.srcObject = dest.stream;
           sinkAudio.play().catch(() => {});
         } else {
           gain.connect(ctx.destination);
+          recGain.connect(ctx.destination);
         }
         rxNode = new AudioWorkletNode(ctx, 'rx-player', {
           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
@@ -1560,7 +1612,7 @@
       navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
     }
     window.addEventListener('storage', (ev) => {
-      if (ev.key === 'fmnw-vol' && gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+      if (ev.key === 'fmnw-vol') applyRxGain();
       if (ev.key === 'fmnw-mic-vol' && micGain && ctx) micGain.gain.setTargetAtTime(micGainValue(), ctx.currentTime, 0.02);
       if (ev.key === LS_SPK && audioStarted) applySink(lsGet(LS_SPK));
       if (ev.key === LS_MIC && micStream) openMic(lsGet(LS_MIC)).catch(() => showMicError(true));
@@ -1907,6 +1959,7 @@
     $('k-scan').addEventListener('click', () =>
       send({ cmd: 'scan', enabled: !(st && st.scan && st.scan.enabled) }));
     setupVolDialog();
+    setupRec();
     setupBuddyRemove();
     $('k-enter').addEventListener('click', openTgDialog);
     $('eye').addEventListener('click', () => { clearTimeout(hoverOpenT); openStations(false); });
@@ -1972,7 +2025,9 @@
       const p = eqApi.forTransmit ? eqApi.forTransmit(before) : before;
       if (eqApi.writeCookie && p.on !== before.on) eqApi.writeCookie(p);
       $('vol-eq').checked = !!p.on;
+      if ($('vol-eq-opts')) $('vol-eq-opts').classList.toggle('hidden', !p.on);
       if (volEqView) volEqView.set(p);
+      if (p.on && volEqView && volEqView.redraw) volEqView.redraw();
     }
     if (dynApi && $('vol-gate')) {
       const p = dynApi.readCookie();
@@ -1988,6 +2043,8 @@
       $('vol-comp-db-out').textContent = p.compDb + ' dB';
       $('vol-comp-ratio-out').textContent = p.ratio + ':1';
       $('vol-comp-out-out').textContent = p.outDb + ' dB';
+      if ($('vol-gate-opts')) $('vol-gate-opts').classList.toggle('hidden', !p.gate);
+      if ($('vol-comp-opts')) $('vol-comp-opts').classList.toggle('hidden', !p.comp);
     }
   }
 
@@ -2032,6 +2089,7 @@
         if (eqApi.forTransmit) eqApi.forTransmit(next);
         eqApi.writeCookie(next);
         if (volEqView) volEqView.set(next);
+        paintVolTx();
         applyTxEq();
       });
     }
@@ -2053,7 +2111,7 @@
       if (micGain && ctx) micGain.gain.setTargetAtTime(micGainValue(), ctx.currentTime, 0.02);
       if ($('vol-mic-out')) $('vol-mic-out').textContent = pct + ' %';
     } else {
-      if (gain && ctx) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+      applyRxGain();
       if ($('vol-rx-out')) $('vol-rx-out').textContent = pct + ' %';
     }
   }
@@ -2068,6 +2126,334 @@
     refreshDevices();
     // Mikrofon nur für die Pegelanzeige, gesendet wird dabei nichts.
     ensureMic();
+  }
+
+  let recPick = '';
+  let recAskMode = '';
+  let recLocalSrc = null;
+  let recLocalName = '';
+  let recLocalGen = 0;
+
+  function recDuration(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function recWhen(stamp) {
+    const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(stamp || '');
+    if (!m) return '';
+    return m[4] + ':' + m[5] + ':' + m[6] + ' · ' + m[3] + '.' + m[2] + '.' + m[1];
+  }
+
+  function recHead(item) {
+    const who = item.call ? item.call + ' · ' : '';
+    return who + 'TG ' + item.tg;
+  }
+
+  function recLabel(item) {
+    const when = recWhen(item.stamp);
+    return recHead(item) + (when ? ' · ' + when : '') + ' · ' + recDuration(item.duration_s);
+  }
+
+  function recAskHide() {
+    recAskMode = '';
+    $('rec-ask').classList.add('hidden');
+    $('rec-yes').classList.add('hidden');
+    $('rec-no').classList.add('hidden');
+    $('rec-yes').textContent = 'Ja, senden';
+    recAskPaint();
+  }
+
+  function recAskPaint() {
+    const list = $('rec-list');
+    if (!list) return;
+    [].forEach.call(list.querySelectorAll('.rec-row'), (row) => {
+      const on = recAskMode === 'delete' && row.dataset.name === recPick;
+      row.classList.toggle('rec-ask-del', on);
+    });
+  }
+
+  function recAskSend(name, label) {
+    recPick = name;
+    recAskMode = 'send';
+    const tg = st && st.tg ? st.tg : '';
+    $('rec-yes').textContent = 'Ja, senden';
+    $('rec-ask').textContent = label + ' auf TG ' + tg + ' senden?';
+    $('rec-ask').classList.remove('hidden');
+    $('rec-yes').classList.remove('hidden');
+    $('rec-no').classList.remove('hidden');
+    recAskPaint();
+  }
+
+  function recAskDelete(name) {
+    recPick = name;
+    recAskMode = 'delete';
+    $('rec-ask').classList.add('hidden');
+    $('rec-yes').classList.add('hidden');
+    $('rec-no').classList.add('hidden');
+    recAskPaint();
+  }
+
+  function recLocalPaint() {
+    const list = $('rec-list');
+    if (!list) return;
+    [].forEach.call(list.querySelectorAll('.rec-hear'), (btn) => {
+      const on = btn.dataset.name === recLocalName;
+      btn.classList.toggle('on', on);
+      btn.title = on ? 'Stopp' : 'Anhören';
+      btn.setAttribute('aria-label', on ? 'Stopp' : 'Anhören');
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const play = btn.querySelector('.rec-hear-play');
+      const stop = btn.querySelector('.rec-hear-stop');
+      if (play) play.style.display = on ? 'none' : '';
+      if (stop) stop.style.display = on ? '' : 'none';
+    });
+  }
+
+  function recLocalStop() {
+    recLocalGen += 1;
+    const src = recLocalSrc;
+    recLocalSrc = null;
+    recLocalName = '';
+    if (src) {
+      src.onended = null;
+      try { src.stop(); } catch (e) { /* schon zu Ende */ }
+    }
+    if (window.FMNW) FMNW.muteRx('recplay', false);
+    recLocalPaint();
+  }
+
+  async function recLocalToggle(name) {
+    if (recLocalName === name) {
+      recLocalStop();
+      return;
+    }
+    recLocalStop();
+    const gen = recLocalGen;
+    try {
+      await startAudio();
+      if (gen !== recLocalGen) return;
+      if (!ctx || !recGain) {
+        showNotice('Ton konnte nicht gestartet werden');
+        return;
+      }
+      const res = await fetch('/api/recordings/' + encodeURIComponent(name), { cache: 'no-store' });
+      if (gen !== recLocalGen) return;
+      if (!res.ok) {
+        showNotice('Aufnahme nicht gefunden');
+        return;
+      }
+      const raw = await res.arrayBuffer();
+      if (gen !== recLocalGen) return;
+      const audio = await ctx.decodeAudioData(raw.slice(0));
+      if (gen !== recLocalGen) return;
+      if (ctx.state !== 'running') await ctx.resume();
+      if (gen !== recLocalGen) return;
+      const src = ctx.createBufferSource();
+      src.buffer = audio;
+      src.connect(recGain);
+      src.onended = () => {
+        if (recLocalSrc !== src) return;
+        recLocalSrc = null;
+        recLocalName = '';
+        if (window.FMNW) FMNW.muteRx('recplay', false);
+        recLocalPaint();
+      };
+      recLocalSrc = src;
+      recLocalName = name;
+      src.start();
+      FMNW.muteRx('recplay', true);
+      recLocalPaint();
+    } catch (e) {
+      if (gen !== recLocalGen) return;
+      recLocalStop();
+      showNotice('Aufnahme nicht gefunden');
+    }
+  }
+
+  function recHearButton(name) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'rec-hear';
+    btn.dataset.name = name;
+    btn.title = 'Anhören';
+    btn.setAttribute('aria-label', 'Anhören');
+    btn.setAttribute('aria-pressed', 'false');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const play = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    play.setAttribute('class', 'rec-hear-play');
+    play.setAttribute('d', 'M8 5.4v13.2L19.2 12Z');
+    const stop = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    stop.setAttribute('class', 'rec-hear-stop');
+    stop.setAttribute('x', '7');
+    stop.setAttribute('y', '7');
+    stop.setAttribute('width', '10');
+    stop.setAttribute('height', '10');
+    stop.setAttribute('rx', '1');
+    stop.style.display = 'none';
+    svg.append(play, stop);
+    btn.appendChild(svg);
+    btn.addEventListener('click', () => recLocalToggle(name));
+    return btn;
+  }
+
+  async function recDelete() {
+    if (!recPick) return;
+    const name = recPick;
+    if (recLocalName === name) recLocalStop();
+    recAskHide();
+    try {
+      const res = await fetch('/api/recordings/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, confirm: true }),
+      });
+      const body = await res.json();
+      if (!body || !body.ok) showNotice((body && body.error) || 'Aufnahme nicht gefunden');
+    } catch (e) {
+      showNotice('Aufnahme nicht gefunden');
+    }
+    recRefresh();
+  }
+
+  async function recRefresh() {
+    const list = $('rec-list');
+    const empty = $('rec-empty');
+    if (!list) return;
+    let items = [];
+    try {
+      const res = await fetch('/api/recordings', { cache: 'no-store' });
+      const body = await res.json();
+      items = body && Array.isArray(body.items) ? body.items : [];
+    } catch (e) {
+      items = [];
+    }
+    list.textContent = '';
+    empty.classList.toggle('hidden', items.length > 0);
+    if (recPick && !items.some((it) => it.name === recPick)) {
+      recPick = '';
+      recAskMode = '';
+    }
+    if (recLocalName && !items.some((it) => it.name === recLocalName)) recLocalStop();
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'rec-row';
+      row.dataset.name = it.name;
+      row.setAttribute('role', 'listitem');
+      const label = recLabel(it);
+      const name = document.createElement('span');
+      name.className = 'rec-name';
+      const head = document.createElement('span');
+      head.className = 'rec-head';
+      head.textContent = recHead(it);
+      const when = document.createElement('span');
+      when.className = 'rec-when';
+      when.textContent = recWhen(it.stamp);
+      name.append(head, when);
+      const hear = recHearButton(it.name);
+      const dl = document.createElement('a');
+      dl.className = 'rec-dl';
+      dl.href = '/api/recordings/' + encodeURIComponent(it.name);
+      dl.setAttribute('download', it.name);
+      dl.title = 'Herunterladen';
+      dl.setAttribute('aria-label', 'Herunterladen');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      const shaft = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      shaft.setAttribute('d', 'M12 4v10.2');
+      const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      arrow.setAttribute('d', 'M7.6 11.2 12 15.8l4.4-4.6');
+      const base = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      base.setAttribute('d', 'M5.5 19h13');
+      svg.append(shaft, arrow, base);
+      dl.appendChild(svg);
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'rec-send';
+      sendBtn.title = 'Senden';
+      sendBtn.setAttribute('aria-label', 'Senden');
+      const sendSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      sendSvg.setAttribute('viewBox', '0 0 24 24');
+      sendSvg.setAttribute('aria-hidden', 'true');
+      sendSvg.setAttribute('focusable', 'false');
+      const mast = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      mast.setAttribute('d', 'M12 12.4V20');
+      const tip = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      tip.setAttribute('cx', '12');
+      tip.setAttribute('cy', '10.2');
+      tip.setAttribute('r', '1.7');
+      const waveIn = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      waveIn.setAttribute('d', 'M8.1 7.4a5 5 0 0 1 7.8 0');
+      const waveOut = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      waveOut.setAttribute('d', 'M5.4 4.8a8.6 8.6 0 0 1 13.2 0');
+      sendSvg.append(mast, tip, waveIn, waveOut);
+      sendBtn.appendChild(sendSvg);
+      sendBtn.addEventListener('click', () => recAskSend(it.name, label));
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'rec-del';
+      del.textContent = 'X';
+      del.title = 'Löschen';
+      del.setAttribute('aria-label', 'Löschen');
+      del.addEventListener('click', () => recAskDelete(it.name));
+      const ask = document.createElement('span');
+      ask.className = 'rec-ask-row';
+      const yes = document.createElement('button');
+      yes.type = 'button';
+      yes.className = 'btn';
+      yes.textContent = 'Löschen';
+      yes.addEventListener('click', () => {
+        recPick = it.name;
+        recDelete();
+      });
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'btn';
+      no.textContent = 'Abbrechen';
+      no.addEventListener('click', recAskHide);
+      ask.append(yes, no);
+      row.append(name, hear, dl, del, sendBtn, ask);
+      list.appendChild(row);
+    });
+    recAskPaint();
+    recLocalPaint();
+  }
+
+  function setupRec() {
+    const rec = $('k-rec');
+    const open = $('k-recs');
+    const dlg = $('rec-dialog');
+    if (!rec || !open || !dlg) return;
+    rec.addEventListener('click', () => {
+      send({ cmd: 'rec', on: !(st && st.rec && st.rec.on) });
+    });
+    open.addEventListener('click', () => {
+      recAskHide();
+      recRefresh();
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+    });
+    $('rec-close').addEventListener('click', () => { recLocalStop(); dlg.close(); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) { recLocalStop(); dlg.close(); } });
+    dlg.addEventListener('close', () => recLocalStop());
+    $('rec-no').addEventListener('click', recAskHide);
+    $('rec-yes').addEventListener('click', () => {
+      if (!recPick) return;
+      if (recAskMode === 'delete') {
+        recDelete();
+        return;
+      }
+      send({ cmd: 'rec_play', name: recPick, confirm: true });
+      recAskHide();
+    });
+    $('rec-stop').addEventListener('click', () => send({ cmd: 'rec_play_stop' }));
   }
 
   function setupVolDialog() {
@@ -2107,6 +2493,12 @@
   }
 
   function rxGain() { return rxMutes.size ? 0 : savedVol() / 100; }
+
+  function applyRxGain() {
+    if (!ctx) return;
+    if (gain) gain.gain.setTargetAtTime(rxGain(), ctx.currentTime, 0.02);
+    if (recGain) recGain.gain.setTargetAtTime(savedVol() / 100, ctx.currentTime, 0.02);
+  }
 
   function savedMicVol() {
     try {
@@ -2514,6 +2906,8 @@
       serialVolStep(1);
     } else if (action === 'voldown') {
       serialVolStep(-1);
+    } else if (action === 'record') {
+      send({ cmd: 'rec', on: !(st && st.rec && st.rec.on) });
     }
   }
 

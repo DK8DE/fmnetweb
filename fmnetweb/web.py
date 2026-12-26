@@ -1051,6 +1051,38 @@ def make_app(station: Any, cfg: C.Config, *,
     app.router.add_post("/api/sstv-images/delete", sstv_image_delete)
     app.router.add_post("/api/sstv-images/delete-before", sstv_images_delete_before)
     app.router.add_get("/api/sstv-images/{image_id}", sstv_image_get)
+
+    async def recordings_get(request: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "items": station.recordings.list()})
+
+    async def recording_get(request: web.Request) -> web.StreamResponse:
+        name = request.match_info.get("name", "")
+        path = station.recordings.path_of(name)
+        if path is None:
+            return web.json_response({"ok": False, "error": "Aufnahme nicht gefunden"}, status=404)
+        kind = "audio/mpeg" if path.suffix == ".mp3" else "audio/wav"
+        return web.FileResponse(path, headers={
+            "Content-Type": kind,
+            "Content-Disposition": 'attachment; filename="%s"' % path.name,
+        })
+
+    async def recording_delete(request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or data.get("confirm") is not True:
+            return web.json_response({"ok": False, "error": "Löschen nicht bestätigt"}, status=400)
+        name = data.get("name")
+        if not isinstance(name, str) or not station.recordings.delete(name):
+            return web.json_response({"ok": False, "error": "Aufnahme nicht gefunden"}, status=404)
+        if station._rec_play_owner is not None and station._rec_play_name == name:
+            station.txguard.stop(station._rec_play_owner, "Wiedergabe beendet")
+        return web.json_response({"ok": True})
+
+    app.router.add_get("/api/recordings", recordings_get)
+    app.router.add_post("/api/recordings/delete", recording_delete)
+    app.router.add_get("/api/recordings/{name}", recording_get)
     app.router.add_get("/ws", ws_handler)
     # Browser verlangen für instantiateStreaming application/wasm; nicht jedes System kennt .wasm
     mimetypes.add_type("application/wasm", ".wasm")

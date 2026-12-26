@@ -605,6 +605,7 @@ async def test_settings_save_applies(env):
     assert env.station.scanner.hold_s == 30
     assert env.station.scanner.monitor_tgs == [262, 91]
     assert env.station.txguard.max_tx_s == 60
+    assert env.station.recordings.max_files == 20
     assert env.station.cfg.default_tg == 91
     await asyncio.sleep(0.15)
     assert env.restarts == []
@@ -1020,7 +1021,7 @@ async def test_settings_get_contains_new_fields_and_aprs_status(env):
     d = await r.json()
     for k in ("lat", "lon", "website", "aprs_enabled", "aprs_callsign",
               "aprs_interval_min", "aprs_comment", "aprs_symbol", "aprs_server",
-              "sstv_auto_rx", "sstv_auto_rx_closed", "idle_s", "api_enabled",
+              "sstv_auto_rx", "sstv_auto_rx_closed", "idle_s", "recordings_max", "api_enabled",
               "api_port", "api_require_password"):
         assert k in d, k
     assert d["aprs_status"] == {"enabled": False, "last_ok_ts": None, "last_error": ""}
@@ -1722,8 +1723,9 @@ def test_index_volume_dialog_has_level_meters():
     assert 'id="vol-rx"' in dialog
     assert 'id="vol-mic"' in dialog
     assert dialog.index('id="vol-mic"') < dialog.index('id="vol-rx-meter"') < dialog.index('id="vol-mic-meter"')
-    assert dialog.index('id="vol-mic-meter"') < dialog.index('id="vol-mic-peak"') < dialog.index('id="vol-eq"') < dialog.index('id="vol-eq-view"')
-    assert dialog.index('id="vol-eq-view"') < dialog.index('id="vol-gate"') < dialog.index('id="vol-comp"')
+    assert dialog.index('id="vol-mic-meter"') < dialog.index('id="vol-mic-peak"') < dialog.index('id="vol-eq"') < dialog.index('id="vol-eq-opts"') < dialog.index('id="vol-eq-view"')
+    assert dialog.index('id="vol-eq-view"') < dialog.index('id="vol-gate"') < dialog.index('id="vol-gate-opts"') < dialog.index('id="vol-comp"')
+    assert dialog.index('id="vol-comp"') < dialog.index('id="vol-comp-opts"') < dialog.index('id="vol-comp-out"')
     assert dialog.index('id="vol-comp-out"') < dialog.index('id="vol-mic-sel"') < dialog.index('id="vol-spk-sel"')
     assert 'id="vol-gate-db"' in dialog and 'id="vol-gate-ms"' in dialog
     assert 'id="vol-comp-db"' in dialog and 'id="vol-comp-ratio"' in dialog and 'id="vol-comp-out"' in dialog
@@ -2167,17 +2169,21 @@ def test_tablet_lists_stack_toolbar_before_hiding():
     assert "captureListScroll" in js and "restoreListScroll(saved)" in js
     assert "min-width: 150px" in css
     assert "@container buddy (max-width: 240px)" in css
+    assert '"star led call rm edit"' in css and '"star .   line line line"' in css
     assert "details.list-tablet::details-content" in css
     app = (root / "app.js").read_text(encoding="utf-8")
     assert "sideFixed" in app
     assert "list-tablet" in app
     assert ".app.tablet-on .list-tablet > summary" in css
     assert "toolbar-stack .band-card.band-wide .band-line:has(#scan-src-mon) #band-scan" in css
-    assert "grid-column: 3 / 7" in css
+    assert "grid-column: 1 / 5" in css
     assert "toolbar-stack .band-card.band-wide .skin-ctrl-toolbar #k-vol" in css
-    assert "grid-column: 11 / 13" in css
+    assert "toolbar-stack .band-card.band-wide .skin-ctrl-toolbar #k-rec" in css
+    assert "grid-column: 9 / 11" in css
+    assert "max-width: 32px" in css
     assert "line.appendChild(volBtn)" in layout
     html = (root / "index.html").read_text(encoding="utf-8")
+    assert 'id="k-rec"' in html and 'class="rec-dot"' in html
     assert html.index('id="k-next"') < html.index('id="k-vol"')
     assert 'class="list-ico list-ico-vol"' in html
     assert 'id="st-title"' in html and 'id="tg-close"' in html
@@ -2197,6 +2203,10 @@ def test_talking_buddy_row_switches_tg():
     start = js.index("$('buddy-items').addEventListener('click'")
     block = js[start:js.index("setupAudioUnlock();")]
     assert "buddy-name-btn, .buddy-name-edit" in block
+    js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
+    render = js[js.index("function renderBuddyList()"):js.index("function renderBuddyBar()")]
+    assert "if (openEdit)" in render and "return;" in render
+    assert render.index("if (openEdit)") < render.index("box.textContent = ''")
     assert "askBuddyRemove(b.dataset.call)" in block
     assert "buddy_remove" not in block
     assert "note && !talkTg" in block
@@ -2241,3 +2251,22 @@ def test_mic_opens_only_for_ptt():
 def test_skin_layout_names_correct_echo_tg():
     js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/layout.js").read_text(encoding="utf-8")
     assert "Echotest-TG 9990 " in js and "99837" not in js
+
+
+async def test_recording_delete_requires_confirm(env):
+    await env.login()
+    rec = env.station.recordings
+    assert rec.start(262) is None
+    rec.audio(262, "DL1ABC", b"\x01\x02" * 160)
+    path = rec.stop()
+    assert path is not None
+    name = path.name
+    r = await env.client.post("/api/recordings/delete", headers=env.auth, json={"name": name})
+    assert r.status == 400
+    r = await env.client.get("/api/recordings", headers=env.auth)
+    assert any(it["name"] == name for it in (await r.json())["items"])
+    r = await env.client.post("/api/recordings/delete", headers=env.auth,
+                              json={"name": name, "confirm": True})
+    assert r.status == 200
+    r = await env.client.get("/api/recordings", headers=env.auth)
+    assert (await r.json())["items"] == []

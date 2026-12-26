@@ -122,6 +122,12 @@
     <div class="field-error" data-for="sstv_auto_rx_closed"></div>
   </div>
   <div class="field">
+    <label for="recordings_max">Aufbewahrte Aufnahmen</label>
+    <input id="recordings_max" name="recordings_max" type="text" inputmode="numeric">
+    <div class="help">Vorgabe 20, möglich sind 1 bis 100. Ist die Zahl erreicht, wird vor der nächsten Aufnahme die älteste gelöscht. Eine kleinere Zahl löscht die ältesten Aufnahmen sofort.</div>
+    <div class="field-error" data-for="recordings_max"></div>
+  </div>
+  <div class="field">
     <label for="idle_s">Wartezeit nach eigener Sendung (s)</label>
     <input id="idle_s" name="idle_s" type="text" inputmode="numeric">
     <div class="help">Vorgabe 120, also 2 Minuten. So lange bleibt FMNetWeb nach der eigenen letzten Sendung auf der gewählten TG. Danach dürfen automatischer SSTV-Empfang sowie Buddy- und Favoritenwechsel umschalten. 0 schaltet sofort um.</div>
@@ -289,6 +295,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
         <label class="serial-latch" id="serial-cts-latch-wrap"><input id="serial-cts-latch" type="checkbox"> Einrasten</label>
       </div>
@@ -311,6 +318,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
       </div>
     </div>
@@ -335,6 +343,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
         <label class="serial-latch" id="serial-dsr-latch-wrap"><input id="serial-dsr-latch" type="checkbox"> Einrasten</label>
       </div>
@@ -357,6 +366,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
       </div>
     </div>
@@ -381,6 +391,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
         <label class="serial-latch" id="serial-dcd-latch-wrap"><input id="serial-dcd-latch" type="checkbox"> Einrasten</label>
       </div>
@@ -403,6 +414,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
       </div>
     </div>
@@ -427,6 +439,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
         <label class="serial-latch" id="serial-ri-latch-wrap"><input id="serial-ri-latch" type="checkbox"> Einrasten</label>
       </div>
@@ -449,6 +462,7 @@
           <option value="sstvmute">SSTV-Töne stumm</option>
           <option value="volup">Lautstärke lauter</option>
           <option value="voldown">Lautstärke leiser</option>
+          <option value="record">Aufnahme</option>
         </select>
       </div>
     </div>
@@ -864,7 +878,7 @@
     <p class="help">Einrasten gilt nur bei PTT und gilt gemeinsam für SENDEN, die Leertaste und die Hardware-Tasten. Ein Druck schaltet dann zwischen Dauersenden und Aus hin und her. Der Schalter oben rechts auf SENDEN stellt dieselbe Wahl ein. RI ist ohne Einstellung aus. Der Doppelklick ist der zweite Druck innerhalb von etwa 0,4 Sekunden. Solange dafür eine Funktion gewählt ist, führt ein einzelner Druck seine Funktion erst nach dieser kurzen Wartezeit aus. PTT ohne Einrasten sendet dann nur, wenn die Taste danach noch gedrückt ist. PTT als Doppelklick schaltet zwischen Dauersenden und Aus.</p>
     <p class="help">LED über 1 kΩ an 3,3 V, Kathode an DTR, RTS oder TXD. Ohne Meldung liegt der Ausgang auf HIGH, die LED ist aus. Dauerleuchten zieht den Ausgang auf LOW, die LED leuchtet. Blinken wechselt etwa zweimal pro Sekunde zwischen LOW und HIGH. Ist die LED aus, gilt das Ereignis, das zuerst eintrifft. Kommt danach das andere Ereignis dazu, überschreibt es den aktuellen Zustand. Beginnen beide im selben Moment, gewinnt das Dauerleuchten. Endet eines von beiden, zeigt die LED wieder das Ereignis, das noch ansteht. PTT leuchtet, solange du sendest, auch wenn du SENDEN in der Oberfläche drückst, und bleibt an, solange die Sendetaste eingerastet ist. Sind bei Dauerleuchten noch höchstens 15 Sekunden der maximalen Sendezeit übrig, blinkt die PTT-LED statt zu leuchten. Sofort-Wechsel ist das Häkchen Sofort in den Favoriten. SSTV aktiv heißt: auf TG 26599 oder 265990 sendet jemand anderes. Stummgeschaltet heißt: der Empfang ist stumm. Buddy-Nachlauf bleibt nach dem Ende einer Buddy-Sendung noch etwa 5 Sekunden an. Suchlauf hält auf einer TG, solange der Suchlauf dort stehen bleibt. Eigenes SSTV wird gesendet, solange diese Seite ein Bild überträgt. SSTV-Töne stumm und Mikrofon stumm gelten nur für diese beiden Stummschaltungen. Empfang auf der aktuellen TG leuchtet, solange dort jemand anderes spricht. Funknetz verbunden leuchtet, solange die Verbindung steht. Suchlauf an leuchtet, solange der Suchlauf eingeschaltet ist.</p>
     <p class="help">Der Lampenknopf neben jeder Auswahl schaltet die LED zum Prüfen ein oder aus, unabhängig von der gewählten Meldung. Beim Verlassen der Seite geht der Test wieder aus.</p>
-    <p class="help">USB-Seriell-Adapter am PC anschließen. CTS, RSD, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf und die Stummschaltungen schalten mit jedem Druck um. Die Sprungfunktionen wechseln die TG. Bist du im Reiter SSTV und drückst eine Hardware-Taste, die die TG wechselt, einem Buddy folgt oder den Suchlauf schaltet, wechselt FMNetWeb auf den Reiter Funk und führt den Befehl aus. Die Sprungfunktionen wechseln die TG: nächste und vorherige Favoriten-TG wie die Tasten ◀ TG und TG ▶, nächste aktive Favoriten-TG und die Buddy-Sprünge nur zu TGs, auf denen gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat. Standard-TG wählt die eingestellte Standard-Talkgroup, vorherige TG die zuletzt gewählte TG. Lautstärke lauter und leiser ändern die Empfangslautstärke um 5 Prozent. Nur in Chrome, Edge, Opera und Vivaldi. Die seriellen Tasten reagieren am schnellsten, wenn der Browser im Vordergrund ist. Liegt das Fenster im Hintergrund oder ist der Tab nicht sichtbar, fragt der Browser die Tasten langsamer ab. Kurze Drücke können dann verzögert ankommen oder ausbleiben. Ist die Seite wieder im Vordergrund, werden die Tasten sofort wieder abgefragt.</p>
+    <p class="help">USB-Seriell-Adapter am PC anschließen. CTS, RSD, DCD oder RI mit 10 kΩ auf 3,3 V legen und gegen Masse (GND) brücken. Für jeden Eingang die Funktion wählen. RI ist ohne Einstellung aus. Bei PTT wird gesendet, solange gebrückt ist. Suchlauf und die Stummschaltungen schalten mit jedem Druck um. Die Sprungfunktionen wechseln die TG. Bist du im Reiter SSTV und drückst eine Hardware-Taste, die die TG wechselt, einem Buddy folgt oder den Suchlauf schaltet, wechselt FMNetWeb auf den Reiter Funk und führt den Befehl aus. Die Sprungfunktionen wechseln die TG: nächste und vorherige Favoriten-TG wie die Tasten ◀ TG und TG ▶, nächste aktive Favoriten-TG und die Buddy-Sprünge nur zu TGs, auf denen gerade jemand spricht oder vor weniger als 10 Sekunden gesprochen hat. Standard-TG wählt die eingestellte Standard-Talkgroup, vorherige TG die zuletzt gewählte TG. Lautstärke lauter und leiser ändern die Empfangslautstärke um 5 Prozent. Aufnahme startet den Mitschnitt des Empfangs auf der aktuellen TG, der nächste Druck beendet ihn. Nur in Chrome, Edge, Opera und Vivaldi. Die seriellen Tasten reagieren am schnellsten, wenn der Browser im Vordergrund ist. Liegt das Fenster im Hintergrund oder ist der Tab nicht sichtbar, fragt der Browser die Tasten langsamer ab. Kurze Drücke können dann verzögert ankommen oder ausbleiben. Ist die Seite wieder im Vordergrund, werden die Tasten sofort wieder abgefragt.</p>
   </div>
 </dialog>
 <dialog id="power-dialog" class="power-dialog" aria-labelledby="power_dialog_title">

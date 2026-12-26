@@ -56,6 +56,8 @@
       <button id="k-scan" class="key" type="button" aria-pressed="false">Suchlauf</button>
       <button id="k-next" class="key" type="button" title="Nächste Favoriten-TG">TG ▶</button>
       <button id="k-vol" class="key key-vol" type="button" title="Lautstärke" aria-label="Lautstärke" aria-haspopup="dialog" aria-controls="vol-dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.2a4.2 4.2 0 0 1 0 7.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18.4 5.8a7.2 7.2 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button id="k-rec" class="key key-rec" type="button" aria-pressed="false" title="Gespräch auf der aktuellen TG aufnehmen" aria-label="Aufnahme"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="rec-dot" cx="12" cy="12" r="6.2"/></svg></button>
+      <button id="k-recs" class="key key-recs" type="button" title="Aufnahmen ansehen, herunterladen, löschen oder senden" aria-label="Aufnahmen" aria-haspopup="dialog" aria-controls="rec-dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="rec-arc" d="M15.7 19.2A8.1 8.1 0 1 1 19.7 9.1"/><path class="rec-arrow" d="M20.85 6.15 21.35 12.05 16.15 9.55Z"/><path class="rec-play" d="M9.65 8.05 15.9 12 9.65 15.95Z"/></svg></button>
     </div>
 
     <div class="ptt-area">
@@ -204,6 +206,23 @@
   <div id="notice" class="notice hidden" role="status"></div>
 </div>
 
+<dialog id="rec-dialog" class="rec-dialog st-dialog" aria-labelledby="rec-title">
+  <div class="st-head">
+    <h2 id="rec-title">Aufnahmen</h2>
+    <button id="rec-close" class="st-close" type="button" aria-label="Schließen">✕</button>
+  </div>
+  <div class="rec-dialog-body">
+    <p id="rec-empty" class="help">Noch keine Aufnahme.</p>
+    <div id="rec-list" class="rec-list" role="list" aria-label="Gespeicherte Aufnahmen"></div>
+    <p id="rec-ask" class="help hidden"></p>
+    <div class="rec-actions">
+      <button id="rec-yes" class="btn hidden" type="button">Ja, senden</button>
+      <button id="rec-no" class="btn hidden" type="button">Abbrechen</button>
+      <button id="rec-stop" class="btn hidden" type="button">Wiedergabe beenden</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="vol-dialog" class="vol-dialog">
   <div class="st-head">
     <h2><span class="list-head"><span class="list-ico list-ico-vol" aria-hidden="true"></span><span>Lautstärke</span></span></h2>
@@ -231,33 +250,39 @@
       </div>
     </div>
     <label class="vol-check"><input id="vol-eq" type="checkbox"> EQ</label>
-    <canvas id="vol-eq-view" class="tx-eq" width="320" height="112" aria-label="EQ"></canvas>
-    <label class="vol-check"><input id="vol-gate" type="checkbox"> Noise Gate</label>
-    <div class="vol-row vol-mini">
-      <span>Schwelle</span>
-      <input id="vol-gate-db" type="range" min="-60" max="-20" step="1" value="-45" aria-label="Gate-Schwelle in Dezibel">
-      <output id="vol-gate-db-out" for="vol-gate-db">-45 dB</output>
+    <div id="vol-eq-opts" class="vol-opts">
+      <canvas id="vol-eq-view" class="tx-eq" width="320" height="112" aria-label="EQ"></canvas>
     </div>
-    <div class="vol-row vol-mini">
-      <span>Attack</span>
-      <input id="vol-gate-ms" type="range" min="1" max="50" step="1" value="2" aria-label="Gate-Attack in Millisekunden">
-      <output id="vol-gate-ms-out" for="vol-gate-ms">2 ms</output>
+    <label class="vol-check"><input id="vol-gate" type="checkbox"> Noise Gate</label>
+    <div id="vol-gate-opts" class="vol-opts">
+      <div class="vol-row vol-mini">
+        <span>Schwelle</span>
+        <input id="vol-gate-db" type="range" min="-60" max="-20" step="1" value="-45" aria-label="Gate-Schwelle in Dezibel">
+        <output id="vol-gate-db-out" for="vol-gate-db">-45 dB</output>
+      </div>
+      <div class="vol-row vol-mini">
+        <span>Attack</span>
+        <input id="vol-gate-ms" type="range" min="1" max="50" step="1" value="2" aria-label="Gate-Attack in Millisekunden">
+        <output id="vol-gate-ms-out" for="vol-gate-ms">2 ms</output>
+      </div>
     </div>
     <label class="vol-check"><input id="vol-comp" type="checkbox"> Kompressor</label>
-    <div class="vol-row vol-mini">
-      <span>Schwelle</span>
-      <input id="vol-comp-db" type="range" min="-40" max="0" step="1" value="-18" aria-label="Kompressor-Schwelle in Dezibel">
-      <output id="vol-comp-db-out" for="vol-comp-db">-18 dB</output>
-    </div>
-    <div class="vol-row vol-mini">
-      <span>Ratio</span>
-      <input id="vol-comp-ratio" type="range" min="1" max="8" step="0.5" value="3" aria-label="Kompressor-Verhältnis">
-      <output id="vol-comp-ratio-out" for="vol-comp-ratio">3:1</output>
-    </div>
-    <div class="vol-row vol-mini">
-      <span>Pegel</span>
-      <input id="vol-comp-out" type="range" min="-12" max="12" step="1" value="0" aria-label="Kompressor-Ausgangspegel in Dezibel">
-      <output id="vol-comp-out-out" for="vol-comp-out">0 dB</output>
+    <div id="vol-comp-opts" class="vol-opts">
+      <div class="vol-row vol-mini">
+        <span>Schwelle</span>
+        <input id="vol-comp-db" type="range" min="-40" max="0" step="1" value="-18" aria-label="Kompressor-Schwelle in Dezibel">
+        <output id="vol-comp-db-out" for="vol-comp-db">-18 dB</output>
+      </div>
+      <div class="vol-row vol-mini">
+        <span>Ratio</span>
+        <input id="vol-comp-ratio" type="range" min="1" max="8" step="0.5" value="3" aria-label="Kompressor-Verhältnis">
+        <output id="vol-comp-ratio-out" for="vol-comp-ratio">3:1</output>
+      </div>
+      <div class="vol-row vol-mini">
+        <span>Pegel</span>
+        <input id="vol-comp-out" type="range" min="-12" max="12" step="1" value="0" aria-label="Kompressor-Ausgangspegel in Dezibel">
+        <output id="vol-comp-out-out" for="vol-comp-out">0 dB</output>
+      </div>
     </div>
     <div class="vol-dev">
       <label for="vol-mic-sel">Mikrofon</label>

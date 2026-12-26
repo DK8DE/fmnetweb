@@ -69,6 +69,8 @@ class Config:
     sstv_rx_callsign: str = ""
     sstv_rx_auth_key: str = ""
     max_tx_s: int = 180
+    # Höchstzahl gespeicherter Gesprächsaufnahmen. Die älteste weicht der nächsten.
+    recordings_max: int = 20
     rx_buffer_ms: int = 120
     # Sende-Bitrate von SvxLink in bit/s. Fehlt der Wert, gilt 64000.
     opus_bitrate: int = 64000
@@ -504,6 +506,7 @@ def _build(data: Dict[str, Any], password_hash: str,
     run("idle_s", lambda v: _to_int(v, 0, 3600, "Wartezeit"))
     run("sstv_rx_auth_key", lambda v: _to_str(v, 256, "SSTV-Auth-Key"))
     run("max_tx_s", lambda v: _to_int(v, 10, 600, "Maximale Sendedauer"))
+    run("recordings_max", lambda v: _to_int(v, 1, 100, "Aufbewahrte Aufnahmen"))
     run("rx_buffer_ms", lambda v: _to_int(v, 40, 500, "Empfangspuffer"))
     run("opus_bitrate", _to_opus_bitrate)
     run("web_port", lambda v: _to_int(v, 1, 65535, "Web-Port"))

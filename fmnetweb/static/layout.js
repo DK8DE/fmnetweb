@@ -569,8 +569,16 @@
     if (after) after.insertAdjacentElement('afterend', scan);
     else if (line.firstChild !== scan) line.insertBefore(scan, line.firstChild);
     if (scanSeg) line.appendChild(scanSeg);
-    const volBtn = document.getElementById('k-vol');
-    if (volBtn) line.appendChild(volBtn);
+    let audio = line.querySelector(':scope > .skin-audio-keys');
+    if (!audio) {
+      audio = document.createElement('div');
+      audio.className = 'skin-audio-keys';
+    }
+    for (const id of ['k-vol', 'k-rec', 'k-recs']) {
+      const btn = document.getElementById(id);
+      if (btn) audio.appendChild(btn);
+    }
+    line.appendChild(audio);
     // #k-scan muss im DOM bleiben: app.js greift in render() darauf zu.
     // Entfernen würde SENDEN dauerhaft disabled lassen.
     const keysWrap = document.querySelector('.keys.skin-keys-toolbar');

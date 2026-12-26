@@ -7,7 +7,7 @@
   const form = $('form');
 
   const TEXT = ['port', 'callsign', 'default_tg', 'monitor_tgs', 'favorite_tgs', 'buddies',
-    'scan_hold_s', 'max_tx_s', 'rx_buffer_ms', 'idle_s', 'lat', 'lon', 'locator', 'qth',
+    'scan_hold_s', 'max_tx_s', 'rx_buffer_ms', 'recordings_max', 'idle_s', 'lat', 'lon', 'locator', 'qth',
     'sysop', 'website', 'aprs_callsign', 'aprs_interval_min', 'aprs_comment',
     'aprs_symbol', 'aprs_server', 'web_port', 'ca_port',
     'live_server', 'dashboard_url', 'api_port'];

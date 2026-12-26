@@ -93,8 +93,24 @@
     return line;
   }
 
+  const OFF = 'fmnw-txdyn-off';
+
+  // Nach einem Update gilt wieder die Vorgabe: Gate und Kompressor aus.
+  // Schwelle, Attack, Verhältnis und Ausgangspegel bleiben erhalten.
+  function defaultOff(prefs) {
+    const p = normalize(prefs);
+    try {
+      if (!root.localStorage || root.localStorage.getItem(OFF) === '1') return p;
+      p.gate = false;
+      p.comp = false;
+      root.localStorage.setItem(OFF, '1');
+      writeCookie(p);
+    } catch (e) { /* ohne Speicher bleibt das Cookie */ }
+    return p;
+  }
+
   function readCookie() {
-    try { return readFrom(root.document && root.document.cookie); } catch (e) { return defaults(); }
+    try { return defaultOff(readFrom(root.document && root.document.cookie)); } catch (e) { return defaults(); }
   }
 
   function writeCookie(prefs) {
@@ -200,6 +216,7 @@
     parse: parse,
     readFrom: readFrom,
     cookieLine: cookieLine,
+    defaultOff: defaultOff,
     readCookie: readCookie,
     writeCookie: writeCookie,
     TxDynamics: TxDynamics,
