@@ -2806,7 +2806,7 @@
 
   function serialClearTaps() {
     for (const line of Object.keys(serialTap)) {
-      clearTimeout(serialTap[line].timer);
+      serialPtt.cancel(serialTap[line].timer);
       delete serialTap[line];
     }
   }
@@ -2927,20 +2927,20 @@
     const now = Date.now();
     const tap = serialTap[line];
     if (tap && now - tap.at <= SERIAL_DBL_MS) {
-      clearTimeout(tap.timer);
+      serialPtt.cancel(tap.timer);
       delete serialTap[line];
       serialApplyAction(line, cfg, true, true);
       return;
     }
-    if (tap) clearTimeout(tap.timer);
+    if (tap) serialPtt.cancel(tap.timer);
     serialTap[line] = {
       at: now,
-      timer: setTimeout(() => {
+      timer: serialPtt.after(SERIAL_DBL_MS, () => {
         delete serialTap[line];
         const nowCfg = serialCfg(line);
         if (nowCfg.action === 'ptt' && !nowCfg.latch && !pttLatchMode && !serialDown.has(line)) return;
         serialApplyAction(line, nowCfg, true, false);
-      }, SERIAL_DBL_MS),
+      }),
     };
   }
 
@@ -3040,7 +3040,8 @@
   function setupSerialPtt() {
     const api = window.FMNW_SERIAL;
     if (!api || !api.SerialPtt.supported()) return;
-    serialPtt = new api.SerialPtt({ onLine: serialLine, onOpen: serialApplyOutputs });
+    const beat = () => { trySerialPtt(); serialApplyOutputs(); };
+    serialPtt = new api.SerialPtt({ onLine: serialLine, onOpen: serialApplyOutputs, onBeat: beat });
     navigator.serial.addEventListener('connect', () => serialPtt.autoConnect());
     navigator.serial.addEventListener('disconnect', (e) => {
       serialPtt.lost(e.target);
@@ -3080,7 +3081,7 @@
       });
     };
     again(12);
-    setInterval(() => { trySerialPtt(); serialApplyOutputs(); }, 250);
+    setInterval(beat, 250);
   }
 
   // --- Start -------------------------------------------------------------

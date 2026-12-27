@@ -179,6 +179,11 @@ def test_installer_banner_and_license():
     assert "vorhandenen Baustand weitergebaut" in build
     assert "restore_source_mtimes" in build
     assert (ROOT / "install/svxlink-nofilter.patch").is_file()
+    # Kali: g++ 16 braucht das const, dpkg-architecture steckt in dpkg-dev
+    assert "svxlink-gcc16.patch" in build
+    assert (ROOT / "install/svxlink-gcc16.patch").is_file()
+    packages = re.search(r"BUILD_PACKAGES=\((.*?)\)", build, re.S)
+    assert packages and "dpkg-dev" in packages.group(1).split()
 
 
 def test_manual_author_and_license_chapter():

@@ -18,6 +18,13 @@
   const DEBOUNCE_MS = 10;
   const SHORT_MS = 6;
   const BAUD = 9600;
+  const HANG_MS = 800;               // so lange darf eine Abfrage dauern
+  const HANG_MAX = 2;                // danach wird der Anschluss neu geöffnet
+  const BG_MS = 20;                  // Takt im Hintergrund
+  const BG_REOPEN_MS = 60 * 1000;    // so lange im Hintergrund: bei der Rückkehr neu öffnen
+  const BEAT_MS = 250;
+  const RETRY_MS = 1000;
+  const RETRY_MAX = 10;
 
   function lineMap(signals) {
     const src = signals || {};
@@ -221,6 +228,32 @@
     return new Promise((resolve) => root.setTimeout(resolve, ms));
   }
 
+  // Manche Treiber antworten nie mehr. Dann nicht ewig warten.
+  function limit(promise, ms) {
+    return Promise.race([Promise.resolve(promise).catch(() => {}), sleep(ms)]);
+  }
+
+  function isHidden() {
+    return !!(root.document && root.document.visibilityState === 'hidden');
+  }
+
+  // Browser bremsen Zeitgeber in verdeckten Tabs auf einen Lauf je Sekunde, nach einigen
+  // Minuten auf einen je Minute. Ein Worker läuft ungebremst und gibt dort den Takt.
+  function startTicker(ms, fn) {
+    if (typeof root.Worker !== 'function' || typeof root.Blob !== 'function' || !root.URL) return null;
+    let url = '';
+    try {
+      url = root.URL.createObjectURL(new root.Blob(['setInterval(() => postMessage(0), ' + ms + ');'],
+        { type: 'text/javascript' }));
+      const worker = new root.Worker(url);
+      worker.onmessage = fn;
+      return { stop() { worker.terminate(); root.URL.revokeObjectURL(url); } };
+    } catch (e) {
+      if (url) root.URL.revokeObjectURL(url);
+      return null;
+    }
+  }
+
   function wanted() {
     try { return root.localStorage.getItem(LS_OFF) !== '1'; } catch (e) { return true; }
   }
@@ -250,6 +283,17 @@
     this.pollGen = 0;
     this.pollRun = 0;
     this.busy = false;
+    this.hangs = 0;
+    this.stale = false;
+    this.readGen = 0;
+    this.retryGen = 0;
+    this.opening = false;
+    this.reopening = false;
+    this.hiddenAt = isHidden() ? Date.now() : 0;
+    this.ticker = null;
+    this.beatAt = 0;
+    this.blinkAt = 0;
+    this.jobs = [];
     this.bindWake();
     this.wantOut = blankOut();
     this.out = null;
@@ -265,7 +309,7 @@
     return !!this.port;
   };
   SerialPtt.prototype.autoConnect = async function () {
-    if (!SerialPtt.supported() || this.port || !wanted()) return false;
+    if (!SerialPtt.supported() || this.port || this.opening || this.reopening || !wanted()) return false;
     let ports = [];
     try { ports = await root.navigator.serial.getPorts(); } catch (e) { return false; }
     if (!ports.length) return false;
@@ -289,6 +333,11 @@
     return this.open(port);
   };
   SerialPtt.prototype.open = async function (port) {
+    if (this.opening) return false;
+    this.opening = true;
+    try { return await this.openPort(port); } finally { this.opening = false; }
+  };
+  SerialPtt.prototype.openPort = async function (port) {
     if (this.port) await this.close();
     let opened = false;
     for (let i = 0; i < 8 && !opened; i++) {
@@ -346,10 +395,13 @@
     }
     if (this.blinkTimer) return;
     this.blinkOn = true;
-    this.blinkTimer = root.setInterval(() => {
-      this.blinkOn = !this.blinkOn;
-      this.applyOutputs();
-    }, BLINK_MS);
+    this.blinkAt = Date.now();
+    this.blinkTimer = root.setInterval(() => { if (!this.ticker) this.blinkStep(); }, BLINK_MS);
+  };
+  SerialPtt.prototype.blinkStep = function () {
+    this.blinkAt = Date.now();
+    this.blinkOn = !this.blinkOn;
+    this.applyOutputs();
   };
   SerialPtt.prototype.applyOutputs = async function () {
     if (!this.port || this.outBusy || typeof this.port.setSignals !== 'function') return;
@@ -389,33 +441,129 @@
     }
   };
   // Manche Adapter melden die Steuerleitungen erst, wenn der Port gelesen wird.
+  // Nach einem Lesefehler (Break, Rahmenfehler, Überlauf) gibt der Browser einen neuen
+  // Datenstrom aus. Der muss wieder gelesen werden, sonst bleibt es beim langsamen Melden.
   SerialPtt.prototype.startRead = function (port) {
-    if (!port.readable) return;
-    let reader = null;
-    try { reader = port.readable.getReader(); } catch (e) { return; }
-    this.reader = reader;
+    const gen = ++this.readGen;
+    const mine = () => this.port === port && this.readGen === gen;
     (async () => {
-      try {
-        while (this.port === port) {
-          const r = await reader.read();
-          if (r.done) break;
+      while (mine()) {
+        let reader = null;
+        try { if (port.readable) reader = port.readable.getReader(); } catch (e) { reader = null; }
+        if (reader) {
+          this.reader = reader;
+          try {
+            while (mine()) {
+              const r = await reader.read();
+              if (r.done) break;
+            }
+          } catch (e) { /* Lesefehler oder geschlossen */ }
+          try { reader.releaseLock(); } catch (e) { /* schon frei */ }
         }
-      } catch (e) { /* geschlossen */ }
-      try { reader.releaseLock(); } catch (e) { /* schon frei */ }
+        if (mine()) await sleep(100);
+      }
     })();
   };
   SerialPtt.prototype.bindWake = function () {
     if (this.wakeBound) return;
     this.wakeBound = true;
     const wake = () => {
+      if (isHidden()) {
+        if (!this.hiddenAt) this.hiddenAt = Date.now();
+        this.syncTicker();
+        return;
+      }
+      const away = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+      this.hiddenAt = 0;
+      this.syncTicker();
       if (!this.port) return;
-      if (root.document && root.document.visibilityState === 'hidden') return;
+      // Dasselbe wie beim Neuladen der Seite: Anschluss frisch öffnen, sobald keine Taste gedrückt ist.
+      if (away >= BG_REOPEN_MS) this.stale = true;
       this.wake();
     };
     if (root.document) root.document.addEventListener('visibilitychange', wake);
     if (typeof root.addEventListener === 'function') {
       root.addEventListener('focus', wake);
       root.addEventListener('pageshow', wake);
+    }
+  };
+  SerialPtt.prototype.syncTicker = function () {
+    const want = !!this.port && isHidden();
+    if (want && !this.ticker) this.ticker = startTicker(BG_MS, () => this.beat());
+    else if (!want && this.ticker) {
+      this.ticker.stop();
+      this.ticker = null;
+    }
+  };
+  // Ein Takt im Hintergrund: abfragen, LEDs blinken lassen, Seite nachziehen.
+  SerialPtt.prototype.beat = function () {
+    if (!this.port || !this.tick || !this.ticker) return;
+    const t = Date.now();
+    if (this.blinkTimer && t - this.blinkAt >= BLINK_MS) this.blinkStep();
+    if (t - this.beatAt >= BEAT_MS) {
+      this.beatAt = t;
+      if (this.h.onBeat) this.h.onBeat();
+    }
+    if (this.busy) {
+      if (t - this.pollStartedAt > HANG_MS) this.hung();
+      return;
+    }
+    this.stopPoll();
+    this.tick();
+  };
+  // Wie setTimeout, läuft aber auch im verdeckten Tab pünktlich mit der Abfrage.
+  SerialPtt.prototype.after = function (ms, fn) {
+    const job = { at: Date.now() + ms, fn: fn };
+    this.jobs.push(job);
+    return job;
+  };
+  SerialPtt.prototype.cancel = function (job) {
+    this.jobs = this.jobs.filter((j) => j !== job);
+  };
+  SerialPtt.prototype.runJobs = function () {
+    if (!this.jobs.length) return;
+    const t = Date.now();
+    const due = this.jobs.filter((j) => j.at <= t);
+    if (!due.length) return;
+    this.jobs = this.jobs.filter((j) => j.at > t);
+    for (const j of due) j.fn();
+  };
+  SerialPtt.prototype.hung = function () {
+    this.hangs += 1;
+    if (this.hangs >= HANG_MAX) this.reopen();
+    else this.wake();
+  };
+  // Anschluss schließen und wieder öffnen. Der gelernte Ruhepegel bleibt.
+  SerialPtt.prototype.reopen = async function () {
+    const port = this.port;
+    if (!port || this.opening || this.reopening) return false;
+    const idle = this.idle;
+    const out = this.wantOut;
+    this.reopening = true;
+    let ok = false;
+    try {
+      await this.close();
+      if (wanted()) ok = await this.open(port);
+    } finally {
+      this.reopening = false;
+    }
+    if (ok) {
+      if (idle) this.idle = idle;
+      this.wantOutputs(out);
+    } else this.retry(port, idle);
+    return ok;
+  };
+  SerialPtt.prototype.retry = async function (port, idle) {
+    const gen = ++this.retryGen;
+    for (let i = 0; i < RETRY_MAX; i++) {
+      await sleep(RETRY_MS);
+      if (gen !== this.retryGen || this.port || this.opening || !wanted()) return;
+      if (await this.open(port)) {
+        if (idle) this.idle = idle;
+        return;
+      }
+      // Neu eingesteckt kann der Adapter unter einem anderen Eintrag stehen.
+      if (gen !== this.retryGen || await this.autoConnect()) return;
     }
   };
   SerialPtt.prototype.startPoll = function () {
@@ -429,12 +577,13 @@
       const started = this.pollStartedAt;
       const run = ++this.pollRun;
       try {
+        this.runJobs();
         await this.poll();
       } finally {
         if (run === this.pollRun) {
           this.busy = false;
           this.lastPollAt = Date.now();
-          if (this.port && !this.timer) {
+          if (this.port && !this.timer && !this.ticker) {
             const wait = Math.max(2, POLL_MS - (Date.now() - started));
             this.timer = root.setTimeout(tick, wait);
           }
@@ -443,12 +592,13 @@
     };
     this.tick = tick;
     this.timer = root.setTimeout(tick, POLL_MS);
+    this.syncTicker();
     if (!this.watch) {
       this.watch = root.setInterval(() => {
         if (!this.port) return;
-        if (root.document && root.document.visibilityState === 'hidden') return;
+        if (isHidden()) return;
         if (this.busy) {
-          if (Date.now() - this.pollStartedAt > 800) this.wake();
+          if (Date.now() - this.pollStartedAt > HANG_MS) this.hung();
           return;
         }
         if (!this.lastPollAt || Date.now() - this.lastPollAt > 250) this.wake();
@@ -458,7 +608,7 @@
   SerialPtt.prototype.wake = function () {
     if (!this.port || !this.tick) return;
     if (this.busy) {
-      if (Date.now() - this.pollStartedAt < 800) return;
+      if (Date.now() - this.pollStartedAt < HANG_MS) return;
       this.pollGen += 1;
       this.pollRun += 1;
       this.busy = false;
@@ -470,43 +620,20 @@
     if (this.timer) root.clearTimeout(this.timer);
     this.timer = 0;
   };
-  SerialPtt.prototype.readSignals = function (port, gen) {
-    const pending = port.getSignals();
-    const hidden = root.document && root.document.visibilityState === 'hidden';
-    if (hidden) return pending;
-    return new Promise((resolve, reject) => {
-      let done = false;
-      const timer = root.setTimeout(() => {
-        if (done) return;
-        done = true;
-        if (gen === this.pollGen) this.pollGen += 1;
-        resolve(null);
-      }, 800);
-      pending.then((value) => {
-        if (done) return;
-        done = true;
-        root.clearTimeout(timer);
-        resolve(value);
-      }, (err) => {
-        if (done) return;
-        done = true;
-        root.clearTimeout(timer);
-        reject(err);
-      });
-    });
-  };
   SerialPtt.prototype.poll = async function () {
     if (!this.port) return;
     const gen = this.pollGen;
     let now;
     try {
-      const signals = await this.readSignals(this.port, gen);
+      const signals = await this.port.getSignals();
       if (gen !== this.pollGen || !this.port) return;
+      this.hangs = 0;
       if (!signals) return;
       now = lineMap(signals);
     } catch (e) {
       if (gen !== this.pollGen) return;
-      await this.lost(this.port);
+      // Abfrage gescheitert, Adapter vielleicht noch da: nicht bis zum Neuladen aufgeben.
+      this.reopen();
       return;
     }
     this.last = now;
@@ -553,13 +680,18 @@
     this.pressed = LINES.some((k) => this.down[k]);
     if (changed && this.h.onPtt) this.h.onPtt(this.pressed);
     if (changed && this.h.onChange) this.h.onChange();
+    // Offener Doppelklick (jobs) wird vorher noch abgewartet.
+    if (this.stale && !this.jobs.length && !LINES.some((k) => this.down[k] || this.pending[k])) this.reopen();
   };
+  // Adapter abgezogen. Beim Einstecken meldet sich der Browser mit „connect“.
   SerialPtt.prototype.lost = async function (port) {
+    this.retryGen += 1;
     if (!this.port || (port && port !== this.port)) return;
     await this.close();
   };
   SerialPtt.prototype.disconnect = async function () {
     setWanted(false);
+    this.retryGen += 1;
     await this.close();
   };
   SerialPtt.prototype.close = async function () {
@@ -571,6 +703,11 @@
     this.pollGen += 1;
     this.pollRun += 1;
     this.busy = false;
+    this.hangs = 0;
+    this.stale = false;
+    this.readGen += 1;
+    if (this.ticker) this.ticker.stop();
+    this.ticker = null;
     if (this.blinkTimer) root.clearInterval(this.blinkTimer);
     this.blinkTimer = 0;
     this.blinkOn = false;
@@ -580,7 +717,7 @@
     this.wantOut = blankOut();
     if (port && typeof port.setSignals === 'function') {
       try {
-        await port.setSignals({ dataTerminalReady: false, requestToSend: false, break: false });
+        await limit(port.setSignals({ dataTerminalReady: false, requestToSend: false, break: false }), 500);
       } catch (e) { /* schon zu */ }
     }
     this.port = null;
@@ -599,10 +736,10 @@
     }
     if (LINES.some((k) => was[k]) && this.h.onPtt) this.h.onPtt(false);
     if (reader) {
-      try { await reader.cancel(); } catch (e) { /* schon zu */ }
+      try { await limit(reader.cancel(), 500); } catch (e) { /* schon zu */ }
     }
     if (port) {
-      try { await port.close(); } catch (e) { /* schon zu */ }
+      try { await limit(port.close(), 1000); } catch (e) { /* schon zu */ }
     }
     if (this.h.onChange) this.h.onChange();
   };

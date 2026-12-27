@@ -1,5 +1,16 @@
 [
   {
+    "build": 37, "version": "2.3.0", "date": "2026-12-27",
+    "de": [
+      "Hardware-Tasten am USB-Seriell-Adapter reagieren jetzt auch, wenn die Seite länger im Hintergrund oder in einem anderen Tab liegt. Hängt der Adapter, öffnet ihn die Seite von selbst neu (von Jörg, DK8DE)",
+      "Installation unter Kali Linux: SvxLink lässt sich jetzt auch mit dem neuen Compiler g++ 16 bauen (von Jörg, DK8DE)"
+    ],
+    "en": [
+      "Hardware keys on the USB serial adapter now also respond when the page has been in the background or in another tab for a while. If the adapter hangs, the page reopens it by itself (by Jörg, DK8DE)",
+      "Installation on Kali Linux: SvxLink can now also be built with the new compiler g++ 16 (by Jörg, DK8DE)"
+    ]
+  },
+  {
     "build": 36, "version": "2.3.0", "date": "2026-12-26",
     "de": [
       "Hardware-Tasten über einen USB-Seriell-Adapter: PTT, Suchlauf, TG-Sprünge, Stummschalten, Lautstärke und Aufnahme, mit Doppelklick und LEDs (von Jörg, DK8DE)",
