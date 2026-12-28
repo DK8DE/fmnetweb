@@ -25,6 +25,11 @@
   const BEAT_MS = 250;
   const RETRY_MS = 1000;
   const RETRY_MAX = 10;
+  const SLOW_MS = 60;                // Adapter antwortet im Mittel langsamer: neu öffnen
+  const SLOW_N = 12;                 // so viele Abfragen in Folge
+  const SLOW_PAUSE_MS = 60 * 1000;   // höchstens einmal je Minute
+  const WORKER_NAME = 'fmnw-serial';
+  const WORKER_WAIT_MS = 4000;       // so lange auf den eigenen Thread warten
 
   function lineMap(signals) {
     const src = signals || {};
@@ -285,6 +290,9 @@
     this.busy = false;
     this.hangs = 0;
     this.stale = false;
+    this.slowN = 0;
+    this.slowAt = 0;
+    this.stats = { polls: 0, ms: 0, max: 0, opens: 0, slow: 0 };
     this.readGen = 0;
     this.retryGen = 0;
     this.opening = false;
@@ -349,6 +357,8 @@
       }
     }
     if (!opened) return false;
+    this.stats.opens += 1;
+    this.slowN = 0;
     this.port = port;
     this.idle = null;
     this.samples = [];
@@ -624,10 +634,12 @@
     if (!this.port) return;
     const gen = this.pollGen;
     let now;
+    const asked = Date.now();
     try {
       const signals = await this.port.getSignals();
       if (gen !== this.pollGen || !this.port) return;
       this.hangs = 0;
+      this.noteSpeed(Date.now() - asked);
       if (!signals) return;
       now = lineMap(signals);
     } catch (e) {
@@ -682,6 +694,25 @@
     if (changed && this.h.onChange) this.h.onChange();
     // Offener Doppelklick (jobs) wird vorher noch abgewartet.
     if (this.stale && !this.jobs.length && !LINES.some((k) => this.down[k] || this.pending[k])) this.reopen();
+  };
+  // Antwortet der Adapter dauerhaft träge, fallen kurze Drücke durch. Neu öffnen hilft.
+  SerialPtt.prototype.noteSpeed = function (ms) {
+    const s = this.stats;
+    s.polls += 1;
+    s.ms += ms;
+    if (ms > s.max) s.max = ms;
+    this.slowN = ms >= SLOW_MS ? this.slowN + 1 : 0;
+    const t = Date.now();
+    if (this.slowN < SLOW_N || t - this.slowAt < SLOW_PAUSE_MS) return;
+    this.slowN = 0;
+    this.slowAt = t;
+    s.slow += 1;
+    this.stale = true;
+  };
+  SerialPtt.prototype.takeStats = function () {
+    const s = this.stats;
+    this.stats = { polls: 0, ms: 0, max: 0, opens: 0, slow: 0 };
+    return Promise.resolve(s);
   };
   // Adapter abgezogen. Beim Einstecken meldet sich der Browser mit „connect“.
   SerialPtt.prototype.lost = async function (port) {
@@ -744,8 +775,189 @@
     if (this.h.onChange) this.h.onChange();
   };
 
+  // --- Abfrage in einem eigenen Thread -----------------------------------------
+  // Ist die Seite beschäftigt, läuft die Abfrage dort trotzdem im vollen Takt weiter.
+  // Auch im verdeckten Tab bremst der Browser diesen Thread nicht.
+  function storeCopy() {
+    const out = {};
+    for (const k of [LS, LS_OFF]) {
+      try { out[k] = root.localStorage.getItem(k); } catch (e) { out[k] = null; }
+    }
+    return out;
+  }
+
+  // Seite: gleiche Aufrufe wie SerialPtt, die Arbeit macht der Thread.
+  function SerialRemote(handlers) {
+    this.h = handlers || {};
+    this.local = null;      // Ersatz ohne Thread
+    this.worker = null;
+    this.seq = 0;
+    this.calls = new Map();
+    this.jobs = new Map();
+    this.want = null;
+    this.hiddenAt = isHidden() ? Date.now() : 0;
+    try {
+      this.worker = new root.Worker('/static/serial_ptt.js', { name: WORKER_NAME });
+    } catch (e) {
+      this.useLocal();
+      return;
+    }
+    this.guard = root.setTimeout(() => this.useLocal(), WORKER_WAIT_MS);
+    this.worker.onerror = () => { if (this.guard) this.useLocal(); };
+    this.worker.onmessage = (ev) => this.onMessage(ev.data || {});
+    const wake = () => {
+      if (this.local) return;
+      if (isHidden()) {
+        if (!this.hiddenAt) this.hiddenAt = Date.now();
+        return;
+      }
+      const away = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+      this.hiddenAt = 0;
+      this.post({ t: 'back', away: away });
+    };
+    if (root.document) root.document.addEventListener('visibilitychange', wake);
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('focus', wake);
+      root.addEventListener('storage', (ev) => {
+        if (ev.key === LS || ev.key === LS_OFF) this.post({ t: 'store', store: storeCopy() });
+      });
+    }
+  }
+  SerialRemote.prototype.post = function (msg) {
+    if (this.worker) this.worker.postMessage(msg);
+  };
+  SerialRemote.prototype.onMessage = function (m) {
+    if (m.t === 'ready') {
+      root.clearTimeout(this.guard);
+      this.guard = 0;
+      if (!m.ok) this.useLocal();
+    } else if (m.t === 'line') {
+      if (this.h.onLine) this.h.onLine(m.line, m.down);
+    } else if (m.t === 'open') {
+      if (this.h.onOpen) this.h.onOpen();
+    } else if (m.t === 'beat') {
+      this.post({ t: 'beat' });   // erst nach der Quittung kommt der nächste Takt
+      if (this.h.onBeat) this.h.onBeat();
+    } else if (m.t === 'job') {
+      const job = this.jobs.get(m.id);
+      this.jobs.delete(m.id);
+      if (job) job.fn();
+    } else if (m.t === 'answer') {
+      const done = this.calls.get(m.id);
+      this.calls.delete(m.id);
+      if (done) done(m.value);
+    }
+  };
+  // Kein Thread oder dort kein serieller Anschluss: wie bisher in der Seite abfragen.
+  SerialRemote.prototype.useLocal = function () {
+    if (this.local) return;
+    if (this.guard) root.clearTimeout(this.guard);
+    this.guard = 0;
+    if (this.worker) this.worker.terminate();
+    this.worker = null;
+    this.local = new SerialPtt(this.h);
+    if (this.want) this.local.wantOutputs(this.want);
+    for (const job of this.jobs.values()) job.local = this.local.after(Math.max(0, job.at - Date.now()), job.fn);
+    this.jobs.clear();
+    const calls = Array.from(this.calls.values());
+    this.calls.clear();
+    if (calls.length) this.local.autoConnect().then((ok) => { for (const done of calls) done(ok); });
+  };
+  SerialRemote.prototype.ask = function (what, extra) {
+    const id = ++this.seq;
+    return new Promise((resolve) => {
+      this.calls.set(id, resolve);
+      this.post(Object.assign({ t: what, id: id }, extra));
+    });
+  };
+  SerialRemote.prototype.autoConnect = function () {
+    if (this.local) return this.local.autoConnect();
+    return this.ask('connect', { store: storeCopy() });
+  };
+  SerialRemote.prototype.takeStats = function () {
+    if (this.local) return this.local.takeStats();
+    return this.ask('stats');
+  };
+  SerialRemote.prototype.wantOutputs = function (want) {
+    if (this.local) { this.local.wantOutputs(want); return; }
+    this.want = want;
+    this.post({ t: 'outputs', want: want });
+  };
+  SerialRemote.prototype.after = function (ms, fn) {
+    if (this.local) return this.local.after(ms, fn);
+    const job = { id: ++this.seq, at: Date.now() + ms, fn: fn, local: null };
+    this.jobs.set(job.id, job);
+    this.post({ t: 'after', id: job.id, ms: ms });
+    return job;
+  };
+  SerialRemote.prototype.cancel = function (job) {
+    if (!job) return;
+    if (this.local) { this.local.cancel(job.local || job); return; }
+    this.jobs.delete(job.id);
+  };
+  SerialRemote.prototype.lost = function (port) {
+    if (this.local) return this.local.lost(port);
+    this.post({ t: 'lost' });
+    return Promise.resolve();
+  };
+  SerialRemote.prototype.close = function () {
+    if (this.local) return this.local.close();
+    this.post({ t: 'close' });
+    return Promise.resolve();
+  };
+
+  // Seitenthread oder eigener Thread, je nachdem, was der Browser kann.
+  function createPtt(handlers) {
+    return typeof root.Worker === 'function' ? new SerialRemote(handlers) : new SerialPtt(handlers);
+  }
+
+  // Der eigene Thread: Hier läuft SerialPtt, die Seite bekommt nur die Ereignisse.
+  function runWorker() {
+    const post = (msg) => root.postMessage(msg);
+    let store = {};
+    // Im Thread gibt es keinen localStorage. Die Seite schickt die beiden Werte mit.
+    const shim = { getItem: (k) => (store[k] == null ? null : store[k]), setItem() {}, removeItem() {} };
+    try { Object.defineProperty(root, 'localStorage', { value: shim, configurable: true }); } catch (e) { /* bleibt */ }
+    const ok = SerialPtt.supported();
+    if (!ok) { post({ t: 'ready', ok: false }); return; }
+    const dev = new SerialPtt({
+      onLine: (line, down) => post({ t: 'line', line: line, down: down }),
+      onOpen: () => post({ t: 'open' }),
+    });
+    let beatOpen = false;
+    root.setInterval(() => {
+      if (!dev.port || beatOpen) return;
+      beatOpen = true;
+      post({ t: 'beat' });
+    }, BEAT_MS);
+    root.onmessage = async (ev) => {
+      const m = ev.data || {};
+      if (m.t === 'connect') {
+        store = m.store || {};
+        post({ t: 'answer', id: m.id, value: await dev.autoConnect() });
+      } else if (m.t === 'store') store = m.store || {};
+      else if (m.t === 'stats') post({ t: 'answer', id: m.id, value: await dev.takeStats() });
+      else if (m.t === 'outputs') dev.wantOutputs(m.want);
+      else if (m.t === 'after') root.setTimeout(() => post({ t: 'job', id: m.id }), m.ms);
+      else if (m.t === 'beat') beatOpen = false;
+      else if (m.t === 'back') {
+        if (dev.port && m.away >= BG_REOPEN_MS) dev.stale = true;
+        dev.wake();
+      } else if (m.t === 'lost') {
+        // Welcher Adapter fehlt, weiß nur dieser Thread: seine Anschlüsse sind eigene Objekte.
+        let ports = [];
+        try { ports = await root.navigator.serial.getPorts(); } catch (e) { ports = []; }
+        if (dev.port && ports.indexOf(dev.port) < 0) dev.lost();
+      } else if (m.t === 'close') dev.close();
+    };
+    post({ t: 'ready', ok: true });
+  }
+
   const api = {
     SerialPtt: SerialPtt,
+    SerialRemote: SerialRemote,
+    createPtt: createPtt,
+    runWorker: runWorker,
     lineMap: lineMap,
     stableIdle: stableIdle,
     pressedOf: pressedOf,
@@ -763,4 +975,6 @@
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMNW_SERIAL = api;
+  if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope
+      && root.name === WORKER_NAME) runWorker();
 })(typeof window !== 'undefined' ? window : globalThis);

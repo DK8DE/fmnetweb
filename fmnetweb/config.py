@@ -63,7 +63,7 @@ class Config:
     sstv_auto_rx: bool = False
     # Dasselbe, wenn kein Browser verbunden ist und nur der Linux-PC läuft
     sstv_auto_rx_closed: bool = False
-    # Pause nach der eigenen letzten Sendung, bevor SSTV, Buddy oder Favorit umschalten
+    # Pause nach eigener Sendung oder TG-Wechsel von Hand, bevor SSTV, Buddy oder Favorit umschalten
     idle_s: int = 120
     # Zweites, nur empfangendes Rufzeichen für SSTV im Hintergrund. Leer = aus.
     sstv_rx_callsign: str = ""

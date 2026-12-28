@@ -366,6 +366,8 @@
       toolbarWatched = true;
       new MutationObserver(() => syncPlace()).observe(toolbar, { childList: true, characterData: true, subtree: true });
     }
+    let scrollWant = [];
+    let scrollRaf = 0;
     function syncPlace(settled) {
       if (placing) return;
       watchToolbar();
@@ -379,7 +381,9 @@
       } finally {
         placing = false;
         restoreListScroll(saved);
-        requestAnimationFrame(() => restoreListScroll(saved));
+        // Im verdeckten Tab läuft kein Bildaufruf. Nur den letzten Stand merken, sonst stauen sie sich.
+        scrollWant = saved;
+        if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; restoreListScroll(scrollWant); });
       }
       if (settled) return;
       if (settleTimer) clearTimeout(settleTimer);

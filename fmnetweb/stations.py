@@ -213,6 +213,7 @@ class StationDirectory:
         self._inbox: Deque[Tuple[str, bytes]] = deque()
         self._drain_timer: Optional[asyncio.TimerHandle] = None
         self._memo: Dict[int, Tuple[List[str], List[str]]] = {}
+        self.revision = 0   # zählt hoch, wenn sich die Belegung geändert haben kann
 
     # --- Anbindung ------------------------------------------------------
     def attach(self, hub: Any) -> None:
@@ -227,11 +228,11 @@ class StationDirectory:
         tg = tg if isinstance(tg, int) and not isinstance(tg, bool) and tg > 0 else 0
         if own != self._own:
             self._own = own
-            self._memo.clear()
+            self._occ_changed()
         if tg == self._tg:
             return
         self._end_talk()
-        self._memo.clear()
+        self._occ_changed()
         self._wish = True
         if self._hub is not None and self._tg:
             self._hub.unsubscribe(TOPIC_ACTIVE_TG + str(self._tg))
@@ -336,7 +337,7 @@ class StationDirectory:
         old = self._seen.get(call)
         self._seen[call] = Seen(tg, mon, t, e)
         if old is None or self._ref is None or (old.tg, old.monitor) != (tg, mon):
-            self._memo.clear()
+            self._occ_changed()
 
     def _store(self, call: str, e: Entry) -> None:
         self._fetched[call] = self._clock()
@@ -359,7 +360,7 @@ class StationDirectory:
             return
         self._talk_at = self._clock()
         if calls != self._tg_calls:
-            self._memo.clear()
+            self._occ_changed()
             self._tg_calls = calls
             self.want(calls)
             self._changed()
@@ -378,7 +379,7 @@ class StationDirectory:
             if s.tg == self._tg and c not in calls:
                 self._seen[c] = s._replace(tg=0)
         self._occ_at = self._clock()
-        self._memo.clear()
+        self._occ_changed()
 
     # --- Abfrage aller Stationen ----------------------------------------
     def refresh_soon(self) -> None:
@@ -428,7 +429,7 @@ class StationDirectory:
         if self._ref is not None:
             self._seen = {c: s for c, s in self._seen.items()
                           if s.time >= self._ref - ONLINE_S}
-        self._memo.clear()
+        self._occ_changed()
 
     def _reference(self) -> Optional[float]:
         """Aktuelle Netzzeit; einzelne falsch gehende Zeitstempel zählen nicht."""
@@ -443,6 +444,36 @@ class StationDirectory:
                 or self._clock() - self._occ_at > OCC_MAX_AGE_S:
             return {}
         return {c: s for c, s in self._seen.items() if s.time >= ref - ONLINE_S}
+
+    def _occ_changed(self) -> None:
+        self._memo.clear()
+        self.revision += 1
+
+    def occ_age(self) -> Optional[float]:
+        """Alter der Belegung in Sekunden (None: unbekannt oder zu alt)."""
+        if self._occ_at is None:
+            return None
+        age = max(0.0, self._clock() - self._occ_at)
+        return age if age <= OCC_MAX_AGE_S else None
+
+    def online(self) -> Dict[str, Tuple[int, List[int]]]:
+        """Angemeldete Stationen: Rufzeichen → (TG, Monitor-TGs); TG 0 = keine."""
+        out = {c: (s.tg, sorted(s.monitor)) for c, s in self._online().items()}
+        for c in self._tg_calls:   # laufendes Gespräch auf der eingestellten TG
+            out[c] = (self._tg, out[c][1] if c in out else [])
+        return out
+
+    def heard(self, call: str, tg: int) -> None:
+        """Station spricht gerade auf ``tg``: Das ist neuer als die letzte Abfrage."""
+        ref = self._reference()
+        if ref is None or not tg:
+            return
+        s = self._seen.get(call)
+        if s is not None and s.tg == tg and s.time >= ref - ONLINE_S:
+            return
+        self._seen[call] = Seen(tg, s.monitor if s else frozenset(),
+                                max(ref, s.time) if s else ref, s.entry if s else {})
+        self._occ_changed()
 
     def _changed(self) -> None:
         self._dirty = True

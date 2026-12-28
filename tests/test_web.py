@@ -231,6 +231,19 @@ class FakeStations:
     def want(self, calls: Any) -> None:
         self.wanted = list(self.wanted) + [c for c in calls if c]
 
+    revision = 0
+    online_calls: Dict[str, Any] = {}
+    heard_calls: List[Any] = []
+
+    def occ_age(self) -> Optional[float]:
+        return 30.0 if self.is_known else None
+
+    def online(self) -> Dict[str, Any]:
+        return dict(self.online_calls)
+
+    def heard(self, call: str, tg: int) -> None:
+        self.heard_calls = self.heard_calls + [(call, tg)]
+
     tgs: Dict[str, int] = {}
 
     def on_tg(self, tg: int) -> List[str]:
@@ -1513,6 +1526,7 @@ async def test_buddy_two_stars_switch_and_return(env, monkeypatch):
     await ws.send_json({"cmd": "buddy_switch", "call": "DL7QQ", "on": True})
     st = await recv_json(ws, lambda d: is_state(d) and d.get("buddy_switch") == ["DL7QQ"])
     assert st["tg"] == 50
+    env.clock.t += 121  # Wartezeit nach dem TG-Wechsel von Hand
     _active(env, [{"tg": 91, "call": "DL7QQ-L", "since": 7.0}])
     assert await wait_for(lambda: env.refl.current_tg == 91)
     _active(env, [])
@@ -1538,6 +1552,135 @@ async def test_buddy_switch_waits_on_favorite_after_own_tx(env):
     await ws.close()
 
 
+async def test_manual_tg_change_restarts_wait_for_follow(env):
+    st = env.station
+    st.cfg.buddies = ["DL2QAA"]
+    st.cfg.buddy_switch = ["DL2QAA"]
+    assert st._idle_ok()  # nach dem Start ohne Sendung und Wechsel
+    talk = [{"tg": 91, "call": "DL2QAA", "since": 7.0}]
+
+    assert st.command("x", {"cmd": "select_tg", "tg": 50}) is None  # kein Favorit
+    _active(env, talk)
+    assert env.refl.current_tg == 50
+    env.clock.t += 100
+    assert st.command("x", {"cmd": "select_tg", "tg": 50}) is None  # gleiche TG zählt nicht
+    assert st.api_set_tg(20) is None  # echter Wechsel: Wartezeit beginnt neu
+    env.clock.t += 100
+    st.tick()
+    assert env.refl.current_tg == 20 and not st._idle_ok()
+    env.clock.t += 21
+    st.tick()  # Wartezeit vorbei, der Buddy spricht noch
+    assert env.refl.current_tg == 91
+    assert st._idle_ok()  # der automatische Wechsel startet die Wartezeit nicht
+
+
+async def test_wait_zero_follows_at_once(env):
+    st = env.station
+    st.cfg.idle_s = 0
+    st.cfg.favorite_switch_tgs = [91]
+    assert st.command("x", {"cmd": "select_tg", "tg": 50}) is None
+    _active(env, [{"tg": 91, "call": "DL2QAA", "since": 7.0}])
+    assert env.refl.current_tg == 91
+
+
+async def test_buddy_heard_list(env):
+    env.station.activity.lh = [{"tg": 9990, "call": "DL2QAA-L", "ts": 500.0, "duration": 4.0}]
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "buddy_add", "call": "DL2QAA"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == ["DL2QAA"])
+    _active(env, [{"tg": 91, "call": "DL2QAA", "since": 2000.0}, {"tg": 91, "call": "DL3QAA", "since": 2001.0}])
+    await ws.send_json({"cmd": "buddy_heard", "call": "DL2QAA"})
+    msg = await recv_json(ws, lambda d: d.get("type") == "buddy_heard")
+    assert msg["call"] == "DL2QAA"
+    assert [(i["tg"], i["call"], i["ts"], i["tg_name"]) for i in msg["items"]] == [
+        (91, "DL2QAA", 2000.0, "Weltweit"), (9990, "DL2QAA-L", 500.0, "Echotest")]
+    assert env.station.command("x", {"cmd": "buddy_heard", "call": "DL3QAA"}) == "Rufzeichen ist kein Buddy"
+    await ws.send_json({"cmd": "buddy_remove", "call": "DL2QAA"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
+    assert env.station.buddy_log.items("DL2QAA") == []
+    await ws.close()
+
+
+async def test_buddy_seen_counts_from_end_of_talk(env):
+    now = [10000.0]
+    st = env.station
+    st._wall = lambda: now[0]
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    seen = lambda d: d.get("type") == "last_active"
+    assert (await recv_json(ws, seen))["buddies"] == {}
+    await ws.send_json({"cmd": "buddy_add", "call": "DL2QAA"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == ["DL2QAA"])
+    _active(env, [{"tg": 91, "call": "DL2QAA-L", "since": 10000.0}])
+    await recv_json(ws, lambda d: seen(d) and d["buddies"] == {"DL2QAA": 0.0})
+    now[0] += 400  # langer Durchgang: es zählt das Ende, nicht der Beginn
+    _active(env, [])
+    await recv_json(ws, lambda d: seen(d) and d["buddies"] == {"DL2QAA": 0.0})
+    now[0] += 299
+    assert st._seen_msg()["buddies"] == {"DL2QAA": 299.0}
+    # nach einem Neustart hilft der gespeicherte Verlauf
+    st._buddy_seen.clear()
+    now[0] = 10060.0
+    assert st._seen_msg()["buddies"] == {"DL2QAA": 60.0}
+    await ws.send_json({"cmd": "buddy_remove", "call": "DL2QAA"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == [])
+    assert st._seen_msg()["buddies"] == {}
+    await ws.close()
+
+
+async def test_buddy_online_and_devices(env):
+    st, sd = env.station, env.station.stations
+    ws = await env.ws()
+    await recv_json(ws, is_state)
+    await ws.send_json({"cmd": "buddy_add", "call": "DL7QQ"})
+    await recv_json(ws, lambda d: is_state(d) and d["buddies"] == ["DL7QQ"])
+    sd.online_calls = {"DL7QQ-HS": (91, [262]), "DL7QQ": (0, []), "DL3QAA": (91, [])}
+    sd.revision += 1
+    env.clock.t += 3
+    online = lambda d: d.get("type") == "buddy_online" and d["calls"]
+    msg = await recv_json(ws, online)
+    assert msg == {"type": "buddy_online", "known": True, "calls": ["DL7QQ"]}
+    await ws.send_json({"cmd": "buddy_heard", "call": "DL7QQ"})
+    msg = await recv_json(ws, lambda d: d.get("type") == "buddy_heard")
+    assert msg["known"] is True and msg["age_s"] == 30
+    assert [(s["call"], s["tg"], s["tg_name"], s["monitor"], s["name"]) for s in msg["stations"]] == [
+        ("DL7QQ", 0, "", [], "Quentin"), ("DL7QQ-HS", 91, "Weltweit", [262], "")]
+    # wer gerade spricht, ist sicher angemeldet; Fremde gehen das Verzeichnis nichts an
+    _active(env, [{"tg": 262, "call": "DL7QQ-HS", "since": 1.0}, {"tg": 262, "call": "DL3QAA", "since": 1.0}])
+    assert set(sd.heard_calls) == {("DL7QQ-HS", 262)}
+    sd.online_calls = {}
+    sd.revision += 1
+    env.clock.t += 3
+    await recv_json(ws, lambda d: d.get("type") == "buddy_online" and not d["calls"])
+    assert st._buddy_stations("DL7QQ") == []
+    await ws.close()
+
+
+async def test_monitor_tgs_last_active_survives_restart(tmp_path):
+    e = Env(tmp_path, monitor_tgs=[262, 9990])
+    await e.start()
+    now = [10000.0]
+    e.station._wall = lambda: now[0]
+    try:
+        assert e.station._seen_msg()["tgs"] == {}
+        _active(e, [{"tg": 9990, "call": "DL2QAA", "since": 10000.0},
+                    {"tg": 91, "call": "DL3QAA", "since": 10000.0}])
+        now[0] += 700
+        _active(e, [])
+        now[0] += 5
+        assert e.station._seen_msg()["tgs"] == {"9990": 5.0}  # 91 steht nicht im Monitor
+    finally:
+        await e.close()
+    again = Env(tmp_path, monitor_tgs=[262, 9990])
+    await again.start()
+    again.station._wall = lambda: now[0]
+    try:
+        assert again.station._seen_msg()["tgs"] == {"9990": 5.0}
+    finally:
+        await again.close()
+
+
 async def test_favorite_switch_returns_unless_manual_or_tx(env, monkeypatch):
     monkeypatch.setattr("fmnetweb.app.FOLLOW_TAIL_S", 0.05)
     ws = await env.ws()
@@ -1547,6 +1690,7 @@ async def test_favorite_switch_returns_unless_manual_or_tx(env, monkeypatch):
     assert r.status == 200
     await ws.send_json({"cmd": "select_tg", "tg": 50})
     await recv_json(ws, lambda d: is_state(d) and d["tg"] == 50)
+    env.clock.t += 121
     _active(env, [{"tg": 91, "call": "DL3AAA", "since": 7.0}])
     assert await wait_for(lambda: env.refl.current_tg == 91)
     _active(env, [])
@@ -1562,6 +1706,7 @@ async def test_favorite_switch_returns_unless_manual_or_tx(env, monkeypatch):
 
     await ws.send_json({"cmd": "select_tg", "tg": 50})
     await recv_json(ws, lambda d: is_state(d) and d["tg"] == 50)
+    env.clock.t += 121
     _active(env, [{"tg": 91, "call": "DL3AAA", "since": 11.0}])
     assert await wait_for(lambda: env.refl.current_tg == 91)
     await ws.send_json({"cmd": "ptt", "on": True})
@@ -2170,7 +2315,7 @@ def test_tablet_lists_stack_toolbar_before_hiding():
     assert "captureListScroll" in js and "restoreListScroll(saved)" in js
     assert "min-width: 150px" in css
     assert "@container buddy (max-width: 240px)" in css
-    assert '"star led call rm edit"' in css and '"star .   line line line"' in css
+    assert '"star led call eye rm edit"' in css and '"star .   line line line line"' in css
     assert "details.list-tablet::details-content" in css
     app = (root / "app.js").read_text(encoding="utf-8")
     assert "sideFixed" in app
@@ -2195,6 +2340,17 @@ def test_tablet_lists_stack_toolbar_before_hiding():
     assert 'id="k-scan"' in html and 'id="sstv-dot"' in html
 
 
+def test_tablet_sstv_fits_screen_height():
+    css = (Path(__file__).resolve().parent.parent / "fmnetweb/static/style.css").read_text(encoding="utf-8")
+    start = css.index("@media (min-width: 760px) and (min-height: 560px) {")
+    block = css[start:css.index("\n}\n", start)]
+    assert "height: 100dvh;" in block and "overflow: hidden;" in block
+    assert "grid-template-rows: minmax(0, max-content) auto;" in block
+    assert "object-fit: contain;" in block
+    # muss nach den allgemeinen SSTV-Regeln stehen, sonst gewinnen deren Zeilenhöhen
+    assert start > css.index(".sstv-main > .sstv-gallery { grid-column: 1 / -1; grid-row: 2; }")
+
+
 def test_talking_buddy_row_switches_tg():
     js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
     start = js.index("$('buddy-items').addEventListener('click'")
@@ -2205,6 +2361,9 @@ def test_talking_buddy_row_switches_tg():
     assert "if (openEdit)" in render and "return;" in render
     assert render.index("if (openEdit)") < render.index("box.textContent = ''")
     assert "askBuddyRemove(b.dataset.call)" in block
+    assert block.index("'.buddy-eye'") < block.index("'.buddy-rm'") < block.index("select_tg")
+    assert "talk ? ' on' : buddyRecent(call) ? ' recent' : ''" in render
+    assert render.index("'buddy-eye'") < render.index("'buddy-rm'")
     assert "buddy_remove" not in block
     assert "note && !talkTg" in block
     assert "select_tg" in block
@@ -2219,12 +2378,12 @@ def test_talking_buddy_row_switches_tg():
 def test_active_monitor_and_buddy_rows_stay_on_top():
     js = (Path(__file__).resolve().parent.parent / "fmnetweb/static/app.js").read_text(encoding="utf-8")
     buddy = js[js.index("function renderBuddyList"):js.index("function renderBuddyBar")]
-    assert "if (talks[i]) ordered.push(list[i])" in buddy
-    assert "if (!talks[i]) ordered.push(list[i])" in buddy
+    assert "(talks[a] ? 0 : 1) - (talks[b] ? 0 : 1)" in buddy
+    assert "buddySeen.get(list[b])" in buddy and "|| a - b)" in buddy
     assert "scrollBox.scrollTop = scrollTop" in buddy
     mon = js[js.index("function orderMonitorRows"):js.index("function renderLastheard")]
     assert "monitorTalking(ta)" in mon
-    assert "rank.get(ta)" in mon
+    assert "rank.get(ta)" in mon and "tgSeenAt.get(tb)" in mon
     assert "ul.appendChild(li)" in mon
     assert "ul.scrollTop = scrollTop" in mon
     active = js[js.index("case 'active':"):js.index("case 'tglist':")]

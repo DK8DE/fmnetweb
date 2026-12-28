@@ -194,10 +194,32 @@
     }
     return best;
   }
+  // Letzte Aktivität je Buddy (Uhr dieses Browsers): LED danach 5 Minuten orange
+  const BUDDY_RECENT_MS = 5 * 60 * 1000;
+  const buddySeen = new Map();
+  const tgSeenAt = new Map();   // dasselbe je Monitor-TG
+  let buddyOnline = new Set();  // Buddys mit mindestens einem angemeldeten Gerät
+  function noteLastActive(msg) {
+    const now = Date.now();
+    const take = (map, ages, key) => {
+      for (const k of Object.keys(ages || {})) {
+        const at = now - Number(ages[k]) * 1000;
+        if (at > (map.get(key(k)) || 0)) map.set(key(k), at);
+      }
+    };
+    take(buddySeen, msg.buddies, String);
+    take(tgSeenAt, msg.tgs, Number);
+    renderBuddyList();
+    paintMonitorLeds();
+  }
+  function buddyRecent(call) {
+    return Date.now() - (buddySeen.get(call) || 0) < BUDDY_RECENT_MS;
+  }
   function buddyShown(call) {
     const live = buddyTalk(call);
     const now = Date.now();
     if (live) {
+      buddySeen.set(call, now);
       buddyHold.set(call, { tg: live.tg, until: now + BUDDY_LED_MS, name: live.name || '' });
       return { tg: live.tg, live: true, name: live.name || '' };
     }
@@ -286,7 +308,14 @@
       return talk ? talk.tg + '|' + buddyTgLabel(talk.tg) : '';
     });
     const notes = list.map((call) => buddyNameOf(call));
-    const key = JSON.stringify([list, switches, talks, notes]);
+    // Sprechende Buddys stehen oben, darunter der zuletzt gehörte zuerst. Wer noch nie
+    // gehört wurde, bleibt unten in der gespeicherten Reihenfolge.
+    const order = list.map((call, i) => i).sort((a, b) =>
+      (talks[a] ? 0 : 1) - (talks[b] ? 0 : 1)
+      || (talks[a] ? 0 : (buddySeen.get(list[b]) || 0) - (buddySeen.get(list[a]) || 0))
+      || a - b);
+    const ordered = order.map((i) => list[i]);
+    const key = JSON.stringify([ordered, switches, talks, notes, list.map(buddyRecent), list.map((c) => buddyOnline.has(c))]);
     if (key === buddyListKey) return;
     const draft = buddyNameDraft;
     buddyListKey = key;
@@ -295,10 +324,6 @@
     buddyNameHold = true;
     try {
     box.textContent = '';
-    // Sprechende Buddys stehen oben, die gespeicherte Reihenfolge bleibt darunter erhalten.
-    const ordered = [];
-    for (let i = 0; i < list.length; i++) if (talks[i]) ordered.push(list[i]);
-    for (let i = 0; i < list.length; i++) if (!talks[i]) ordered.push(list[i]);
     for (const call of ordered) {
       const talk = buddyShown(call);
       const li = el('li', 'buddy-item' + (talk ? ' talk' : ''));
@@ -313,11 +338,11 @@
       star.setAttribute('aria-label', stitle);
       star.setAttribute('aria-pressed', follow ? 'true' : 'false');
       li.appendChild(star);
-      const led = el('span', 'buddy-led' + (talk ? ' on' : ''));
+      const led = el('span', 'buddy-led' + (talk ? ' on' : buddyRecent(call) ? ' recent' : ''));
       led.setAttribute('aria-hidden', 'true');
       li.appendChild(led);
       const who = el('span', 'buddy-who');
-      who.appendChild(el('span', 'buddy-call', call));
+      who.appendChild(el('span', 'buddy-call' + (buddyOnline.has(call) ? ' online' : ''), call));
       const line = el('span', 'buddy-line');
       const note = buddyNameOf(call);
       const noteEl = el('span', 'buddy-note', note);
@@ -347,6 +372,15 @@
         noteEl.title = go;
         tgEl.title = go;
       }
+      const eye = el('button', 'buddy-eye');
+      eye.type = 'button';
+      eye.dataset.call = call;
+      eye.title = '';  // kein Hinweistext über dem Fenster, auch nicht der von der Zeile
+      eye.setAttribute('aria-label', call + ': Anmeldung und letzte Durchgänge anzeigen');
+      const glyph = el('span', '', '👁');
+      glyph.setAttribute('aria-hidden', 'true');
+      eye.appendChild(glyph);
+      li.appendChild(eye);
       const rm = el('button', 'buddy-rm', '✕');
       rm.type = 'button';
       rm.dataset.call = call;
@@ -635,6 +669,7 @@
         renderBuddyBar();
         renderBuddyList();
         paintMonitorLeds();
+        if (bhCall) send({ cmd: 'buddy_heard', call: bhCall });  // offenes Fenster mitführen
         serialApplyOutputs();
         emit('active', activeItems);
         break;
@@ -666,6 +701,17 @@
         break;
       case 'tg_stations':
         renderTgStations(msg);
+        break;
+      case 'last_active':
+        noteLastActive(msg);
+        break;
+      case 'buddy_online':
+        buddyOnline = new Set(Array.isArray(msg.calls) ? msg.calls : []);
+        renderBuddyList();
+        if (bhCall) send({ cmd: 'buddy_heard', call: bhCall });
+        break;
+      case 'buddy_heard':
+        renderBuddyHeard(msg);
         break;
       default:
         break;
@@ -948,6 +994,174 @@
     }
   }
 
+  // --- Auge in der Buddy-Liste: wann und wo zuletzt gesprochen --------------
+  // Maus darüber: schwebendes Fenster am Auge. Klick/Tippen: festes Fenster.
+  let bhCall = '';
+  let bhModal = false;
+  let bhKey = '';
+  let bhOpenT = 0;
+  let bhCloseT = 0;
+  function buddyEyeOf(call) {
+    for (const b of $('buddy-items').querySelectorAll('.buddy-eye')) if (b.dataset.call === call) return b;
+    return null;
+  }
+  function stopBuddyHover() {
+    clearTimeout(bhOpenT);
+    clearTimeout(bhCloseT);
+    bhCloseT = 0;
+  }
+  function openBuddyHeard(call, hover) {
+    stopBuddyHover();
+    const dlg = $('bh-dialog');
+    if (hover && (bhModal || isTyping(document.activeElement))) return;  // Eingabe nicht unterbrechen
+    const eye = buddyEyeOf(call);
+    if (hover && !eye) return;
+    closeBuddyHeard();  // schwebend offen, jetzt geklickt oder anderer Buddy
+    bhCall = call;
+    const name = buddyNameOf(call).trim();
+    $('bh-title').textContent = call + (name ? ' ' + name : '');
+    $('bh-online').textContent = '';
+    $('bh-list').textContent = '';
+    bhKey = '';
+    $('bh-empty').classList.add('hidden');
+    if (hover && typeof dlg.show === 'function') {
+      const r = eye.getBoundingClientRect();
+      const w = Math.min(window.innerWidth * 0.94, 420);
+      const below = window.innerHeight - r.bottom;
+      const up = below < 300 && r.top > below;  // die Liste steht oft ganz unten
+      dlg.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+      dlg.style.top = up ? 'auto' : (r.bottom + 6) + 'px';
+      dlg.style.bottom = up ? (window.innerHeight - r.top + 6) + 'px' : 'auto';
+      $('bh-scroll').style.maxHeight = Math.max(80, Math.min(460, (up ? r.top : below) - 50)) + 'px';
+      dlg.classList.add('hover');
+      dlg.show();
+      if (document.activeElement === $('bh-close')) $('bh-close').blur();
+    } else {
+      bhModal = true;
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+    }
+    send({ cmd: 'buddy_heard', call: call });
+  }
+  function resetBuddyHeard() {
+    const dlg = $('bh-dialog');
+    bhModal = false;
+    bhCall = '';
+    dlg.classList.remove('hover');
+    dlg.style.left = dlg.style.top = dlg.style.bottom = '';
+    $('bh-scroll').style.maxHeight = '';
+  }
+  function closeBuddyHeard() {
+    const dlg = $('bh-dialog');
+    if (dlg.open) dlg.close();
+    resetBuddyHeard();
+  }
+  function setupBuddyHeard() {
+    const dlg = $('bh-dialog');
+    const leave = () => {
+      clearTimeout(bhOpenT);
+      if (dlg.open && !bhModal && !bhCloseT) {
+        bhCloseT = setTimeout(() => { bhCloseT = 0; if (!bhModal) closeBuddyHeard(); }, HOVER_CLOSE_MS);
+      }
+    };
+    // Am Dokument, weil die Zeilen der Liste laufend neu entstehen
+    document.addEventListener('pointerover', (e) => {
+      if (e.pointerType !== 'mouse' || !e.target.closest) return;
+      const eye = e.target.closest('.buddy-eye');
+      if (!eye && !dlg.contains(e.target)) { leave(); return; }
+      stopBuddyHover();
+      if (!eye || (dlg.open && (bhModal || bhCall === eye.dataset.call))) return;
+      const call = eye.dataset.call;
+      bhOpenT = setTimeout(() => openBuddyHeard(call, true), HOVER_OPEN_MS);
+    });
+    document.documentElement.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') leave();
+    });
+    $('bh-close').addEventListener('click', closeBuddyHeard);
+    $('bh-scroll').addEventListener('click', (e) => {
+      const b = e.target.closest('.bh-tg');
+      if (!b || b.disabled) return;
+      closeBuddyHeard();
+      send({ cmd: 'select_tg', tg: Number(b.dataset.tg) });
+    });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) closeBuddyHeard(); });
+    dlg.addEventListener('close', () => { if (!dlg.open) resetBuddyHeard(); });
+  }
+  function fmtHeardAt(ts) {
+    const d = new Date(ts * 1000);
+    if (d.toDateString() === new Date().toDateString()) return fmtClock(ts);
+    return d.toLocaleDateString(window.FMNW_LANG === 'en' ? 'en-GB' : 'de-DE',
+      { day: '2-digit', month: '2-digit' }) + ' ' + fmtClock(ts);
+  }
+  // TG zum Anklicken: wechselt dorthin
+  function buddyTgButton(tg, name) {
+    const label = buddyTgLabel(tg) || name || '';
+    const b = el('button', 'bh-tg');
+    b.type = 'button';
+    b.dataset.tg = String(tg);
+    b.disabled = !!(st && st.tg === tg);
+    b.title = b.disabled ? 'Du bist auf dieser TG' : 'Empfang auf diese TG stellen';
+    b.appendChild(el('span', 'st-call', 'TG ' + tg));
+    if (label) b.appendChild(document.createTextNode(' ' + label));
+    return b;
+  }
+  const BH_MON_MAX = 8;
+  function renderBuddyOnline(msg, at) {
+    const box = $('bh-online');
+    box.textContent = '';
+    const list = Array.isArray(msg.stations) ? msg.stations : [];
+    const head = el('div', 'bh-head');
+    head.appendChild(el('span', list.length ? 'bh-on' : '', list.length ? 'Angemeldet'
+      : msg.known ? 'Gerade nicht am Netz angemeldet' : 'Anmeldung wird abgefragt …'));
+    const when = el('span', 'bh-at', at);
+    when.dataset.at = at;
+    head.appendChild(when);
+    box.appendChild(head);
+    for (const s of list) {
+      const row = el('div', 'bh-dev');
+      const top = el('div', 'bh-dev-top');
+      top.appendChild(el('span', 'st-call', s.call));
+      top.appendChild(s.tg ? buddyTgButton(s.tg, s.tg_name) : el('span', 'bh-none', 'keine TG gewählt'));
+      row.appendChild(top);
+      const mon = (Array.isArray(s.monitor) ? s.monitor : []).filter((tg) => tg !== s.tg);
+      if (mon.length) {
+        const more = mon.length - BH_MON_MAX;
+        row.appendChild(el('div', 'bh-sub', 'Monitor: ' + mon.slice(0, BH_MON_MAX).join(', ')
+          + (more > 0 ? ' +' + more : '')));
+      }
+      const info = [s.location, s.sw].filter(Boolean).join(' · ');
+      if (info) row.appendChild(el('div', 'bh-sub', info));
+      box.appendChild(row);
+    }
+  }
+  function renderBuddyHeard(msg) {
+    if (!$('bh-dialog').open || msg.call !== bhCall) return;
+    const items = Array.isArray(msg.items) ? msg.items : [];
+    const at = typeof msg.age_s === 'number' ? 'Stand ' + fmtClock(Date.now() / 1000 - msg.age_s) : '';
+    // Nur bei neuem Inhalt neu aufbauen, sonst ginge ein Klick auf die TG verloren
+    const key = JSON.stringify([msg.known, msg.stations, items, st && st.tg]);
+    if (key === bhKey) {
+      const old = $('bh-online').querySelector('.bh-at');
+      if (old && old.dataset.at !== at) { old.dataset.at = at; old.textContent = at; }
+      return;
+    }
+    bhKey = key;
+    renderBuddyOnline(msg, at);
+    const ul = $('bh-list');
+    ul.textContent = '';
+    for (const it of items) {
+      const li = el('li');
+      const top = el('div', 'st-top');
+      top.appendChild(buddyTgButton(it.tg, it.tg_name));
+      li.appendChild(top);
+      li.appendChild(el('span', 'st-dist', fmtHeardAt(it.ts)));
+      // Mit welcher Station, wenn der Buddy ohne Zusatz eingetragen ist
+      if (it.call && it.call.toUpperCase() !== msg.call) li.appendChild(el('div', 'st-sub', it.call));
+      ul.appendChild(li);
+    }
+    $('bh-empty').classList.toggle('hidden', items.length > 0);
+  }
+
   // --- Historie: letzte 4 Durchgänge auf der eingestellten TG ---------------
   const HIST_ROWS = 6;
   let histKey = '';
@@ -1111,6 +1325,7 @@
     for (const b of ul.querySelectorAll('button.mon-row[data-tg]')) {
       const tg = Number(b.dataset.tg);
       const talking = monitorTalking(tg);
+      if (talking) tgSeenAt.set(tg, Date.now());
       const led = b.querySelector('.mon-led');
       if (led) led.classList.toggle('on', talking);
       b.classList.toggle('talk', talking);
@@ -1122,6 +1337,7 @@
     }
     orderMonitorRows();
   }
+  // Oben, wo gerade gesprochen wird, darunter die zuletzt aktive TG zuerst
   function orderMonitorRows() {
     const ul = $('monitor');
     if (!ul || !st || !Array.isArray(st.monitor)) return;
@@ -1134,6 +1350,8 @@
       const aa = monitorTalking(ta) ? 0 : 1;
       const bb = monitorTalking(tb) ? 0 : 1;
       if (aa !== bb) return aa - bb;
+      const seen = aa ? (tgSeenAt.get(tb) || 0) - (tgSeenAt.get(ta) || 0) : 0;
+      if (seen) return seen;
       return (rank.has(ta) ? rank.get(ta) : 999) - (rank.has(tb) ? rank.get(tb) : 999);
     });
     let same = next.length === items.length;
@@ -1155,10 +1373,7 @@
     const scrollTop = ul.scrollTop;
     ul.textContent = '';
     const cur = st ? st.tg : null;
-    const ordered = [];
-    for (const tg of mon) if (monitorTalking(tg)) ordered.push(tg);
-    for (const tg of mon) if (!monitorTalking(tg)) ordered.push(tg);
-    for (const tg of ordered) {
+    for (const tg of mon) {   // die Reihenfolge setzt orderMonitorRows
       const li = el('li');
       const b = el('button', 'mon-row');
       b.type = 'button';
@@ -1762,6 +1977,7 @@
   }
 
   function dialogOpen() {
+    if (bhModal) return true;  // nur das feste Fenster, das schwebende sperrt keine Tasten
     for (const id of ['tg-dialog', 'fav-dialog', 'vol-dialog', 'buddy-rm-dialog', 'sstv-dialog', 'st-dialog']) {
       const dlg = $(id);
       if (dlg && dlg.open) return true;
@@ -1964,6 +2180,7 @@
     $('k-enter').addEventListener('click', openTgDialog);
     $('eye').addEventListener('click', () => { clearTimeout(hoverOpenT); openStations(false); });
     setupEyeHover();
+    setupBuddyHeard();
     $('st-close').addEventListener('click', () => $('st-dialog').close());
     $('st-dialog').addEventListener('click', (e) => {
       if (e.target === $('st-dialog')) $('st-dialog').close();  // Klick daneben schließt
@@ -3041,7 +3258,7 @@
     const api = window.FMNW_SERIAL;
     if (!api || !api.SerialPtt.supported()) return;
     const beat = () => { trySerialPtt(); serialApplyOutputs(); };
-    serialPtt = new api.SerialPtt({ onLine: serialLine, onOpen: serialApplyOutputs, onBeat: beat });
+    serialPtt = api.createPtt({ onLine: serialLine, onOpen: serialApplyOutputs, onBeat: beat });
     navigator.serial.addEventListener('connect', () => serialPtt.autoConnect());
     navigator.serial.addEventListener('disconnect', (e) => {
       serialPtt.lost(e.target);
@@ -3084,6 +3301,55 @@
     setInterval(beat, 250);
   }
 
+  // --- Trägheit mitschreiben -----------------------------------------------
+  // Kommt die Seite oder der Adapter nicht nach, steht es hier. Das Protokoll übersteht
+  // ein Neuladen: localStorage „fmnw-lag“, die letzten 40 Einträge.
+  const LS_LAG = 'fmnw-lag';
+  const LAG_STEP_MS = 1000;
+  const LAG_EVERY = 30;       // Auswertung alle 30 Schritte
+  const LAG_LIMIT_MS = 100;   // mittlere Verspätung, ab der etwas nicht stimmt
+  function setupLagLog() {
+    let at = performance.now();
+    let sum = 0;
+    let max = 0;
+    let n = 0;
+    let skip = true;          // Rückkehr aus dem Hintergrund: laufenden Schritt nicht werten
+    document.addEventListener('visibilitychange', () => { skip = true; n = 0; sum = 0; max = 0; });
+    const note = async (lag, worst) => {
+      const s = serialPtt ? await serialPtt.takeStats() : null;
+      const slow = !!s && (s.slow > 0 || (s.polls > 0 && s.ms / s.polls > 40));
+      if (lag < LAG_LIMIT_MS && !slow) return;
+      const row = {
+        t: new Date().toISOString(), up: Math.round(performance.now() / 60000),
+        lag: Math.round(lag), max: Math.round(worst), nodes: document.getElementsByTagName('*').length,
+        heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : 0,
+        polls: s ? s.polls : 0, ms: s && s.polls ? Math.round(s.ms / s.polls) : 0, slow: s ? s.slow : 0,
+      };
+      let rows = [];
+      try { rows = JSON.parse(localStorage.getItem(LS_LAG) || '[]'); } catch (e) { rows = []; }
+      if (!Array.isArray(rows)) rows = [];
+      rows.push(row);
+      try { localStorage.setItem(LS_LAG, JSON.stringify(rows.slice(-40))); } catch (e) { /* ohne Speicher */ }
+      console.warn('FMNW träge', JSON.stringify(row));
+    };
+    const step = () => {
+      const t = performance.now();
+      const late = Math.max(0, t - at - LAG_STEP_MS);
+      at = t;
+      if (!document.hidden && !skip) {
+        sum += late;
+        max = Math.max(max, late);
+        if (++n >= LAG_EVERY) {
+          note(sum / n, max);
+          n = 0; sum = 0; max = 0;
+        }
+      }
+      skip = false;
+      setTimeout(step, LAG_STEP_MS);
+    };
+    setTimeout(step, LAG_STEP_MS);
+  }
+
   // --- Start -------------------------------------------------------------
   if (!micAvailable()) showMicError(true);
   setupLayout();
@@ -3102,6 +3368,11 @@
     const star = e.target.closest('.buddy-star');
     if (star && star.dataset.call) {
       send({ cmd: 'buddy_switch', call: star.dataset.call, on: !buddySwitchOf(star.dataset.call) });
+      return;
+    }
+    const eye = e.target.closest('.buddy-eye');
+    if (eye) {
+      openBuddyHeard(eye.dataset.call, false);
       return;
     }
     const b = e.target.closest('.buddy-rm');
@@ -3130,6 +3401,7 @@
   setupHotkeys();
   setupRc28();
   setupSerialPtt();
+  setupLagLog();
   render();
   renderActive();
   renderLastheard();

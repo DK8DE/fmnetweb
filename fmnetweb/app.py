@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from . import config as C
 from .activity import NetActivity, TgNames
 from .aprs import AprsBeacon
+from .buddy_log import BuddyLog
 from .capture import SstvCapture
 from .recordings import Recordings
 from .sstv_bg import SstvBackground
@@ -27,6 +28,7 @@ from .txguard import TxGuard
 log = logging.getLogger(__name__)
 
 TICK_S = 0.2
+ONLINE_CHECK_S = 2.0   # Anmeldung der Buddys höchstens so oft neu bestimmen
 STATE_PERIOD_S = 1.0
 QUEUE_MAX = 25
 FRAME_BYTES = 640
@@ -97,6 +99,20 @@ class Station:
                                self._scan_select, clock, net=self.cfg.scan_net,
                                exclude=set(SSTV_TGS))
         self.txguard = TxGuard(self.cfg.max_tx_s, self._on_tx_stop, clock)
+        self.buddy_log = BuddyLog(self.data_dir / "buddy-heard.json", clock)
+        self.buddy_log.keep(self.cfg.buddies)
+        self._buddy_seen: Dict[str, float] = {}  # Wanduhr: Buddy zuletzt beim Sprechen bemerkt
+        self._buddy_live: Set[str] = set()       # Buddys, die gerade sprechen
+        # Angemeldete Geräte je Buddy: Rufzeichen → (TG, Monitor-TGs)
+        self._buddy_online: Dict[str, Dict[str, Tuple[int, List[int]]]] = {}
+        self._online_known = False
+        self._online_key: Any = None
+        self._online_next = 0.0
+        # Letzter Durchgang je Monitor-TG; seltener schreiben, dort ist viel Betrieb
+        self.tg_log = BuddyLog(self.data_dir / "monitor-heard.json", clock,
+                               max_items=1, save_delay_s=600.0)
+        self.tg_log.keep(str(t) for t in self.cfg.monitor_tgs)
+        self._tg_live: Dict[int, str] = {}       # Monitor-TGs mit laufendem Durchgang
         self.sstv_bg = SstvBackground(
             self.sstv_store, self.data_dir, on_image=self._broadcast_state,
             tg_getter=lambda: self.reflector.current_tg)
@@ -119,10 +135,12 @@ class Station:
         self._sstv_clients: Set[str] = set()
         self._sstv_tg: int = SSTV_TGS[0]  # gewählte SSTV-TG (nur im Speicher)
         self._sstv_prev: Optional[Tuple[Optional[int], bool]] = None
-        # Hintergrundempfang über dieselbe Anmeldung (nur wenn lange nicht selbst gesprochen)
+        # Hintergrundempfang über dieselbe Anmeldung (nur wenn die Wartezeit abgelaufen ist)
         self._sstv_auto: Optional[Tuple[Optional[int], bool, int]] = None
         self._sstv_auto_task: Optional[asyncio.Task] = None
         self._last_own_tx: Optional[float] = None  # monotonic: Ende der letzten eigenen Sendung
+        self._last_tg_change: Optional[float] = None  # monotonic: letzter TG-Wechsel von Hand
+        self._idle_pending = False  # Wartezeit läuft, danach Buddys und Favoriten prüfen
         # Automatischer Wechsel zu Zwei-Sterne-Buddy oder Sofort-Favorit
         self._follow: Optional[Tuple[Optional[int], bool, int]] = None
         self._follow_task: Optional[asyncio.Task] = None
@@ -165,6 +183,8 @@ class Station:
             await self.reflector.stop()
             await self.sstv_bg.stop()
         finally:
+            self.buddy_log.flush()
+            self.tg_log.flush()
             if self.capture is not None:
                 self.capture.close()  # WAV-Kopf auch dann nachtragen, wenn ein stop() oben wirft
             path = self.recordings.stop()
@@ -187,12 +207,19 @@ class Station:
         if self.recordings.due():
             self._rec_stop("Aufnahme nach 10 Minuten beendet")
         self.scanner.tick(self.reflector.current_tg)
+        self.buddy_log.tick()
+        self.tg_log.tick()
+        if self._idle_pending and self._idle_ok():
+            # Wartezeit vorbei: wer jetzt noch spricht, wird sofort berücksichtigt
+            self._idle_pending = False
+            self._follow_consider(self.activity.active())
         r = self.reflector
         scanning = self._scanning()
         self.stations.set_tg(r.current_tg,
                              self.cfg.callsign if r.state == CONNECTED else "")
         self.stations.tick(watching=bool(self._subs),
                            calm=not (scanning or self.txguard.active))
+        self._online_tick()
         key = self._state_key()
         now = self._clock()
         busy = self.txguard.active or self.scanner.holding_tg is not None
@@ -414,6 +441,9 @@ class Station:
             self._sstv_auto_recheck()
         put_bounded(q, dict(self.snapshot(client_id), type="state"))
         put_bounded(q, {"type": "active", "items": self._named(self.activity.active())})
+        put_bounded(q, self._seen_msg())
+        self._online_tick()
+        put_bounded(q, self._online_msg())
         put_bounded(q, {"type": "lastheard", "items": self._named(self.activity.lastheard())})
         put_bounded(q, self._tglist())
 
@@ -467,7 +497,104 @@ class Station:
         self._send_all({"type": "active", "items": self._named(items)})
         tgs = [e["tg"] for e in items if isinstance(e, dict) and _is_int(e.get("tg"))]
         self.scanner.set_net_active(tgs, self.reflector.current_tg)
+        self._buddy_note(items, self.cfg.buddies)
+        self._seen_update(items)
         self._follow_consider(items)
+
+    def _seen_update(self, items: List[dict]) -> None:
+        """Letzte Aktivität von Buddys und Monitor-TGs festhalten und melden.
+
+        Gezählt wird bis zum Ende des Durchgangs."""
+        rows = [it for it in items if isinstance(it, dict) and _is_int(it.get("tg"))
+                and isinstance(it.get("call"), str)]
+        buddies = {b for it in rows for b in self.cfg.buddies if self._buddy_entry(it["call"], [b])}
+        tgs = {it["tg"]: it["call"] for it in rows if it["tg"] in self.cfg.monitor_tgs}
+        for it in rows:
+            if self._buddy_entry(it["call"], self.cfg.buddies):
+                self.stations.heard(it["call"], it["tg"])
+        now = self._wall()
+        for b in buddies | self._buddy_live:
+            self._buddy_seen[b] = now
+        for tg, call in {**self._tg_live, **tgs}.items():
+            self.tg_log.note(str(tg), call, tg, now)
+        changed = buddies != self._buddy_live or tgs.keys() != self._tg_live.keys()
+        self._buddy_live, self._tg_live = buddies, tgs
+        if changed:
+            self._send_all(self._seen_msg())
+
+    def _online_tick(self) -> None:
+        """Anmeldung der Buddys neu bestimmen, wenn sich die Belegung geändert hat."""
+        now = self._clock()
+        known = self.stations.occ_age() is not None
+        key = (self.stations.revision, known, tuple(self.cfg.buddies))
+        if key == self._online_key or now < self._online_next:
+            return
+        self._online_key, self._online_next = key, now + ONLINE_CHECK_S
+        found: Dict[str, Dict[str, Tuple[int, List[int]]]] = {}
+        if self.cfg.buddies:
+            for call, where in self.stations.online().items():
+                for b in self.cfg.buddies:
+                    if self._buddy_entry(call, [b]):
+                        found.setdefault(b, {})[call] = where
+        if (known, found) != (self._online_known, self._buddy_online):
+            self._online_known, self._buddy_online = known, found
+            self._send_all(self._online_msg())
+
+    def _online_msg(self) -> Dict[str, Any]:
+        return {"type": "buddy_online", "known": self._online_known,
+                "calls": sorted(self._buddy_online)}
+
+    def _buddy_stations(self, buddy: str) -> List[Dict[str, Any]]:
+        """Angemeldete Geräte eines Buddys mit TG und Monitor-TGs."""
+        out = []
+        for call, (tg, monitor) in sorted(self._buddy_online.get(buddy, {}).items()):
+            e = self.stations.lookup(call) or {}
+            out.append(dict(self._station_info(call), call=call, tg=tg, monitor=monitor,
+                            tg_name=self.tgnames.name(tg) if tg else "", sw=e.get("sw") or ""))
+        return out
+
+    def _seen_msg(self) -> Dict[str, Any]:
+        """Sekunden seit der letzten Aktivität je Buddy und Monitor-TG.
+
+        Danach richten sich die orange LED und die Reihenfolge der Listen. Alter
+        statt Uhrzeit, damit eine falsch gehende Uhr am Browser nicht stört."""
+        now = self._wall()
+
+        def age(ts: float) -> float:
+            return round(max(0.0, now - ts), 1)
+
+        buddies = {}
+        for b in self.cfg.buddies:
+            # nach einem Neustart zählt der gespeicherte Verlauf
+            last = max([self._buddy_seen.get(b, 0.0)] + [i["ts"] for i in self.buddy_log.items(b)[:1]])
+            if last:
+                buddies[b] = age(last)
+        tgs = {str(tg): age(i["ts"]) for tg in self.cfg.monitor_tgs
+               for i in self.tg_log.items(str(tg))[:1]}
+        return {"type": "last_active", "buddies": buddies, "tgs": tgs}
+
+    def _buddy_note(self, items: List[dict], buddies: List[str]) -> None:
+        """Durchgänge von Buddys mit TG und Uhrzeit merken (für das Auge in der Liste)."""
+        rows = [it for it in items if isinstance(it, dict) and _is_int(it.get("tg"))
+                and isinstance(it.get("call"), str) and it["call"] and _is_num(it.get("since"))]
+        for it in sorted(rows, key=lambda e: e["since"]):
+            for b in buddies:
+                if self._buddy_entry(it["call"], [b]):
+                    self.buddy_log.note(b, it["call"], it["tg"], it["since"])
+
+    def _buddies_changed(self, old: List[str]) -> None:
+        """Verlauf entfernter Buddys löschen, neue aus „Zuletzt gehört“ füllen."""
+        self.buddy_log.keep(self.cfg.buddies)
+        new = [b for b in self.cfg.buddies if b not in old]
+        if new:
+            heard = [dict(it, since=it["ts"]) for it in self.activity.lastheard()
+                     if isinstance(it, dict) and _is_num(it.get("ts"))]
+            self._buddy_note(heard + self.activity.active(), new)
+        for b in [b for b in self._buddy_seen if b not in self.cfg.buddies]:
+            del self._buddy_seen[b]
+        self._buddy_live.intersection_update(self.cfg.buddies)
+        self._seen_update(self.activity.active())
+        self._send_all(self._seen_msg())
 
     def _tglist(self) -> Dict[str, Any]:
         """Alle TGs mit Namen für das Band (Scanner-Anzeige)."""
@@ -585,6 +712,7 @@ class Station:
 
     def _on_tx_stop(self, reason: str) -> None:
         self._last_own_tx = self._clock()
+        self._idle_pending = True
         self._follow_keep()  # selbst gesprochen: auf der Ziel-TG bleiben
         self.reflector.end_tx()
         self.reflector.set_tx_profile("voice")
@@ -595,6 +723,13 @@ class Station:
         self._broadcast_state()
 
     # --- Befehle --------------------------------------------------------
+    def _select_manual(self, tg: int) -> None:
+        """TG-Wechsel von Hand: startet die Wartezeit für das automatische Umschalten neu."""
+        if tg != self.reflector.current_tg:
+            self._last_tg_change = self._clock()
+            self._idle_pending = True
+        self._select(tg)
+
     def _select(self, tg: int, broadcast: bool = True, follow: bool = False) -> None:
         if self._sstv_auto is not None and tg != self._sstv_auto[2]:
             self._sstv_auto_cancel(reset_decoder=True)
@@ -632,7 +767,7 @@ class Station:
             tg = msg.get("tg")
             if not _is_int(tg) or not 0 <= tg <= TG_MAX:
                 return "Ungültige Talkgroup"
-            self._select(tg)
+            self._select_manual(tg)
             return None
         if cmd == "tg_step":
             d = msg.get("dir")
@@ -646,7 +781,7 @@ class Station:
                 tg = favs[(favs.index(cur) + d) % len(favs)]
             else:
                 tg = favs[0] if d == 1 else favs[-1]
-            self._select(tg)
+            self._select_manual(tg)
             return None
         if cmd in ("buddy_add", "buddy_remove"):
             try:
@@ -676,9 +811,25 @@ class Station:
                 except OSError as exc:
                     log.error("Buddy-Liste nicht speicherbar: %s", exc)
                     return "Speichern fehlgeschlagen"
-                self.cfg = new
+                old_buddies, self.cfg = self.cfg.buddies, new
+                self._buddies_changed(old_buddies)
                 self._broadcast_state()
                 self._follow_consider(self.activity.active())
+            return None
+        if cmd == "buddy_heard":
+            try:
+                call = C.to_buddy(msg.get("call"))
+            except ValueError as exc:
+                return str(exc)
+            if call not in self.cfg.buddies:
+                return "Rufzeichen ist kein Buddy"
+            self.stations.refresh_soon()
+            age = self.stations.occ_age()
+            self._send_to(client_id, {"type": "buddy_heard", "call": call,
+                                      "known": self._online_known,
+                                      "age_s": None if age is None else round(age),
+                                      "stations": self._buddy_stations(call),
+                                      "items": self._named(self.buddy_log.items(call))})
             return None
         if cmd == "buddy_name":
             try:
@@ -855,13 +1006,14 @@ class Station:
     def _idle_s(self) -> float:
         return float(self.cfg.idle_s)
 
-    def _sstv_idle_ok(self) -> bool:
-        """True, wenn länger als die eingestellte Wartezeit nicht selbst gesprochen wurde."""
+    def _idle_ok(self) -> bool:
+        """True, wenn die Wartezeit für SSTV, Buddys und Favoriten abgelaufen ist.
+
+        Sie beginnt nach jeder eigenen Sendung und jedem TG-Wechsel von Hand neu."""
         if self.txguard.active:
             return False
-        if self._last_own_tx is None:
-            return True
-        return self._clock() - self._last_own_tx >= self._idle_s()
+        last = [t for t in (self._last_own_tx, self._last_tg_change) if t is not None]
+        return not last or self._clock() - max(last) >= self._idle_s()
 
     def _sstv_auto_allowed(self) -> bool:
         """Automatischer SSTV-Empfang je nachdem, ob gerade ein Browser verbunden ist."""
@@ -887,11 +1039,11 @@ class Station:
     def _sstv_auto_begin(self, tg: int) -> None:
         """SSTV-Bild über dieselbe Anmeldung holen.
 
-        Nur wenn länger nicht selbst gesprochen wurde. Auch in der SSTV-Ansicht
+        Nur wenn die Wartezeit abgelaufen ist. Auch in der SSTV-Ansicht
         und zwischen TG 26599 und 265990. Nach dem Durchgang zurück zur
         vorherigen TG bzw. zum Suchlauf."""
         if (tg not in SSTV_TGS or not self._sstv_auto_allowed()
-                or not self._sstv_idle_ok() or self._api_streams):
+                or not self._idle_ok() or self._api_streams):
             return
         if self._sstv_auto is not None:
             if self._sstv_auto[2] == tg:
@@ -974,23 +1126,12 @@ class Station:
         if task is not None and not task.done():
             task.cancel()
 
-    def _follow_idle_ok(self) -> bool:
-        """True, wenn länger als die eingestellte Wartezeit nicht selbst gesprochen wurde."""
-        if self.txguard.active:
-            return False
-        if self._last_own_tx is None:
-            return True
-        return self._clock() - self._last_own_tx >= self._idle_s()
-
     def _follow_may_leave(self) -> bool:
         if self.txguard.active or not self.link_enabled:
             return False
         if self._sstv_auto is not None or self._sstv_clients:
             return False
-        cur = self.reflector.current_tg
-        if cur in self.cfg.favorite_tgs:
-            return self._follow_idle_ok()
-        return True
+        return self._idle_ok()
 
     @staticmethod
     def _buddy_entry(call: str, buddies: List[str]) -> str:
@@ -1274,7 +1415,7 @@ class Station:
     def api_set_tg(self, tg: Any) -> Optional[str]:
         if not _is_int(tg) or not 0 <= tg <= TG_MAX:
             return "Ungültige Talkgroup"
-        self._select(tg)
+        self._select_manual(tg)
         return None
 
     def api_stream(self, on: bool) -> None:
@@ -1342,6 +1483,8 @@ class Station:
         self.scanner.set_net(cfg.scan_net)
         self.txguard.max_tx_s = cfg.max_tx_s
         self.recordings.set_max_files(cfg.recordings_max)
+        if changed(("buddies",)):
+            self._buddies_changed(old.buddies)
         if changed(_POS_FIELDS):
             self._resend_lists()
         if self._apply_endpoints(cfg):
