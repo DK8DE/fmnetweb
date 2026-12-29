@@ -1912,7 +1912,10 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .app.tablet-on #mon.list-tablet,
 .app.tablet-on #buddy-card.list-tablet { order: 0; }
 .app.tablet-on .tablet-lists-left > .list-drag-slot,
-.app.tablet-on .tablet-lists-right > .list-drag-slot { margin: 0; }
+.app.tablet-on .tablet-lists-right > .list-drag-slot {
+  flex: 0 0 auto;
+  margin: 0;
+}
 .app.tablet-on .list-tablet > .hist-list,
 .app.tablet-on .list-tablet > .active-box,
 .app.tablet-on .list-tablet > .lh-box,

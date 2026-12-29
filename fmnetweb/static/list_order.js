@@ -368,8 +368,20 @@
     }
     let scrollWant = [];
     let scrollRaf = 0;
+    let dragId = '';
+    let grip = null;
+    let pointerDrag = false;
+    let resize = null;
+    let drag = null;
+    let placePending = false;
     function syncPlace(settled) {
       if (placing) return;
+      // Während des Ziehens die Plätze nicht neu setzen. Sonst verschwindet
+      // die Lücke und die übrige Liste wächst auf die ganze Spaltenhöhe.
+      if (dragId) {
+        placePending = true;
+        return;
+      }
       watchToolbar();
       placing = true;
       const saved = captureListScroll();
@@ -406,21 +418,40 @@
       }).observe(host, { attributes: true, attributeFilter: ['class'] });
     }
 
-    let dragId = '';
-    let grip = null;
-    let pointerDrag = false;
-    let resize = null;
-    let drag = null;
-
     function clearMarks() {
       for (const id of IDS) {
         const node = document.getElementById(id);
         if (node) node.classList.remove('list-drop');
       }
+      const slot = document.querySelector('.list-drag-slot');
+      if (slot) slot.classList.remove('list-drop');
+    }
+
+    function freezeTabletZones() {
+      const frozen = [];
+      if (!tabletBand()) return frozen;
+      for (const id of picked) {
+        const node = document.getElementById(id);
+        if (!node || !node.classList.contains('list-tablet')) continue;
+        const box = node.getBoundingClientRect();
+        frozen.push({ node: node, flex: node.style.flex, height: node.style.height });
+        node.style.flex = '0 0 auto';
+        node.style.height = Math.round(box.height) + 'px';
+      }
+      return frozen;
+    }
+
+    function thawTabletZones(frozen) {
+      if (!frozen) return;
+      for (const item of frozen) {
+        item.node.style.flex = item.flex;
+        item.node.style.height = item.height;
+      }
     }
 
     function lift(card, ev) {
       const box = card.getBoundingClientRect();
+      const frozen = freezeTabletZones();
       const slot = document.createElement('div');
       slot.className = 'list-drag-slot';
       slot.style.height = Math.round(box.height) + 'px';
@@ -438,6 +469,7 @@
       drag = {
         card: card,
         slot: slot,
+        frozen: frozen,
         dx: ev.clientX - box.left,
         dy: ev.clientY - box.top,
       };
@@ -463,6 +495,7 @@
       card.style.pointerEvents = '';
       card.style.boxSizing = '';
       if (drag.slot) drag.slot.remove();
+      thawTabletZones(drag.frozen);
       drag = null;
     }
 
@@ -478,6 +511,12 @@
       if (ev.type === 'mousemove' && pointerDrag) return;
       moveLift(ev);
       clearMarks();
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+      const slot = drag && drag.slot;
+      if (slot && hit instanceof Element && slot.contains(hit)) {
+        slot.classList.add('list-drop');
+        return;
+      }
       const over = listFromPoint(ev.clientX, ev.clientY);
       if (over && over.id !== dragId && (!tabletBand() || picked.indexOf(over.id) >= 0)) over.classList.add('list-drop');
     }
@@ -507,25 +546,41 @@
       const over = listFromPoint(ev.clientX, ev.clientY);
       clearMarks();
       grip = null;
-      if (!over || over.id === id) return;
+      const refresh = () => {
+        if (!placePending) return;
+        placePending = false;
+        syncPlace();
+      };
+      if (!over || over.id === id) {
+        refresh();
+        return;
+      }
       if (tabletBand()) {
         const from = picked.indexOf(id);
         const to = picked.indexOf(over.id);
-        if (from < 0 || to < 0) return;
+        if (from < 0 || to < 0) {
+          refresh();
+          return;
+        }
         picked[from] = over.id;
         picked[to] = id;
         placeTablet(picked, slots, heights);
         saveTablet(picked);
+        refresh();
         return;
       }
       const from = slots.indexOf(id);
       const to = slots.indexOf(over.id);
-      if (from < 0 || to < 0) return;
+      if (from < 0 || to < 0) {
+        refresh();
+        return;
+      }
       slots[from] = over.id;
       slots[to] = id;
       apply(slots);
       applyHeights(slots, heights);
       save(slots);
+      refresh();
     }
 
     function onDown(ev) {

@@ -2,10 +2,12 @@
   {
     "build": 38, "version": "2.3.0", "date": "2026-12-30",
     "de": [
-      "SSTV-Großansicht: Ein Klick auf ein Bild in der Leiste unten wechselt wieder das große Bild (von Jörg, DK8DE)"
+      "SSTV-Großansicht: Ein Klick auf ein Bild in der Leiste unten wechselt wieder das große Bild (von Jörg, DK8DE)",
+      "Tablet-Ansicht: Beim Verschieben einer Liste bleiben die Ablegeplätze so groß wie die Listen vorher (von Jörg, DK8DE)"
     ],
     "en": [
-      "SSTV large view: clicking a picture in the strip below switches the large picture again (by Jörg, DK8DE)"
+      "SSTV large view: clicking a picture in the strip below switches the large picture again (by Jörg, DK8DE)",
+      "Tablet view: while moving a list, the drop zones stay as large as the lists were before (by Jörg, DK8DE)"
     ]
   },
   {
