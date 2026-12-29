@@ -54,3 +54,16 @@ Browser, Oberfläche und SvxLink brauchen den Rest.
   Q-Suffix verwenden (z. B. `DL2QAA`).
 - Jede Änderung, die Nutzer bemerken, bekommt einen Eintrag in
   `fmnetweb/static/changes.json`, auf Deutsch und Englisch.
+
+## Dateien über TLS ohne sendfile ausliefern
+
+`fmnetweb/__init__.py` setzt `AIOHTTP_NOSENDFILE=1`, bevor aiohttp geladen wird.
+Das muss so bleiben.
+
+**Was passiert ist:** Beim Aufruf der Seite fehlten manchmal die Farben des
+Skins. aiohttp liefert Dateien sonst mit `loop.sendfile()` aus. Über TLS brach
+asyncio dabei gelegentlich die Verbindung ab, und der Browser gab `skin.css` mit
+`ERR_TOO_MANY_RETRIES` auf. Gemessen am Raspberry Pi 3 mit leerem Zwischenspeicher:
+9 von 28 Aufrufen ohne Skin, ohne sendfile 0 von 52.
+
+**Prüfung:** `test_static_files_do_not_use_sendfile` in `tests/test_web.py`.

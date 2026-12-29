@@ -2436,3 +2436,15 @@ async def test_recording_delete_requires_confirm(env):
     assert r.status == 200
     r = await env.client.get("/api/recordings", headers=env.auth)
     assert (await r.json())["items"] == []
+
+
+def test_static_files_do_not_use_sendfile():
+    """sendfile über TLS bricht in asyncio gelegentlich ab, dann fehlt skin.css."""
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if k != "AIOHTTP_NOSENDFILE"}
+    code = ("import fmnetweb.__main__, aiohttp.web_fileresponse as f; "
+            "raise SystemExit(0 if f.NOSENDFILE else 1)")
+    root = Path(__file__).resolve().parent.parent
+    assert subprocess.run([sys.executable, "-c", code], cwd=str(root), env=env).returncode == 0

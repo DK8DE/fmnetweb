@@ -1,7 +1,8 @@
 [
   {
-    "build": 37, "version": "2.3.0", "date": "2026-12-27",
+    "build": 37, "version": "2.4.0", "date": "2026-12-29",
     "de": [
+      "Behoben: Beim Aufruf der Seite fehlten manchmal die Farben des Skins",
       "Hardware-Tasten am USB-Seriell-Adapter reagieren jetzt auch, wenn die Seite länger im Hintergrund oder in einem anderen Tab liegt. Hängt der Adapter, öffnet ihn die Seite von selbst neu (von Jan, DK8DE)",
       "Installation unter Kali Linux: SvxLink lässt sich jetzt auch mit dem neuen Compiler g++ 16 bauen (von Jan, DK8DE)",
       "Auge in der Buddy-Liste: zeigt, auf welchen TGs und wann der Buddy zuletzt gesprochen hat, die letzten 10 Einträge (von Jan, DK8DE)",
@@ -13,6 +14,7 @@
       "Hardware-Tasten: Die Abfrage läuft jetzt in einem eigenen Thread. Kurze Drücke kommen auch dann an, wenn die Seite beschäftigt ist oder lange im Hintergrund lag. Der Wasserfall braucht weniger Rechenzeit (von Jan, DK8DE)"
     ],
     "en": [
+      "Fixed: when opening the page, the colours of the skin were sometimes missing",
       "Hardware keys on the USB serial adapter now also respond when the page has been in the background or in another tab for a while. If the adapter hangs, the page reopens it by itself (by Jan, DK8DE)",
       "Installation on Kali Linux: SvxLink can now also be built with the new compiler g++ 16 (by Jan, DK8DE)",
       "Eye in the buddy list: shows on which TGs and when the buddy last talked, the last 10 entries (by Jan, DK8DE)",
