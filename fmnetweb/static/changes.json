@@ -3,27 +3,27 @@
     "build": 37, "version": "2.4.0", "date": "2026-12-29",
     "de": [
       "Behoben: Beim Aufruf der Seite fehlten manchmal die Farben des Skins",
-      "Hardware-Tasten am USB-Seriell-Adapter reagieren jetzt auch, wenn die Seite länger im Hintergrund oder in einem anderen Tab liegt. Hängt der Adapter, öffnet ihn die Seite von selbst neu (von Jan, DK8DE)",
-      "Installation unter Kali Linux: SvxLink lässt sich jetzt auch mit dem neuen Compiler g++ 16 bauen (von Jan, DK8DE)",
-      "Auge in der Buddy-Liste: zeigt, auf welchen TGs und wann der Buddy zuletzt gesprochen hat, die letzten 10 Einträge (von Jan, DK8DE)",
-      "„Sofort“ bei Favoriten und Buddys mit zwei Sternen warten jetzt dieselbe Zeit ab wie die SSTV-Umschaltung. Eigene Sendung und TG-Wechsel von Hand starten die Wartezeit neu (von Jan, DK8DE)",
-      "SSTV in der Tablet-Ansicht: Empfang, Senden und Galerie passen jetzt ohne Scrollen auf den Schirm (von Jan, DK8DE)",
-      "Buddy-Liste: Die LED leuchtet nach einem Durchgang noch 5 Minuten orange, so siehst du, wer gerade da war (von Jan, DK8DE)",
-      "Monitor- und Buddy-Liste: Oben steht, wo gerade gesprochen wird, darunter die zuletzt aktive TG und der zuletzt gehörte Buddy zuerst (von Jan, DK8DE)",
-      "Buddy-Liste: Fett gedruckte Rufzeichen sind gerade am Netz angemeldet. Das Auge zeigt dazu Geräte, TG und Monitor-TGs, ein Klick auf die TG wechselt dorthin (von Jan, DK8DE)",
-      "Hardware-Tasten: Die Abfrage läuft jetzt in einem eigenen Thread. Kurze Drücke kommen auch dann an, wenn die Seite beschäftigt ist oder lange im Hintergrund lag. Der Wasserfall braucht weniger Rechenzeit (von Jan, DK8DE)"
+      "Hardware-Tasten am USB-Seriell-Adapter reagieren jetzt auch, wenn die Seite länger im Hintergrund oder in einem anderen Tab liegt. Hängt der Adapter, öffnet ihn die Seite von selbst neu (von Jörg, DK8DE)",
+      "Installation unter Kali Linux: SvxLink lässt sich jetzt auch mit dem neuen Compiler g++ 16 bauen (von Jörg, DK8DE)",
+      "Auge in der Buddy-Liste: zeigt, auf welchen TGs und wann der Buddy zuletzt gesprochen hat, die letzten 10 Einträge (von Jörg, DK8DE)",
+      "„Sofort“ bei Favoriten und Buddys mit zwei Sternen warten jetzt dieselbe Zeit ab wie die SSTV-Umschaltung. Eigene Sendung und TG-Wechsel von Hand starten die Wartezeit neu (von Jörg, DK8DE)",
+      "SSTV in der Tablet-Ansicht: Empfang, Senden und Galerie passen jetzt ohne Scrollen auf den Schirm (von Jörg, DK8DE)",
+      "Buddy-Liste: Die LED leuchtet nach einem Durchgang noch 5 Minuten orange, so siehst du, wer gerade da war (von Jörg, DK8DE)",
+      "Monitor- und Buddy-Liste: Oben steht, wo gerade gesprochen wird, darunter die zuletzt aktive TG und der zuletzt gehörte Buddy zuerst (von Jörg, DK8DE)",
+      "Buddy-Liste: Fett gedruckte Rufzeichen sind gerade am Netz angemeldet. Das Auge zeigt dazu Geräte, TG und Monitor-TGs, ein Klick auf die TG wechselt dorthin (von Jörg, DK8DE)",
+      "Hardware-Tasten: Die Abfrage läuft jetzt in einem eigenen Thread. Kurze Drücke kommen auch dann an, wenn die Seite beschäftigt ist oder lange im Hintergrund lag. Der Wasserfall braucht weniger Rechenzeit (von Jörg, DK8DE)"
     ],
     "en": [
       "Fixed: when opening the page, the colours of the skin were sometimes missing",
-      "Hardware keys on the USB serial adapter now also respond when the page has been in the background or in another tab for a while. If the adapter hangs, the page reopens it by itself (by Jan, DK8DE)",
-      "Installation on Kali Linux: SvxLink can now also be built with the new compiler g++ 16 (by Jan, DK8DE)",
-      "Eye in the buddy list: shows on which TGs and when the buddy last talked, the last 10 entries (by Jan, DK8DE)",
-      "“Auto” for favourites and buddies with two stars now wait for the same time as SSTV switching. Your own transmission or a manual TG change restarts the wait (by Jan, DK8DE)",
-      "SSTV in tablet view: reception, transmission and gallery now fit on the screen without scrolling (by Jan, DK8DE)",
-      "Buddy list: after a transmission the LED stays orange for 5 minutes, so you can see who was just there (by Jan, DK8DE)",
-      "Monitor and buddy list: entries with someone talking are at the top, followed by the most recently active TG and the most recently heard buddy (by Jan, DK8DE)",
-      "Buddy list: callsigns in bold are currently logged in to the network. The eye shows their devices, TG and monitored TGs, a click on the TG switches to it (by Jan, DK8DE)",
-      "Hardware keys: polling now runs in its own thread. Short presses are recognised even when the page is busy or was in the background for a long time. The waterfall needs less computing time (by Jan, DK8DE)"
+      "Hardware keys on the USB serial adapter now also respond when the page has been in the background or in another tab for a while. If the adapter hangs, the page reopens it by itself (by Jörg, DK8DE)",
+      "Installation on Kali Linux: SvxLink can now also be built with the new compiler g++ 16 (by Jörg, DK8DE)",
+      "Eye in the buddy list: shows on which TGs and when the buddy last talked, the last 10 entries (by Jörg, DK8DE)",
+      "“Auto” for favourites and buddies with two stars now wait for the same time as SSTV switching. Your own transmission or a manual TG change restarts the wait (by Jörg, DK8DE)",
+      "SSTV in tablet view: reception, transmission and gallery now fit on the screen without scrolling (by Jörg, DK8DE)",
+      "Buddy list: after a transmission the LED stays orange for 5 minutes, so you can see who was just there (by Jörg, DK8DE)",
+      "Monitor and buddy list: entries with someone talking are at the top, followed by the most recently active TG and the most recently heard buddy (by Jörg, DK8DE)",
+      "Buddy list: callsigns in bold are currently logged in to the network. The eye shows their devices, TG and monitored TGs, a click on the TG switches to it (by Jörg, DK8DE)",
+      "Hardware keys: polling now runs in its own thread. Short presses are recognised even when the page is busy or was in the background for a long time. The waterfall needs less computing time (by Jörg, DK8DE)"
     ]
   },
   {
