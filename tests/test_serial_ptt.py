@@ -240,3 +240,203 @@ def test_pages_load_serial_ptt():
     assert "serialPtt.autoConnect()" in app
     assert 'id="k-scan"' in page
     assert 'id="sstv-dot"' in page
+
+# Nachgebauter Anschluss: zählt Öffnen und Abfragen, Lesefehler und Hänger lassen sich auslösen.
+FAKE = r"""
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const listeners = {};
+globalThis.document = { visibilityState: 'visible', addEventListener(n, f) { listeners[n] = f; } };
+function show(state) { document.visibilityState = state; listeners.visibilitychange(); }
+function fakePort() {
+  const p = { opens: 0, polls: 0, reads: 0, mode: 'ok', readable: null, writable: null, fail: null,
+    sig: { clearToSend: true, dataSetReady: true, dataCarrierDetect: true, ringIndicator: true } };
+  const stream = () => new ReadableStream({ start(c) {
+    p.fail = () => { p.readable = stream(); c.error(new Error('Break')); };
+  } });
+  p.open = async () => {
+    p.opens++; p.mode = 'ok'; p.readable = stream(); p.writable = {};
+  };
+  p.close = async () => { p.readable = null; p.writable = null; };
+  p.setSignals = async () => {};
+  p.getSignals = () => {
+    p.polls++;
+    if (p.mode === 'hang') return new Promise(() => {});
+    if (p.mode === 'error') return Promise.reject(new Error('weg'));
+    return Promise.resolve(Object.assign({}, p.sig));
+  };
+  return p;
+}
+const seen = [];
+const make = () => new s.SerialPtt({ onLine: (k, on) => seen.push([k, on]) });
+const end = (v) => { console.log(JSON.stringify(v)); process.exit(0); };
+"""
+
+
+def test_reads_again_after_read_error():
+    r = run_js(FAKE + """(async () => {
+  const p = fakePort(), d = make();
+  await d.open(p);
+  await wait(50);
+  p.fail();
+  await wait(250);
+  end([p.readable.locked, p.opens]);
+})();""")
+    assert r == [True, 1]
+
+
+def test_hanging_and_failing_poll_reopen_the_port():
+    for mode in ("hang", "error"):
+        r = run_js(FAKE + """(async () => {
+  const p = fakePort(), d = make();
+  await d.open(p);
+  await wait(150);
+  p.mode = '%s';
+  await wait(2600);
+  p.sig.clearToSend = false;
+  await wait(100);
+  p.sig.clearToSend = true;
+  await wait(100);
+  end([p.opens, d.connected(), seen]);
+})();""" % mode)
+        assert r == [2, True, [["clearToSend", True], ["clearToSend", False]]], mode
+
+
+def test_worker_clock_polls_in_hidden_tab():
+    # Der Browser bremst setTimeout im verdeckten Tab. Hier steht es dort ganz still.
+    r = run_js(FAKE + """
+const realTimeout = setTimeout, realInterval = setInterval;
+globalThis.setTimeout = (f, ms) => realTimeout(() => { if (document.visibilityState !== 'hidden') f(); }, ms);
+const pause = (ms) => new Promise((r) => realTimeout(r, ms));
+let workers = 0;
+globalThis.Worker = class {
+  constructor() { workers++; this.t = realInterval(() => this.onmessage && this.onmessage({}), 20); }
+  terminate() { workers--; clearInterval(this.t); }
+};
+(async () => {
+  const p = fakePort(), d = make();
+  await d.open(p);
+  await pause(150);
+  show('hidden');
+  await pause(50);
+  let late = false;
+  d.after(100, () => { late = true; });
+  p.polls = 0;
+  p.sig.clearToSend = false;
+  await pause(120);
+  p.sig.clearToSend = true;
+  await pause(200);
+  const hidden = [p.polls >= 8, late, workers, seen.slice()];
+  show('visible');
+  await pause(100);
+  end([hidden, workers, p.opens]);
+})();""")
+    assert r == [[True, True, 1, [["clearToSend", True], ["clearToSend", False]]], 0, 1]
+
+
+def test_long_background_reopens_after_key_is_released():
+    r = run_js(FAKE + """(async () => {
+  const p = fakePort(), d = make();
+  const back = (ms) => { show('hidden'); d.hiddenAt = Date.now() - ms; show('visible'); };
+  await d.open(p);
+  await wait(150);
+  back(5000);
+  await wait(100);
+  const kurz = p.opens;
+  p.sig.clearToSend = false;
+  await wait(100);
+  back(120000);
+  await wait(150);
+  const gedrueckt = [p.opens, d.down.clearToSend];
+  p.sig.clearToSend = true;
+  await wait(200);
+  const los = p.opens;
+  p.sig.clearToSend = false;
+  await wait(100);
+  end([kurz, gedrueckt, los, p.opens, seen]);
+})();""")
+    down, up = ["clearToSend", True], ["clearToSend", False]
+    assert r == [1, [1, True], 2, 2, [down, up, down]]
+
+
+def test_slow_adapter_is_reopened_once():
+    # Antwortet der Adapter nur träge statt gar nicht, half bisher nur Neuladen.
+    r = run_js(FAKE + """(async () => {
+  const p = fakePort(), d = make();
+  await d.open(p);
+  await wait(150);
+  const quick = p.getSignals;
+  let slow = true;
+  p.getSignals = async () => { if (slow) await wait(80); return quick(); };
+  const open = p.open;
+  p.open = async () => { slow = false; return open(); };
+  await wait(2000);
+  const st = await d.takeStats();
+  end([p.opens, st.slow, d.connected()]);
+})();""")
+    assert r == [2, 1, True]
+
+
+# Seite und eigener Thread: Der Thread läuft in einem zweiten Kontext mit eigenen Globalen.
+REMOTE = r"""
+const vm = require('vm'), fs = require('fs');
+let ctx = null, stopped = 0, serialThere = true;
+const port = fakePort();
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.Worker = class {
+  constructor() {
+    const self = this;
+    ctx = vm.createContext({ setTimeout, clearTimeout, setInterval, clearInterval, isSecureContext: true, console,
+      navigator: serialThere ? { serial: { getPorts: async () => [port] } } : {},
+      postMessage: (m) => setImmediate(() => self.onmessage && self.onmessage({ data: m })) });
+    vm.runInContext(fs.readFileSync(%s, 'utf8'), ctx);
+    setImmediate(() => ctx.FMNW_SERIAL.runWorker());
+  }
+  postMessage(m) { setTimeout(() => ctx.onmessage && ctx.onmessage({ data: m }), 1); }
+  terminate() { stopped++; ctx.onmessage = null; this.onmessage = null; }
+};
+Object.defineProperty(globalThis, 'navigator', { value: { serial: { getPorts: async () => [port] } }, configurable: true });
+globalThis.isSecureContext = true;
+""" % json.dumps(str(SERIAL))
+
+
+def test_thread_reports_keys_jobs_and_outputs():
+    r = run_js(FAKE + REMOTE + """(async () => {
+  let opened = 0, beats = 0;
+  const sets = [];
+  port.setSignals = async (v) => { sets.push(v.dataTerminalReady); };
+  const d = s.createPtt({ onLine: (k, on) => seen.push([k, on]), onOpen: () => { opened++; }, onBeat: () => { beats++; } });
+  const ok = await d.autoConnect();
+  await wait(150);
+  port.sig.clearToSend = false;
+  await wait(60);
+  port.sig.clearToSend = true;
+  await wait(60);
+  const ran = [];
+  d.after(60, () => ran.push('a'));
+  d.cancel(d.after(60, () => ran.push('b')));
+  d.wantOutputs({ dataTerminalReady: 'steady' });
+  await wait(500);
+  const st = await d.takeStats();
+  end([ok, opened, seen, ran, sets.slice(-1), beats >= 2, st.polls > 20, d.local === null]);
+})();""")
+    assert r == [True, 1, [["clearToSend", True], ["clearToSend", False]], ["a"], [True], True, True, True]
+
+
+def test_thread_without_serial_falls_back_to_page():
+    r = run_js(FAKE + REMOTE + """(async () => {
+  serialThere = false;
+  const d = s.createPtt({ onLine: (k, on) => seen.push([k, on]) });
+  const ok = await d.autoConnect();
+  await wait(150);
+  port.sig.clearToSend = false;
+  await wait(60);
+  end([ok, stopped, seen, d.local !== null]);
+})();""")
+    assert r == [True, 1, [["clearToSend", True]], True]
+
+
+def test_app_double_click_uses_unthrottled_clock():
+    app = (ROOT / "fmnetweb/static/app.js").read_text(encoding="utf-8")
+    assert "timer: serialPtt.after(SERIAL_DBL_MS" in app
+    assert "onBeat: beat" in app
+    assert "serialPtt = api.createPtt(" in app

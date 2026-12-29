@@ -880,8 +880,8 @@
 
   function fitCanvas(cv, w, h) {
     const dpr = window.devicePixelRatio || 1;
-    cv.style.width = w + 'px';
-    cv.style.height = h + 'px';
+    if (cv.style.width !== w + 'px') cv.style.width = w + 'px';
+    if (cv.style.height !== h + 'px') cv.style.height = h + 'px';
     const pw = Math.round(w * dpr);
     const ph = Math.round(h * dpr);
     if (cv.width !== pw || cv.height !== ph) {
@@ -948,10 +948,10 @@
 
   function rowStepMs() { return 500; }
 
-  function wfShift() {
+  function wfShift(row) {
     if (!wfPhaseAt) return 0;
     const age = performance.now() - wfPhaseAt;
-    return Math.min(1, Math.max(0, age / rowStepMs())) * plotSize().row;
+    return Math.min(1, Math.max(0, age / rowStepMs())) * (row || plotSize().row);
   }
 
   function skinPaint(name, fallback) {
@@ -1032,18 +1032,33 @@
     paintBandHead();
   }
 
+  // Lage der Streifen einmal messen und merken. Jede Messung zwingt den Browser, die Seite
+  // neu zu vermessen; je Punkt und Bild gemacht, kostete das mehr als alles andere.
+  const WF_GEO_MS = 1000;
+  const WF_FRAME_MS = 66;   // der Verlauf wandert 4 Pixel je Sekunde, 15 Bilder reichen
+  let wfGeo = null;
+  let wfDrawnAt = 0;
+  function waterfallGeo() {
+    const t = performance.now();
+    if (wfGeo && t - wfGeo.at < WF_GEO_MS) return wfGeo;
+    const mids = new Map();
+    for (const d of strips()) mids.set(Number(d.dataset.tg), stripMid(d));
+    wfGeo = { at: t, mids: mids, size: plotSize(), w: bandWidth(), bg: skinPaint('--skin-band', '#06140c') };
+    return wfGeo;
+  }
+
   function drawWaterfall() {
     const cv = document.getElementById('skin-wf');
-    if (!cv) return;
-    const size = plotSize();
-    const w = bandWidth();
+    if (!cv || document.hidden) return;
+    const geo = waterfallGeo();
+    wfDrawnAt = performance.now();
+    const size = geo.size;
+    const w = geo.w;
     const h = size.wf;
     const g = fitCanvas(cv, w, h);
-    g.fillStyle = skinPaint('--skin-band', '#06140c');
+    g.fillStyle = geo.bg;
     g.fillRect(0, 0, w, h);
-    const byTg = new Map();
-    for (const d of strips()) byTg.set(Number(d.dataset.tg), d);
-    const shift = wfShift();
+    const shift = wfShift(size.row);
     for (let i = 0; i < bandRows.length; i++) {
       // Die neueste Zeile bleibt am oberen Rand, der Verlauf gleitet dazwischen nach unten.
       const y = i === 0 ? 0 : i * size.row + shift;
@@ -1053,10 +1068,10 @@
       const bot = Math.min(h, y + rowH);
       if (bot <= top) continue;
       for (const hit of bandRows[i]) {
-        const d = byTg.get(hit.tg);
-        if (!d) continue;
+        const mid = geo.mids.get(hit.tg);
+        if (mid === undefined) continue;
         const width = TG_WF_PX;
-        const left = Math.round(stripMid(d) - width / 2);
+        const left = Math.round(mid - width / 2);
         g.fillStyle = callColor(hit.call, hit.v);
         g.fillRect(left, top, width, bot - top);
       }
@@ -1141,6 +1156,7 @@
   const LEGEND_FADE_MS = 1500;
 
   function legendFadeMs() {
+    if (document.hidden) return 0;   // verdeckt: kein Einblenden, sonst stauen sich die Bildaufrufe
     try {
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 0;
     } catch (e) { /* egal */ }
@@ -1308,7 +1324,8 @@
   function runWaterfall(now) {
     if (!wfPhaseAt) wfPhaseAt = now;
     const step = rowStepMs();
-    const maxCatch = Math.ceil(plotSize().wf / plotSize().row) + 2;
+    const due = now - wfPhaseAt >= step;
+    const maxCatch = due ? Math.ceil(plotSize().wf / plotSize().row) + 2 : 0;
     let pushed = 0;
     while (now - wfPhaseAt >= step && pushed < maxCatch) {
       pushWaterfallRow();
@@ -1316,7 +1333,7 @@
       pushed++;
     }
     if (now - wfPhaseAt >= step) wfPhaseAt = now;
-    if (!document.hidden) drawWaterfall();
+    if (due || now - wfDrawnAt >= WF_FRAME_MS) drawWaterfall();
     requestAnimationFrame(runWaterfall);
   }
 
@@ -1360,17 +1377,25 @@
     };
   }
 
+  let scaleDrawnAt = 0;
   function decaySpectrum() {
+    let moved = false;
     for (const [tg, v] of bandSpec) {
-      if (bandActive.has(tg)) { bandSpec.set(tg, 1); continue; }
+      if (bandActive.has(tg)) { if (v !== 1) { bandSpec.set(tg, 1); moved = true; } continue; }
+      moved = true;
       const n = v * 0.86;
       if (n < 0.03) bandSpec.delete(tg); else bandSpec.set(tg, n);
     }
-    for (const tg of bandActive.keys()) bandSpec.set(tg, 1);
+    for (const tg of bandActive.keys()) if (bandSpec.get(tg) !== 1) { bandSpec.set(tg, 1); moved = true; }
+    // Steht das Bild, reicht einmal je Sekunde. Verdeckt gar nicht.
+    if (document.hidden || (!moved && performance.now() - scaleDrawnAt < 1000)) return;
+    scaleDrawnAt = performance.now();
     drawScale();
   }
 
   function redrawBand() {
+    if (document.hidden) return;
+    wfGeo = null;
     drawScale();
     drawWaterfall();
   }
@@ -1424,6 +1449,7 @@
     const band = document.getElementById('band');
     if (band) new MutationObserver(redrawBand).observe(band, { childList: true });
     window.addEventListener('resize', () => { syncBandHeadWrap(); redrawBand(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { redrawBand(); paintLegend(); } });
     for (const id of ['band-in', 'band-out', 'band-all']) {
       const b = document.getElementById(id);
       if (b) b.addEventListener('click', () => setTimeout(redrawBand, 0));

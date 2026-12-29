@@ -1,0 +1,11 @@
+--- a/src/async/core/AsyncDnsLookupWorker.h
++++ b/src/async/core/AsyncDnsLookupWorker.h
+@@ -428,7 +428,7 @@
+     struct CompSRV
+     {
+       bool operator()(const DnsResourceRecordSRV* lhs,
+-                      const DnsResourceRecordSRV* rhs)
++                      const DnsResourceRecordSRV* rhs) const
+       {
+         return lhs->prio() < rhs->prio();
+       }

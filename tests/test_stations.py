@@ -258,6 +258,34 @@ def test_listeners_are_monitoring_but_not_tuned():
     assert d.listeners(31061) == ["DL2QBB", "DL3QCC"]
 
 
+def test_online_with_tg_and_monitor_until_data_is_too_old():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    assert d.occ_age() is None and d.online() == {}
+    rev = d.revision
+    sweep(d, hub, clock, node("DL1QAA", 31061, mon=[262, 91]), node("DL3QCC", 0),
+          node("DL9QAL", 31061, "2026-12-21 02:11:27"))
+    assert d.revision > rev and d.occ_age() is not None
+    assert d.online() == {"DL1QAA": (31061, [91, 262]), "DL3QCC": (0, [])}
+    clock.t += S.OCC_MAX_AGE_S + 60
+    assert d.occ_age() is None and d.online() == {}
+
+
+def test_heard_station_is_online_on_that_tg_at_once():
+    clock = Clock()
+    d, hub, _ = make(clock=clock)
+    d.heard("DL1QAA", 91)              # ohne Abfrage keine Aussage
+    assert d.online() == {}
+    sweep(d, hub, clock, node("DL1QAA", 262, mon=[262]))
+    rev = d.revision
+    d.heard("DL1QAA", 91)
+    d.heard("DL2QBB", 91)
+    assert d.online() == {"DL1QAA": (91, [262]), "DL2QBB": (91, [])}
+    assert d.revision == rev + 2
+    d.heard("DL1QAA", 91)              # nichts Neues: nicht neu auswerten
+    assert d.revision == rev + 2
+
+
 def test_only_queried_while_someone_watches_and_at_intervals():
     clock = Clock()
     d, hub, _ = make(clock=clock)

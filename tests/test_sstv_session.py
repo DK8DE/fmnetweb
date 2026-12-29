@@ -593,6 +593,10 @@ async def test_listen_on_sstv_tg_hops_to_other(env, monkeypatch):
     await ws.send_json({"cmd": "select_tg", "tg": SSTV_TG2})
     await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG2)
     env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    assert env.refl.current_tg == SSTV_TG2  # gerade von Hand gewählt: Wartezeit läuft
+    env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})
+    env.clock.t += 121
+    env.refl.emit("talker_start", {"tg": SSTV_TG, "callsign": "DL1PIC"})
     st = await recv_json(ws, lambda d: is_state(d) and d["tg"] == SSTV_TG)
     assert st["sstv"]["auto"] is True
     env.refl.emit("talker_stop", {"tg": SSTV_TG, "callsign": "DL1PIC"})

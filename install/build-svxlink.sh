@@ -19,7 +19,7 @@ BUILD="$SRC/src/build"
 STAMP="$SRC/src/.fmnetweb-build.stamp"
 LOG=/var/log/fmnetweb-svxlink-build.log
 BUILD_PACKAGES=(
-  git patch cmake g++ make pkg-config groff
+  git patch cmake g++ make pkg-config groff dpkg-dev
   libsigc++-2.0-dev libgsm1-dev libpopt-dev tcl-dev
   libgcrypt20-dev libssl-dev libspeex-dev libopus-dev
   libasound2-dev libjsoncpp-dev libcurl4-openssl-dev libgpiod-dev
@@ -86,9 +86,12 @@ fi
 git -C "$SRC" checkout -q "$TAG"
 git -C "$SRC" reset --hard -q "$TAG"
 echo "Quelle: $(git -C "$SRC" describe --tags)"
-PATCH="$(cd "$(dirname "$0")" && pwd)/svxlink-nofilter.patch"
-[ -f "$PATCH" ] || { echo "Patch fehlt: $PATCH"; exit 1; }
-patch -d "$SRC" -p1 --forward < "$PATCH"
+# svxlink-gcc16.patch: Ohne das fehlende const bricht g++ 16 (Kali) den Bau ab.
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
+for PATCH in "$PATCH_DIR/svxlink-nofilter.patch" "$PATCH_DIR/svxlink-gcc16.patch"; do
+    [ -f "$PATCH" ] || { echo "Patch fehlt: $PATCH"; exit 1; }
+    patch -d "$SRC" -p1 --forward < "$PATCH"
+done
 
 # Ohne Merkliste (Bau vor Build 34) stimmen die Zeitstempel noch: git und patch
 # haben nur die geänderten Dateien angefasst.

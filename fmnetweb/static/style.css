@@ -1403,6 +1403,9 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 }
 .buddy-line { display: contents; }
 .buddy-call { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 13px; }
+/* fett: gerade am Netz angemeldet */
+.buddy-call { font-weight: 400; }
+.buddy-call.online { font-weight: 700; }
 #buddy-card { container-type: inline-size; container-name: buddy; }
 .buddy-item.talk { cursor: pointer; }
 .buddy-led {
@@ -1416,6 +1419,11 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 .buddy-led.on {
   background: #ff2a2a;
   box-shadow: 0 0 7px #ff2a2a;
+}
+/* hat in den letzten 5 Minuten gesprochen */
+.buddy-led.recent {
+  background: #ff9a1f;
+  box-shadow: 0 0 5px #ff9a1f;
 }
 .buddy-note {
   flex: 0 1 auto;
@@ -1461,10 +1469,10 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 @container buddy (max-width: 520px) {
   .plain li.buddy-item {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
     grid-template-areas:
-      "star led call rm edit"
-      "star .   line line line";
+      "star led call eye rm edit"
+      "star .   line line line line";
     align-items: center;
     column-gap: 4px;
     row-gap: 2px;
@@ -1473,6 +1481,7 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
   .buddy-led { grid-area: led; align-self: center; }
   .buddy-who { display: contents; }
   .buddy-call { grid-area: call; flex: none; }
+  .buddy-eye { grid-area: eye; }
   .buddy-rm { grid-area: rm; }
   .buddy-name-btn { grid-area: edit; margin-left: 0; }
   .buddy-line {
@@ -1501,6 +1510,15 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
   .buddy-tg-name { display: none; }
   .buddy-tg:empty { display: none; }
 }
+/* sehr schmal: „Name“ rutscht in die zweite Zeile, sonst bleibt kein Platz fürs Rufzeichen */
+@container buddy (max-width: 240px) {
+  .plain li.buddy-item {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "star led call eye rm"
+      "star .   line edit edit";
+  }
+}
 .buddy-name-btn {
   flex: none;
   margin-left: 6px;
@@ -1513,6 +1531,9 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
   font-size: 12px;
   cursor: pointer;
 }
+@container buddy (max-width: 240px) {
+  .buddy-name-btn { height: 20px; }
+}
 .buddy-name-edit {
   flex: 1 1 8rem;
   min-width: 6rem;
@@ -1522,6 +1543,20 @@ details.expert summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
   padding: 0 6px;
   font-size: 13px;
 }
+.buddy-eye {
+  flex: none;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 28px;
+  cursor: pointer;
+}
+.buddy-eye:hover { background: var(--row); }
 .buddy-rm {
   flex: none;
   width: 28px;
@@ -1711,6 +1746,26 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .st-sub { grid-column: 1; font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-dist { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--mono); font-size: 13px; }
 .st-dialog .empty { padding: 12px; }
+/* Fenster hinter dem Auge der Buddy-Liste */
+.bh-online { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.bh-head {
+  display: flex; justify-content: space-between; gap: 10px;
+  margin: 0; padding: 8px 12px 2px; font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.bh-on { color: var(--ok); }
+.bh-at { font-weight: normal; font-size: 12px; }
+.bh-dev { padding: 3px 12px; }
+.bh-dev-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.bh-sub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.bh-none { font-size: 13px; color: var(--muted); }
+.bh-tg {
+  max-width: 100%; min-height: 26px; padding: 1px 8px;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--btn); color: inherit; font: inherit; font-size: 13px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bh-tg:hover:not(:disabled) { background: var(--btn-active); }
+.bh-tg:disabled { border-color: transparent; background: none; padding-left: 0; cursor: default; }
 
 /* --- Historie: letzte 4 Durchgänge, feste Höhe, nicht scrollbar ---------- */
 .hist {
@@ -2170,6 +2225,40 @@ html[data-skin]:not([data-skin="standard"]) .app.tablet-on .list-tablet > summar
   .sstv-thumbs { grid-template-columns: repeat(var(--gal-cols, 8), minmax(0, 1fr)); }
   .sstv-thumbs li,
   .sstv-thumbs li:nth-child(n+7) { display: block; }
+}
+
+/* Tablet-Ansicht: Empfang, Senden und Galerie passen zusammen auf den Schirm.
+   Reicht die Höhe nicht, werden die Bilder kleiner. Auf sehr niedrigen Schirmen
+   bleibt es beim Scrollen, sonst wären die Bilder zu klein. */
+@media (min-width: 760px) and (min-height: 560px) {
+  .wrap.app.tablet-on.sstv-on {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: 8px;
+  }
+  .wrap.app.tablet-on.sstv-on > .sstv:not(.hidden) { display: flex; flex-direction: column; }
+  .wrap.app.tablet-on.sstv-on .sstv-main {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, max-content) auto;
+    align-content: start;
+    gap: 8px 16px;
+  }
+  .wrap.app.tablet-on.sstv-on .sstv-main > .sstv-rx {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .wrap.app.tablet-on.sstv-on .sstv-rx > *,
+  .wrap.app.tablet-on.sstv-on .sstv-tx > * { flex-shrink: 0; }
+  .wrap.app.tablet-on.sstv-on .sstv-rx > .sstv-canvas {
+    flex: 0 1 auto;
+    min-height: 0;
+    object-fit: contain;
+  }
+  .wrap.app.tablet-on.sstv-on .sstv-tx > .sstv-preview { flex-shrink: 1; }
+  .app.tablet-on #view-sstv .sstv-tx { overflow-y: auto; }
 }
 
 /* --- RX/TX-Anzeige mit Laufzeit (oben links im Display) ------------------ */
@@ -3953,7 +4042,9 @@ html[data-skin]:not([data-skin="standard"]) .app #buddy-card .buddy-name-edit {
   color: var(--skin-text);
   border: 1px solid var(--skin-line);
 }
+html[data-skin]:not([data-skin="standard"]) .app #buddy-card .buddy-eye,
 html[data-skin]:not([data-skin="standard"]) .app #buddy-card .buddy-rm { color: var(--skin-muted); }
+html[data-skin]:not([data-skin="standard"]) .app #buddy-card .buddy-eye:hover,
 html[data-skin]:not([data-skin="standard"]) .app #buddy-card .buddy-rm:hover { background: var(--skin-row-hover); color: var(--skin-text); }
 html[data-skin]:not([data-skin="standard"]) .app #buddy-card .empty { color: var(--skin-muted); }
 html[data-skin]:not([data-skin="standard"]) .band-card.band-wide #display.skin-ctrl-display,
