@@ -1,5 +1,14 @@
 [
   {
+    "build": 38, "version": "2.3.0", "date": "2026-12-30",
+    "de": [
+      "SSTV-Großansicht: Ein Klick auf ein Bild in der Leiste unten wechselt wieder das große Bild (von Jörg, DK8DE)"
+    ],
+    "en": [
+      "SSTV large view: clicking a picture in the strip below switches the large picture again (by Jörg, DK8DE)"
+    ]
+  },
+  {
     "build": 37, "version": "2.3.0", "date": "2026-12-27",
     "de": [
       "Hardware-Tasten am USB-Seriell-Adapter reagieren jetzt auch, wenn die Seite länger im Hintergrund oder in einem anderen Tab liegt. Hängt der Adapter, öffnet ihn die Seite von selbst neu (von Jörg, DK8DE)",

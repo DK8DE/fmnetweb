@@ -1309,12 +1309,17 @@
       id: ev.pointerId, x: ev.clientX, left: stripEl.scrollLeft,
       mouse: ev.pointerType === 'mouse',
     };
-    if (stripPtr.mouse) stripEl.setPointerCapture(ev.pointerId);
+    // Zeigerfang erst beim Ziehen, sonst erreicht der Klick das Bild nicht
   });
   stripEl.addEventListener('pointermove', (ev) => {
     if (!stripPtr || stripPtr.id !== ev.pointerId) return;
     const dx = ev.clientX - stripPtr.x;
-    if (Math.abs(dx) > 6) stripMoved = true;
+    if (Math.abs(dx) > 6) {
+      if (!stripMoved && stripPtr.mouse) {
+        try { stripEl.setPointerCapture(ev.pointerId); } catch (e) { /* ohne Fang */ }
+      }
+      stripMoved = true;
+    }
     if (!stripPtr.mouse || !stripMoved) return;
     ev.preventDefault();
     stripEl.scrollLeft = stripPtr.left - dx;
