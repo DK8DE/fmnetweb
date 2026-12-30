@@ -2362,7 +2362,7 @@ def test_talking_buddy_row_switches_tg():
     assert render.index("if (openEdit)") < render.index("box.textContent = ''")
     assert "askBuddyRemove(b.dataset.call)" in block
     assert block.index("'.buddy-eye'") < block.index("'.buddy-rm'") < block.index("select_tg")
-    assert "talk ? ' on' : buddyRecent(call) ? ' recent' : ''" in render
+    assert "talk ? ' on' : buddyRecent(call) ? ' recent' : buddyOnline.has(call) ? ' online' : ''" in render
     assert render.index("'buddy-eye'") < render.index("'buddy-rm'")
     assert "buddy_remove" not in block
     assert "note && !talkTg" in block

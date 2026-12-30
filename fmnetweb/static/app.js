@@ -338,7 +338,7 @@
       star.setAttribute('aria-label', stitle);
       star.setAttribute('aria-pressed', follow ? 'true' : 'false');
       li.appendChild(star);
-      const led = el('span', 'buddy-led' + (talk ? ' on' : buddyRecent(call) ? ' recent' : ''));
+      const led = el('span', 'buddy-led' + (talk ? ' on' : buddyRecent(call) ? ' recent' : buddyOnline.has(call) ? ' online' : ''));
       led.setAttribute('aria-hidden', 'true');
       li.appendChild(led);
       const who = el('span', 'buddy-who');
