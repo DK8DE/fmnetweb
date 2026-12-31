@@ -440,3 +440,35 @@ def test_app_double_click_uses_unthrottled_clock():
     assert "timer: serialPtt.after(SERIAL_DBL_MS" in app
     assert "onBeat: beat" in app
     assert "serialPtt = api.createPtt(" in app
+    assert "serialPtt.autoConnect();" in app
+
+
+def test_txd_break_is_set_again_while_held():
+    r = run_js(FAKE + """(async () => {
+  const p = fakePort(), d = make();
+  const breaks = [];
+  p.setSignals = async (v) => { if (v && Object.prototype.hasOwnProperty.call(v, 'break')) breaks.push(!!v.break); };
+  await d.open(p);
+  d.wantOutputs({ txd: 'steady' });
+  await wait(40);
+  const first = breaks.filter(Boolean).length;
+  await wait(400);
+  end([first >= 1, breaks.filter(Boolean).length > first, breaks[breaks.length - 1]]);
+})();""")
+    assert r == [True, True, True]
+
+
+def test_txd_break_returns_after_read_error():
+    r = run_js(FAKE + """(async () => {
+  const p = fakePort(), d = make();
+  const breaks = [];
+  p.setSignals = async (v) => { if (v && Object.prototype.hasOwnProperty.call(v, 'break')) breaks.push(!!v.break); };
+  await d.open(p);
+  d.wantOutputs({ txd: 'steady' });
+  await wait(40);
+  const before = breaks.length;
+  p.fail();
+  await wait(40);
+  end([breaks.length > before, breaks[breaks.length - 1], p.opens]);
+})();""")
+    assert r == [True, True, 1]

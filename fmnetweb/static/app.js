@@ -3299,6 +3299,8 @@
     };
     again(12);
     setInterval(beat, 250);
+    // Hat eine andere Seite den Adapter kurz geöffnet, danach wieder verbinden.
+    setInterval(() => { if (serialPtt) serialPtt.autoConnect(); }, 1000);
   }
 
   // --- Trägheit mitschreiben -----------------------------------------------

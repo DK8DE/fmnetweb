@@ -306,6 +306,8 @@
     this.wantOut = blankOut();
     this.out = null;
     this.outBusy = false;
+    this.outAgain = false;
+    this.txdHoldAt = 0;
     this.blinkOn = false;
     this.blinkTimer = 0;
   }
@@ -369,6 +371,8 @@
     this.pendingAt = blankAt();
     this.wantOut = blankOut();
     this.out = null;
+    this.outAgain = false;
+    this.txdHoldAt = 0;
     this.startRead(port);
     this.startPoll();
     // Adapter ziehen DTR und RTS beim Öffnen oft auf LOW. LED aus heißt HIGH.
@@ -414,7 +418,8 @@
     this.applyOutputs();
   };
   SerialPtt.prototype.applyOutputs = async function () {
-    if (!this.port || this.outBusy || typeof this.port.setSignals !== 'function') return;
+    if (!this.port || typeof this.port.setSignals !== 'function') return;
+    if (this.outBusy) { this.outAgain = true; return; }
     const want = this.wantOut || blankOut();
     const level = {
       dataTerminalReady: this.levelOf(want.dataTerminalReady),
@@ -424,7 +429,10 @@
     if (this.out
         && this.out.dataTerminalReady === level.dataTerminalReady
         && this.out.requestToSend === level.requestToSend
-        && this.out.txd === level.txd) return;
+        && this.out.txd === level.txd) {
+      this.holdTxd();
+      return;
+    }
     this.outBusy = true;
     const port = this.port;
     let ok = false;
@@ -435,13 +443,21 @@
         break: !!level.txd,
       });
       ok = true;
-      if (this.port === port) this.out = {
-        dataTerminalReady: !!level.dataTerminalReady,
-        requestToSend: !!level.requestToSend,
-        txd: !!level.txd,
-      };
+      if (this.port === port) {
+        this.out = {
+          dataTerminalReady: !!level.dataTerminalReady,
+          requestToSend: !!level.requestToSend,
+          txd: !!level.txd,
+        };
+        this.txdHoldAt = Date.now();
+      }
     } catch (e) { /* Adapter ohne diese Ausgänge */ }
     this.outBusy = false;
+    if (this.outAgain) {
+      this.outAgain = false;
+      this.applyOutputs();
+      return;
+    }
     if (ok && this.port === port) {
       const now = this.wantOut || blankOut();
       if (!this.out
@@ -449,6 +465,30 @@
           || this.out.requestToSend !== this.levelOf(now.requestToSend)
           || this.out.txd !== this.levelOf(now.txd)) this.applyOutputs();
     }
+  };
+  // TXD liegt nur auf LOW, solange der Break gehalten wird. Manche FT232-Treiber
+  // lassen ihn wieder los. Dann die LED erneut setzen, ohne DTR und RTS anzufassen.
+  SerialPtt.prototype.holdTxd = function (force) {
+    if (!this.port || typeof this.port.setSignals !== 'function') return;
+    if (this.outBusy) { this.outAgain = true; return; }
+    if (!this.levelOf((this.wantOut || blankOut()).txd)) return;
+    const t = Date.now();
+    if (!force && this.txdHoldAt && t - this.txdHoldAt < 250) return;
+    this.txdHoldAt = t;
+    const port = this.port;
+    this.outBusy = true;
+    Promise.resolve(port.setSignals({ break: true })).then(() => {
+      this.outBusy = false;
+      if (this.port !== port) return;
+      if (this.outAgain) {
+        this.outAgain = false;
+        this.applyOutputs();
+      }
+    }, () => {
+      this.outBusy = false;
+      if (this.out) this.out.txd = false;
+      if (this.port === port) this.applyOutputs();
+    });
   };
   // Manche Adapter melden die Steuerleitungen erst, wenn der Port gelesen wird.
   // Nach einem Lesefehler (Break, Rahmenfehler, Überlauf) gibt der Browser einen neuen
@@ -467,7 +507,10 @@
               const r = await reader.read();
               if (r.done) break;
             }
-          } catch (e) { /* Lesefehler oder geschlossen */ }
+          } catch (e) {
+            // Break meldet der Leser als Fehler. Danach den TXD-Pegel erneut halten.
+            if (mine()) this.holdTxd(true);
+          }
           try { reader.releaseLock(); } catch (e) { /* schon frei */ }
         }
         if (mine()) await sleep(100);
@@ -692,6 +735,7 @@
     this.pressed = LINES.some((k) => this.down[k]);
     if (changed && this.h.onPtt) this.h.onPtt(this.pressed);
     if (changed && this.h.onChange) this.h.onChange();
+    this.holdTxd();
     // Offener Doppelklick (jobs) wird vorher noch abgewartet.
     if (this.stale && !this.jobs.length && !LINES.some((k) => this.down[k] || this.pending[k])) this.reopen();
   };
@@ -754,6 +798,8 @@
     this.port = null;
     this.out = null;
     this.outBusy = false;
+    this.outAgain = false;
+    this.txdHoldAt = 0;
     this.reader = null;
     this.idle = null;
     this.samples = [];

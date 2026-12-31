@@ -678,6 +678,10 @@
     window.addEventListener('pagehide', () => { clearLedTest(); dev.close(); });
     paintLedTest();
     dev.autoConnect().then(() => { paintSerial(dev); applyLedTest(); });
+    setInterval(() => {
+      if (dev.port) return;
+      dev.autoConnect().then(() => { paintSerial(dev); applyLedTest(); });
+    }, 1000);
   }
 
   function paintHz() {
