@@ -5,13 +5,17 @@
       "SSTV-Großansicht: Ein Klick auf ein Bild in der Leiste unten wechselt wieder das große Bild (von Jörg, DK8DE)",
       "Tablet-Ansicht: Beim Verschieben einer Liste bleiben die Ablegeplätze so groß wie die Listen vorher (von Jörg, DK8DE)",
       "Buddy-Liste: Ist ein Buddy am Netz angemeldet und spricht gerade nicht, ist die LED dunkelgrün statt aus (von Jörg, DK8DE)",
-      "TXD-LED am USB-Seriell-Adapter: bleibt der Ausgang nicht auf LOW, setzt FMNetWeb ihn erneut. Nach einer anderen Seite verbindet sich der Adapter wieder, ohne ihn neu einzustecken (von Jörg, DK8DE)"
+      "TXD-LED am USB-Seriell-Adapter: der Ausgang bleibt auf LOW, solange die LED leuchten soll, auch beim Blinken. Nach einer anderen Seite verbindet sich der Adapter wieder, ohne ihn neu einzustecken (von Jörg, DK8DE)",
+      "Hardware-Tasten: Funk, SSTV und ein Wechsel zwischen beiden lassen sich als Tastenbefehl wählen (von Jörg, DK8DE)",
+      "Historie: Wer auf deiner TG spricht, steht schon während des Durchgangs in der Liste. Rufzeichen und Name sind grün, bis das Gespräch endet (von Jörg, DK8DE)"
     ],
     "en": [
       "SSTV large view: clicking a picture in the strip below switches the large picture again (by Jörg, DK8DE)",
       "Tablet view: while moving a list, the drop zones stay as large as the lists were before (by Jörg, DK8DE)",
       "Buddy list: if a buddy is logged in to the network and is not talking, the LED is dark green instead of off (by Jörg, DK8DE)",
-      "TXD LED on the USB serial adapter: if the output does not stay low, FMNetWeb sets it again. After another page has used the adapter, it reconnects without unplugging (by Jörg, DK8DE)"
+      "TXD LED on the USB serial adapter: the output stays low while the LED should be on, including while blinking. After another page has used the adapter, it reconnects without unplugging (by Jörg, DK8DE)",
+      "Hardware keys: Radio, SSTV and a switch between the two can be chosen as a key command (by Jörg, DK8DE)",
+      "History: whoever is talking on your TG is already in the list during the transmission. Callsign and name are green until the talk ends (by Jörg, DK8DE)"
     ]
   },
   {

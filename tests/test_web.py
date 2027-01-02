@@ -1390,6 +1390,19 @@ async def test_history_is_per_tg(env):
     assert [x["call"] for x in st.snapshot()["history"]] == ["DL3AAA"]
 
 
+async def test_history_shows_talker_while_speaking(env):
+    st = env.station
+    env.refl.emit("talker_start", {"tg": 262, "callsign": "DL2QAA"})
+    h = st.snapshot()["history"]
+    assert len(h) == 1 and h[0]["call"] == "DL2QAA" and h[0]["talking"] is True
+    env.clock.t += 4
+    assert st.snapshot()["history"][0]["duration"] == 4
+    env.refl.emit("talker_stop", {"tg": 262, "callsign": "DL2QAA"})
+    h = st.snapshot()["history"]
+    assert len(h) == 1 and h[0]["call"] == "DL2QAA" and not h[0].get("talking")
+    assert h[0]["duration"] == 4
+
+
 async def test_history_drops_unfinished_on_switch(env):
     st = env.station
     env.refl.emit("talker_start", {"tg": 262, "callsign": "DL3AAA"})
@@ -1773,6 +1786,10 @@ def test_settings_has_network():
     assert "Einrasten gilt nur bei PTT" in dialog
     assert "LED über 1 kΩ" in dialog
     assert "USB-Seriell-Adapter am PC anschließen" in dialog
+    assert html.count('value="funk">Funk</option>') == 8
+    assert html.count('value="sstv">SSTV</option>') == 8
+    assert html.count('value="view">Funk und SSTV wechseln</option>') == 8
+    assert "Funk und SSTV wechseln" in dialog
     assert "serial-info-body" in dialog
     css = (Path(__file__).resolve().parent.parent / "fmnetweb/static/settings_layout.css").read_text(encoding="utf-8")
     assert "justify-content: center" in css

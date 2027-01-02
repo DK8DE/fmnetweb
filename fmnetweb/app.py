@@ -327,6 +327,20 @@ class Station:
 
     def _history_items(self, tg: Any) -> List[Dict[str, Any]]:
         out = []
+        live = self._rx_open.get(tg) if _is_int(tg) else None
+        # Laufender Durchgang steht schon oben, damit man die Station sofort
+        # in die Buddy-Liste übernehmen kann. Gespeichert wird er erst am Ende.
+        if (live and tg == self.reflector.current_tg and not self._scanning()
+                and isinstance(live.get("call"), str) and live["call"]):
+            d = {
+                "call": live["call"],
+                "ts": live["ts"],
+                "duration": round(max(0.0, self._clock() - live["start"]), 1),
+                "talking": True,
+                "own": self._is_own(live["call"]),
+            }
+            d.update(self._station_full(live["call"]))
+            out.append(d)
         for h in reversed(self._history.get(tg, ())):
             d = dict(h, own=self._is_own(h["call"]))
             d.update(self._station_full(h["call"]))
@@ -430,6 +444,9 @@ class Station:
         s["scan"].pop("remaining_s", None)
         if s["talker"]:
             s["talker"].pop("elapsed_s", None)
+        for h in s.get("history") or []:
+            if isinstance(h, dict) and h.get("talking"):
+                h.pop("duration", None)
         s["owner"] = self.txguard.owner
         return json.dumps(s, sort_keys=True, default=str)
 

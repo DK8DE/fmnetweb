@@ -4,7 +4,7 @@
 'use strict';
 (function (root) {
   const LINES = ['clearToSend', 'dataSetReady', 'dataCarrierDetect', 'ringIndicator'];
-  const ACTIONS = ['off', 'ptt', 'scan', 'next', 'favnext', 'favprev', 'favactive', 'buddy', 'buddy2', 'home', 'back', 'mute', 'micmute', 'sstvmute', 'volup', 'voldown', 'record'];
+  const ACTIONS = ['off', 'ptt', 'scan', 'next', 'favnext', 'favprev', 'favactive', 'buddy', 'buddy2', 'home', 'back', 'mute', 'micmute', 'sstvmute', 'volup', 'voldown', 'record', 'funk', 'sstv', 'view'];
   const OUTS = ['dataTerminalReady', 'requestToSend', 'txd'];
   const OUT_ACTIONS = ['off', 'ptt', 'buddy', 'buddy2', 'monitor', 'jump', 'sstv', 'mute',
     'buddyhold', 'scanhold', 'sstvtx', 'sstvmute', 'micmute', 'rx', 'link', 'scan'];
@@ -18,6 +18,8 @@
   const DEBOUNCE_MS = 10;
   const SHORT_MS = 6;
   const BAUD = 9600;
+  const TXD_CHUNK = 8;               // Nullbytes, solange TXD LOW sein soll
+  const TXD_CHUNK_MS = 9;            // 8 Byte bei 9600 Baud, 8N1
   const HANG_MS = 800;               // so lange darf eine Abfrage dauern
   const HANG_MAX = 2;                // danach wird der Anschluss neu geöffnet
   const BG_MS = 20;                  // Takt im Hintergrund
@@ -308,6 +310,8 @@
     this.outBusy = false;
     this.outAgain = false;
     this.txdHoldAt = 0;
+    this.writer = null;
+    this.txdPump = 0;
     this.blinkOn = false;
     this.blinkTimer = 0;
   }
@@ -374,9 +378,11 @@
     this.outAgain = false;
     this.txdHoldAt = 0;
     this.startRead(port);
+    this.startWrite(port);
     this.startPoll();
     // Adapter ziehen DTR und RTS beim Öffnen oft auf LOW. LED aus heißt HIGH.
-    // TXD liegt im Ruhezustand auf HIGH. Break hält TXD auf LOW, dann leuchtet die LED.
+    // TXD liegt im Ruhezustand auf HIGH. LOW hält den Break, und Nullbytes halten den Pegel,
+    // falls der Adapter den Break wieder loslässt.
     await this.applyOutputs();
     if (this.h.onChange) this.h.onChange();
     if (this.h.onOpen) this.h.onOpen();
@@ -466,12 +472,49 @@
           || this.out.txd !== this.levelOf(now.txd)) this.applyOutputs();
     }
   };
+  SerialPtt.prototype.txdHeld = function () {
+    return !!this.port && this.levelOf((this.wantOut || blankOut()).txd);
+  };
+  // Solange TXD LOW sein soll, Nullbytes senden. Der Stoppbit bleibt kurz HIGH,
+  // der Break hält die Leitung dazwischen auf LOW. Beim Blinken pausiert das Senden
+  // in der Aus-Phase, damit TXD wieder auf HIGH geht.
+  SerialPtt.prototype.startWrite = function (port) {
+    const gen = ++this.txdPump;
+    this.writer = null;
+    const self = this;
+    (async () => {
+      let writer = null;
+      try {
+        if (port.writable && typeof port.writable.getWriter === 'function') writer = port.writable.getWriter();
+      } catch (e) { writer = null; }
+      self.writer = writer;
+      const chunk = new Uint8Array(TXD_CHUNK);
+      while (self.port === port && self.txdPump === gen) {
+        if (!writer || !self.txdHeld()) {
+          await sleep(TXD_CHUNK_MS);
+          continue;
+        }
+        const started = Date.now();
+        try {
+          await writer.write(chunk);
+        } catch (e) {
+          break;
+        }
+        const left = TXD_CHUNK_MS - (Date.now() - started);
+        if (left > 0 && self.txdHeld() && self.port === port && self.txdPump === gen) await sleep(left);
+      }
+      if (writer) {
+        try { writer.releaseLock(); } catch (e) { /* schon frei */ }
+      }
+      if (self.writer === writer) self.writer = null;
+    })();
+  };
   // TXD liegt nur auf LOW, solange der Break gehalten wird. Manche FT232-Treiber
   // lassen ihn wieder los. Dann die LED erneut setzen, ohne DTR und RTS anzufassen.
   SerialPtt.prototype.holdTxd = function (force) {
     if (!this.port || typeof this.port.setSignals !== 'function') return;
     if (this.outBusy) { this.outAgain = true; return; }
-    if (!this.levelOf((this.wantOut || blankOut()).txd)) return;
+    if (!this.txdHeld()) return;
     const t = Date.now();
     if (!force && this.txdHoldAt && t - this.txdHoldAt < 250) return;
     this.txdHoldAt = t;
@@ -781,6 +824,7 @@
     this.hangs = 0;
     this.stale = false;
     this.readGen += 1;
+    this.txdPump += 1;
     if (this.ticker) this.ticker.stop();
     this.ticker = null;
     if (this.blinkTimer) root.clearInterval(this.blinkTimer);
@@ -790,6 +834,8 @@
     const reader = this.reader;
     const was = this.down || blankDown();
     this.wantOut = blankOut();
+    const wrote = Date.now();
+    while (this.writer && Date.now() - wrote < 200) await sleep(10);
     if (port && typeof port.setSignals === 'function') {
       try {
         await limit(port.setSignals({ dataTerminalReady: false, requestToSend: false, break: false }), 500);
@@ -800,6 +846,7 @@
     this.outBusy = false;
     this.outAgain = false;
     this.txdHoldAt = 0;
+    this.writer = null;
     this.reader = null;
     this.idle = null;
     this.samples = [];

@@ -1168,7 +1168,8 @@
   function renderHistory() {
     const items = st && Array.isArray(st.history) ? st.history.slice(0, HIST_ROWS) : [];
     const tg = st && st.tg ? st.tg : null;
-    const key = tg + '|' + JSON.stringify(items) + '|' + JSON.stringify(st ? [st.buddies, st.buddy_switch, st.buddy_names] : null);
+    const keyItems = items.map((it) => it && it.talking ? Object.assign({}, it, { duration: 0 }) : it);
+    const key = tg + '|' + JSON.stringify(keyItems) + '|' + JSON.stringify(st ? [st.buddies, st.buddy_switch, st.buddy_names] : null);
     if (key === histKey) return;
     histKey = key;
     const histLabel = document.querySelector('#hist-title .hist-title-text');
@@ -1184,7 +1185,7 @@
     }
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      const li = el('li', it.own ? 'own' : '');
+      const li = el('li', (it.own ? 'own' : '') + (it.talking ? ' talking' : ''));
       li.appendChild(el('span', 'h-time', it.ts ? fmtClock(it.ts) : ''));
       const main = el('div', 'h-main');
       const top = el('div', 'h-top');
@@ -1201,7 +1202,9 @@
       main.appendChild(el('div', 'h-sub', sub.join(' · ')));
       li.appendChild(main);
       const right = el('span', 'h-right');
-      right.appendChild(el('span', 'h-dur', fmtDur(it.duration || 0)));
+      const dur = el('span', 'h-dur', fmtDur(it.talking && it.ts ? (Date.now() / 1000 - it.ts) : (it.duration || 0)));
+      if (it.talking && it.ts) dur.dataset.since = String(it.ts);
+      right.appendChild(dur);
       if (it.call && !it.own) {
         const level = buddyLevel(it.call);
         const bb = el('button', 'h-buddy' + (level ? ' on' : '') + (level === 2 ? ' follow' : ''), buddyMark(level));
@@ -1309,6 +1312,9 @@
   function updateTimes() {
     const now = Date.now() / 1000;
     for (const t of $('active').querySelectorAll('.since')) {
+      t.textContent = fmtDur(now - Number(t.dataset.since));
+    }
+    for (const t of $('hist-list').querySelectorAll('.h-dur[data-since]')) {
       t.textContent = fmtDur(now - Number(t.dataset.since));
     }
   }
@@ -3125,7 +3131,19 @@
       serialVolStep(-1);
     } else if (action === 'record') {
       send({ cmd: 'rec', on: !(st && st.rec && st.rec.on) });
+    } else if (action === 'funk' || action === 'sstv' || action === 'view') {
+      serialShowTab(action);
     }
+  }
+
+  function serialShowTab(action) {
+    const sstv = window.FMNW_SSTV;
+    const onSstv = !!(sstv && sstv.viewOn);
+    const id = action === 'funk' ? 'tab-funk'
+      : action === 'sstv' ? 'tab-sstv'
+      : (onSstv ? 'tab-funk' : 'tab-sstv');
+    const tab = $(id);
+    if (tab) tab.click();
   }
 
   function serialLine(line, down) {

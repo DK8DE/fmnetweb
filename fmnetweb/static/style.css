@@ -1804,6 +1804,9 @@ dialog p { margin: 0 0 6px; font-size: 15px; }
 .h-main { min-width: 0; }
 .h-top, .h-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 17px; }
 .h-top b { font-family: var(--mono); font-size: 13px; }
+/* spricht gerade: Rufzeichen und Name grün, bis der Durchgang endet */
+.hist-list li.talking .h-top b,
+.hist-list li.talking .h-top span { color: #1f9d45; }
 .h-buddy-name { color: var(--muted); }
 .h-sub { color: var(--muted); font-size: 11px; }
 .app #hist { order: 1; }
@@ -3884,6 +3887,10 @@ html[data-skin]:not([data-skin="standard"]) .app .h-sub {
 html[data-skin]:not([data-skin="standard"]) .app .h-top,
 html[data-skin]:not([data-skin="standard"]) .app .h-top b {
   color: var(--skin-text);
+}
+html[data-skin]:not([data-skin="standard"]) .app .hist-list li.talking .h-top b,
+html[data-skin]:not([data-skin="standard"]) .app .hist-list li.talking .h-top span {
+  color: #1f9d45;
 }
 html[data-skin]:not([data-skin="standard"]) .app .h-buddy-name { color: var(--skin-muted); }
 html[data-skin]:not([data-skin="standard"]) .app .h-buddy { color: var(--skin-muted); }

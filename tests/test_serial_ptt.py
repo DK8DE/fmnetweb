@@ -192,7 +192,10 @@ def test_pages_load_serial_ptt():
     assert 'id="serial-dtr-blink-test"' in settings and 'id="serial-rts-blink-test"' in settings and 'id="serial-txd-blink-test"' in settings
     assert "wantOutputs" in devices and "ledTest" in devices
     assert "DTR dauer leuchten" in settings and "DTR blinken" in settings
-    assert "break: !!level.txd" in (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
+    serial_src = (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
+    assert "break: !!level.txd" in serial_src
+    assert "writer.write(chunk)" in serial_src
+    assert "self.txdHeld()" in serial_src
     assert "api.ledMode(steady, blink, serialLedPrev[pin])" in app
     assert "<= 15" in app
     serial = (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
@@ -441,6 +444,10 @@ def test_app_double_click_uses_unthrottled_clock():
     assert "onBeat: beat" in app
     assert "serialPtt = api.createPtt(" in app
     assert "serialPtt.autoConnect();" in app
+    serial = (ROOT / "fmnetweb/static/serial_ptt.js").read_text(encoding="utf-8")
+    assert "'funk', 'sstv', 'view'" in serial
+    assert "action === 'funk' || action === 'sstv' || action === 'view'" in app
+    assert "tab-funk" in app and "tab-sstv" in app
 
 
 def test_txd_break_is_set_again_while_held():
@@ -456,6 +463,58 @@ def test_txd_break_is_set_again_while_held():
   end([first >= 1, breaks.filter(Boolean).length > first, breaks[breaks.length - 1]]);
 })();""")
     assert r == [True, True, True]
+
+
+def test_txd_sends_zeros_while_held_and_stops_when_off():
+    r = run_js(FAKE + """
+function attachWriter(p) {
+  const writes = [];
+  p.writable = { writes: writes, getWriter() {
+    return { write: async (chunk) => { writes.push(Array.from(chunk)); }, releaseLock() {} };
+  } };
+  return writes;
+}
+(async () => {
+  const p = fakePort(), d = make();
+  const writes = attachWriter(p);
+  await d.open(p);
+  d.wantOutputs({ txd: 'steady' });
+  await wait(40);
+  const on = writes.length;
+  const zeros = on > 0 && writes.every((c) => c.length === 8 && c.every((b) => b === 0));
+  d.wantOutputs({ txd: 'off' });
+  await wait(40);
+  const stopped = writes.length;
+  await wait(40);
+  end([on >= 1, zeros, writes.length === stopped]);
+})();""")
+    assert r == [True, True, True]
+
+
+def test_txd_blink_pauses_zeros_in_the_off_phase():
+    r = run_js(FAKE + """
+(async () => {
+  const p = fakePort(), d = make();
+  const writes = [];
+  p.writable = { getWriter() {
+    return { write: async (chunk) => { writes.push(chunk.length); }, releaseLock() {} };
+  } };
+  const breaks = [];
+  p.setSignals = async (v) => { if (v && Object.prototype.hasOwnProperty.call(v, 'break')) breaks.push(!!v.break); };
+  await d.open(p);
+  d.wantOutputs({ txd: 'blink' });
+  await wait(40);
+  const first = writes.length;
+  await wait(250);
+  const turned = writes.length;
+  await wait(80);
+  const paused = writes.length;
+  const offBreak = breaks[breaks.length - 1];
+  await wait(250);
+  const again = writes.length;
+  end([first >= 1, paused - turned <= 1, offBreak === false, again > paused, breaks[breaks.length - 1] === true]);
+})();""")
+    assert r == [True, True, True, True, True]
 
 
 def test_txd_break_returns_after_read_error():
